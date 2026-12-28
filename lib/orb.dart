@@ -1,24 +1,103 @@
+import 'dart:async';
 import 'dart:math';
+import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 typedef I = IconsaxPlusLinear;
-const blue = Color(0xff0669ec),
-    ink = Color(0xff15243b),
-    muted = Color(0xff596b82),
-    paper = Color(0xfff3f6fb);
+const pressScale = 1.5,
+    stiffness = 410.0,
+    damping = .8,
+    stretchFactor = .044,
+    buttonPress = 1.055,
+    stretchX = .085,
+    stretchY = .04,
+    springStiffness = 420.0,
+    springDamping = .78,
+    highlightSize = 74.0,
+    highlightOpacity = .26,
+    overlayOpacity = .48,
+    startScale = .95,
+    radius = 36.0,
+    buttonRadius = 22.0,
+    padding = 14.0;
+const openDuration = 250, closeDuration = 100;
+final dark = ValueNotifier(true);
+Color get paper =>
+    dark.value ? const Color(0xff101923) : const Color(0xfff3f6fb);
+Color get ink => dark.value ? const Color(0xfff3f7ff) : const Color(0xff15243b);
+Color get muted =>
+    dark.value ? const Color(0xffb0bfd1) : const Color(0xff596b82);
+Color get blue =>
+    dark.value ? const Color(0xff79bcff) : const Color(0xff0669ec);
+const cobalt = Color(0xff0869e7);
 const ease = Cubic(.23, 1, .32, 1);
-BoxDecoration glass([double radius = 26]) => BoxDecoration(
-  color: const Color(0xeaffffff),
-  borderRadius: BorderRadius.circular(radius),
-  border: Border.all(color: Colors.white, width: 1.2),
+BoxDecoration glass([double r = 28]) => BoxDecoration(
+  borderRadius: BorderRadius.circular(r),
+  gradient: LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: dark.value
+        ? const [Color(0xb8384e67), Color(0x9c202e41)]
+        : const [Color(0xfaffffff), Color(0xa6f7fbff)],
+  ),
+  border: Border.all(
+    width: .5,
+    color: Colors.white.withValues(alpha: dark.value ? .36 : .9),
+  ),
   boxShadow: const [
-    BoxShadow(color: Color(0x0d27548c), blurRadius: 18, offset: Offset(0, 6)),
-    BoxShadow(color: Color(0x08233d5c), blurRadius: 3, offset: Offset(0, 1)),
+    BoxShadow(color: Color(0x14203c58), blurRadius: 16, offset: Offset(0, 5)),
   ],
 );
+
+class Spring {
+  double x, v = 0, target;
+  Spring(this.x) : target = x;
+  bool step(double dt, [double k = stiffness, double d = damping]) {
+    v += ((target - x) * k - 2 * d * sqrt(k) * v) * dt;
+    x += v * dt;
+    if ((x - target).abs() + v.abs() < .001) {
+      x = target;
+      v = 0;
+      return false;
+    }
+    return true;
+  }
+}
+
+mixin Motion<T extends StatefulWidget>
+    on State<T>, SingleTickerProviderStateMixin<T> {
+  late final Ticker ticker = createTicker(frame);
+  Duration prev = Duration.zero;
+  bool tick(double dt);
+  void frame(Duration now) {
+    var dt = ((now - prev).inMicroseconds / 1e6).clamp(.001, .05);
+    prev = now;
+    bool active = true;
+    while (dt > 0) {
+      active = tick(min(dt, .008));
+      dt -= .008;
+    }
+    setState(() {});
+    if (!active) ticker.stop();
+  }
+
+  void start() {
+    if (!ticker.isActive) {
+      prev = Duration.zero;
+      ticker.start();
+    }
+  }
+
+  @override
+  void dispose() {
+    ticker.dispose();
+    super.dispose();
+  }
+}
 
 class Press extends StatefulWidget {
   const Press(this.action, this.child, {this.tip, super.key});
@@ -29,40 +108,82 @@ class Press extends StatefulWidget {
   State<Press> createState() => _PressState();
 }
 
-class _PressState extends State<Press> {
-  bool down = false;
-  void change(bool b) {
-    if (down != b) setState(() => down = b);
+class _PressState extends State<Press>
+    with SingleTickerProviderStateMixin, Motion {
+  final push = Spring(0), pull = Spring(0);
+  Offset spot = Offset.zero, origin = Offset.zero;
+  @override
+  bool tick(double dt) =>
+      push.step(dt, springStiffness, springDamping) | pull.step(dt);
+  void release() {
+    push.target = pull.target = 0;
+    start();
   }
 
   @override
   Widget build(BuildContext context) {
-    final enabled = widget.action != null;
+    final active = widget.action != null;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final p = reduced ? 0.0 : push.x;
+    final f = reduced ? 0.0 : pull.x;
     final w = Semantics(
       button: true,
-      enabled: enabled,
+      enabled: active,
       child: Listener(
-        onPointerDown: (_) => change(enabled),
-        onPointerUp: (_) => change(false),
-        onPointerCancel: (_) => change(false),
+        onPointerDown: (e) {
+          if (active) {
+            spot = origin = e.localPosition;
+            push.target = 1;
+            start();
+          }
+        },
+        onPointerMove: (e) {
+          if (push.target > 0) {
+            spot = e.localPosition;
+            pull.target = ((spot.dx - origin.dx).abs() / 60).clamp(0, 1);
+            start();
+          }
+        },
+        onPointerUp: (_) => release(),
+        onPointerCancel: (_) => release(),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapCancel: () => change(false),
-          onTap: enabled
-              ? () {
+          onTapCancel: release,
+          onTap: !active
+              ? null
+              : () {
                   HapticFeedback.selectionClick();
                   widget.action!();
-                }
-              : null,
-          child: AnimatedScale(
-            scale: down && !MediaQuery.disableAnimationsOf(context) ? 0.97 : 1,
-            duration: const Duration(milliseconds: 160),
-            curve: ease,
+                },
+          child: Transform.scale(
+            scaleX: 1 + (buttonPress - 1) * p + stretchX * f,
+            scaleY: 1 + (buttonPress - 1) * p - stretchY * f,
             child: Opacity(
-              opacity: enabled ? (down ? 0.65 : 1) : .45,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 46, minWidth: 46),
-                child: widget.child,
+              opacity: active ? 1 : .45,
+              child: Stack(
+                fit: StackFit.passthrough,
+                alignment: Alignment.center,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 46,
+                      minHeight: 46,
+                    ),
+                    child: DefaultTextStyle.merge(
+                      style: const TextStyle(letterSpacing: -.35),
+                      child: widget.child,
+                    ),
+                  ),
+                  if (push.x > .001)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(100),
+                          child: CustomPaint(painter: Light(spot, push.x)),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
@@ -73,11 +194,365 @@ class _PressState extends State<Press> {
   }
 }
 
+class Light extends CustomPainter {
+  final Offset point;
+  final double intensity;
+  Light(this.point, this.intensity);
+  @override
+  void paint(Canvas c, Size s) {
+    c.drawRect(
+      Offset.zero & s,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white.withValues(alpha: highlightOpacity * intensity),
+            Colors.white.withValues(alpha: 0),
+          ],
+        ).createShader(Rect.fromCircle(center: point, radius: highlightSize)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(Light old) => true;
+}
+
+class Liquid extends StatefulWidget {
+  final double value;
+  final ValueChanged<double> change;
+  final bool toggle;
+  const Liquid(this.value, this.change, {this.toggle = false, super.key});
+  @override
+  State<Liquid> createState() => _LiquidState();
+}
+
+class _LiquidState extends State<Liquid>
+    with SingleTickerProviderStateMixin, Motion {
+  late final position = Spring(widget.value);
+  final touch = Spring(0), stretch = Spring(0), edge = Spring(0);
+  bool held = false, drag = false;
+  double startX = 0, base = 0, last = 0;
+  int stamp = 0;
+  @override
+  void didUpdateWidget(Liquid old) {
+    super.didUpdateWidget(old);
+    if (!held) {
+      position.target = widget.value;
+      start();
+    }
+  }
+
+  @override
+  bool tick(double dt) =>
+      position.step(dt) | touch.step(dt) | stretch.step(dt) | edge.step(dt);
+  void finish(bool cancel) {
+    if (!held) return;
+    held = false;
+    final v = cancel
+        ? widget.value
+        : widget.toggle
+        ? (drag ? (position.x > .5 ? 1.0 : 0.0) : 1 - widget.value)
+        : position.x;
+    position.target = v;
+    touch.target = edge.target = stretch.target = 0;
+    start();
+    if (!cancel) {
+      widget.change(v);
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final toggle = widget.toggle;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      toggled: toggle ? widget.value > .5 : null,
+      value: toggle ? null : '${(widget.value * 100).round()}%',
+      increasedValue: toggle
+          ? null
+          : '${min(100, (widget.value * 100).round() + 5)}%',
+      decreasedValue: toggle
+          ? null
+          : '${max(0, (widget.value * 100).round() - 5)}%',
+      onIncrease: toggle
+          ? null
+          : () => widget.change(min(1, widget.value + .05)),
+      onDecrease: toggle
+          ? null
+          : () => widget.change(max(0, widget.value - .05)),
+      child: SizedBox(
+        width: toggle ? 58 : double.infinity,
+        height: 48,
+        child: LayoutBuilder(
+          builder: (c, b) {
+            final width = b.maxWidth, span = max(1.0, width - 32);
+            final x = (reduce && !held ? widget.value : position.x).clamp(
+              0.0,
+              1.0,
+            );
+            final t = touch.x.clamp(0.0, 1.0);
+            final h = toggle ? 31.0 : 6.0;
+            final extra = reduce ? 0.0 : edge.x;
+            final size =
+                (toggle ? 24 + 3 * x : 26) *
+                (1 + (pressScale - 1) * (reduce ? 0 : t));
+            final w = size * (1 + (reduce ? 0 : stretch.x));
+            final track = Color.lerp(
+              dark.value ? Colors.white24 : Colors.black12,
+              cobalt,
+              toggle ? x : 0,
+            )!;
+            return Listener(
+              onPointerDown: (e) {
+                held = true;
+                drag = false;
+                startX = last = e.localPosition.dx;
+                stamp = e.timeStamp.inMicroseconds;
+                touch.target = 1;
+                base = toggle ? position.x : ((startX - 16) / span).clamp(0, 1);
+                position.x = position.target = base;
+                position.v = 0;
+                start();
+              },
+              onPointerMove: (e) {
+                if (!held) return;
+                final dx = e.localPosition.dx;
+                final diff = dx - startX;
+                if (diff.abs() > 3) drag = true;
+                final raw = base + diff / span;
+                position.x = position.target = raw.clamp(0, 1);
+                edge.target = 10 * atan((raw - position.x) * span / 40);
+                final speed =
+                    (dx - last).abs() *
+                    1e6 /
+                    max(1000, e.timeStamp.inMicroseconds - stamp);
+                stretch.x = min(.38, speed * stretchFactor / 100);
+                stretch.v = 0;
+                last = dx;
+                stamp = e.timeStamp.inMicroseconds;
+                if (!toggle) widget.change(position.x);
+                start();
+              },
+              onPointerCancel: (_) => finish(true),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => finish(false),
+                onTapCancel: () {},
+                onHorizontalDragStart: (_) {},
+                onHorizontalDragUpdate: (_) {},
+                onHorizontalDragEnd: (_) => finish(false),
+                onHorizontalDragCancel: () => scheduleMicrotask(() {
+                  if (mounted && held) finish(true);
+                }),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned(
+                      left: min(0.0, extra),
+                      right: -max(0.0, extra),
+                      height: h,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: track,
+                          borderRadius: BorderRadius.circular(40),
+                        ),
+                        child: toggle
+                            ? null
+                            : FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: x,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: cobalt,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 16 + span * x + extra - w / 2,
+                      width: w,
+                      height: size,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(42),
+                          color: Colors.white.withValues(alpha: 1 - .79 * t),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: .86),
+                            width: 1,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x36052043),
+                              blurRadius: 7,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Center(
+                          child: Opacity(
+                            opacity: t,
+                            child: Container(
+                              width: w - 6,
+                              height: toggle ? 23 : 9,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(22),
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.white54,
+                                    toggle ? track : blue,
+                                    Colors.white38,
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+Future<bool?> confirm(
+  BuildContext context,
+  String title,
+  String body,
+  String action,
+) => Navigator.of(context).push(Modal(title, body, action));
+
+class Modal extends PopupRoute<bool> {
+  final String title, body, action;
+  Modal(this.title, this.body, this.action);
+  @override
+  bool get barrierDismissible => false;
+  @override
+  Color get barrierColor => Colors.black.withValues(alpha: overlayOpacity);
+  @override
+  String? get barrierLabel => null;
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: openDuration);
+  @override
+  Duration get reverseTransitionDuration =>
+      const Duration(milliseconds: closeDuration);
+  @override
+  Widget buildPage(BuildContext c, Animation<double> a, Animation<double> b) {
+    Widget button(String text, bool ok) => Press(
+      () => Navigator.pop(c, ok),
+      Container(
+        height: 48,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: ok ? cobalt : ink.withValues(alpha: .08),
+          borderRadius: BorderRadius.circular(buttonRadius),
+          border: Border.all(width: .5, color: Colors.white38),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            color: ok ? Colors.white : ink,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.pop(c, false),
+      },
+      child: Focus(
+        autofocus: true,
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(22),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 380),
+                    decoration: glass(radius),
+                    padding: const EdgeInsets.all(padding),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text(
+                              title,
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                color: ink,
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 22),
+                            child: Text(
+                              body,
+                              style: TextStyle(fontSize: 16, color: ink),
+                            ),
+                          ),
+                          button(action, true),
+                          const SizedBox(height: 8),
+                          button('Отмена', false),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final v = animation.drive(CurveTween(curve: ease));
+    return FadeTransition(
+      opacity: v,
+      child: ScaleTransition(
+        scale: Tween(
+          begin: MediaQuery.disableAnimationsOf(context) ? 1.0 : startScale,
+          end: 1.0,
+        ).animate(v),
+        child: child,
+      ),
+    );
+  }
+}
+
 Widget iconTap(
   String label,
   IconData icon,
   VoidCallback? action, {
-  Color color = ink,
+  Color? color,
   bool circle = false,
 }) => Press(
   action,
@@ -86,7 +561,7 @@ Widget iconTap(
     width: 46,
     height: 46,
     decoration: circle ? glass() : null,
-    child: Icon(icon, color: color, size: 22),
+    child: Icon(icon, color: color ?? ink, size: 22),
   ),
   tip: label,
 );

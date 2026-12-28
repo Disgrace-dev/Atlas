@@ -7,10 +7,35 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jarvis/main.dart';
-import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoSlider, CupertinoSwitch;
+import 'package:jarvis/orb.dart';
 
 void main() {
+  testWidgets(
+    'Restored chat keeps sound and confirmation blocks outside taps',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'speak': false});
+      final prefs = await SharedPreferences.getInstance();
+      await tester.pumpWidget(
+        Jarvis(
+          keyValue: '',
+          prefs: prefs,
+          saved: '[{"role":"user","text":"Привет"}]',
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Привет'), findsOneWidget);
+      expect(find.byTooltip('Включить озвучку'), findsOneWidget);
+      await tester.tap(find.byTooltip('Новый чат'));
+      await tester.pumpAndSettle();
+      expect(find.text('Очистить'), findsOneWidget);
+      await tester.tapAt(const Offset(6, 6));
+      await tester.pumpAndSettle();
+      expect(find.text('Очистить'), findsOneWidget);
+      await tester.tap(find.text('Отмена'));
+      await tester.pumpAndSettle();
+      expect(find.text('Привет'), findsOneWidget);
+    },
+  );
   testWidgets('Settings, volume, cancel and compact display', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -32,7 +57,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await b.toImage(pixelRatio: 2);
         final png = await image.toByteData(format: ImageByteFormat.png);
-        await File('$name.png').writeAsBytes(png!.buffer.asUint8List());
+        await File('v12$name.png').writeAsBytes(png!.buffer.asUint8List());
         image.dispose();
       });
     }
@@ -49,24 +74,51 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await capture('Preferences');
-    expect(find.byType(CupertinoSwitch), findsNWidgets(2));
+    expect(
+      find.byWidgetPredicate((w) => w is Liquid && w.toggle),
+      findsNWidgets(16),
+    );
     await tester.tap(find.byTooltip('Тише'));
     await tester.pump();
     expect(find.text('75%'), findsOneWidget);
-    final center = tester.getCenter(find.byType(CupertinoSlider));
+    final center = tester.getCenter(
+      find.byWidgetPredicate((w) => w is Liquid && !w.toggle),
+    );
     await tester.dragFrom(center + const Offset(47, 0), const Offset(-70, 0));
     await tester.pump();
     expect(find.text('75%'), findsNothing);
-    await tester.tap(find.byType(CupertinoSwitch).first);
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is Liquid && w.toggle).first,
+    );
     await tester.pump(const Duration(milliseconds: 300));
     expect(
-      tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch).first).value,
-      isTrue,
+      tester
+          .widget<Liquid>(
+            find.byWidgetPredicate((w) => w is Liquid && w.toggle).first,
+          )
+          .value,
+      1.0,
     );
     await tester.tap(find.text('Отмена'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(prefs.getDouble('volume'), isNull);
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byTooltip('Тише'));
+    await tester.pump();
+    await tester.drag(
+      find.byWidgetPredicate((w) => w is Liquid && w.toggle).first,
+      const Offset(30, 0),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Готово'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(prefs.getDouble('volume'), closeTo(.75, .001));
+    expect(prefs.getBool('fast'), true);
     expect(tester.takeException(), isNull);
   });
 }
