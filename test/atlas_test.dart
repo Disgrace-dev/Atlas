@@ -11,7 +11,7 @@ import 'package:jarvis/memory.dart';
 
 void main() {
   test('Defaults suit action impact', () {
-    expect(moreSpecs.length, 16);
+    expect(moreSpecs.length, 24);
     for (final key in [
       'split_bill',
       'clock',

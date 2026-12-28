@@ -1,3 +1,7 @@
+import 'sources.dart';
+import 'setup.dart';
+import 'live.dart';
+import 'intro.dart';
 import 'typography.dart';
 import 'actions.dart';
 
@@ -46,6 +50,7 @@ void main() async {
   } catch (_) {}
   runApp(
     Atlas(
+      showIntro: true,
       memory: memory,
       assist: assist,
       saved: saved,
@@ -56,6 +61,7 @@ void main() async {
 }
 
 class Atlas extends StatelessWidget {
+  final bool showIntro;
   final String keyValue;
   final SharedPreferences prefs;
   final bool assist;
@@ -63,6 +69,7 @@ class Atlas extends StatelessWidget {
   final Memory? memory;
   const Atlas({
     this.memory = const Memory(),
+    this.showIntro = false,
     this.assist = false,
     this.saved = "[]",
     super.key,
@@ -120,12 +127,13 @@ class Atlas extends StatelessWidget {
           navigator!,
         ],
       ),
-      home: Home(keyValue, prefs, saved, assist, memory),
+      home: Home(keyValue, prefs, saved, assist, memory, showIntro: showIntro),
     ),
   );
 }
 
 class Home extends StatefulWidget {
+  final bool showIntro;
   final String initial;
   final SharedPreferences prefs;
   final bool assist;
@@ -137,6 +145,7 @@ class Home extends StatefulWidget {
     this.saved,
     this.assist,
     this.memory, {
+    this.showIntro = false,
     super.key,
   });
   @override
@@ -219,11 +228,18 @@ class _HomeState extends State<Home>
 
   Future<void> mute() async {
     setState(() => speak = !speak);
-    if (!speak) await stop();
+    if (!speak) {
+      if (dialogue && playing != null) endDialogue();
+      await stop();
+    }
     await widget.prefs.setBool('muted', !speak);
   }
 
   void present(bool assist) {
+    if (dialogue) {
+      endDialogue();
+      if (listening) unawaited(cancelSpeech());
+    }
     if (attaching) showTray(false);
     if (menuOpen) changeMenu(false);
     setState(() => overlay = assist);
@@ -434,6 +450,10 @@ class _HomeState extends State<Home>
                         ),
                         Divider(height: 1, indent: 14, endIndent: 14),
                         entry(I.file, 'Файл', () => pick(), ink),
+                        if (overlay) ...[
+                          Divider(height: 1, indent: 14, endIndent: 14),
+                          entry(I.system, 'Снимок экрана', takeFrame, ink),
+                        ],
                       ] else ...[
                         entry(I.memory, 'Память', () => openPanel(true), ink),
                         Divider(
@@ -521,12 +541,16 @@ class _HomeState extends State<Home>
     WidgetsBinding.instance.removeObserver(this);
     forgetCopies();
     vision?.cancel();
+    flight.dispose();
     sheet.dispose();
     menu.dispose();
     tray.dispose();
     noticeTimer?.cancel();
     phone.setMethodCallHandler(null);
     audioId++;
+    interrupted?.complete();
+    interrupted = null;
+    audioRequest?.cancel();
     player?.dispose();
     input.dispose();
     scroll.dispose();
@@ -701,6 +725,12 @@ class _HomeState extends State<Home>
   Future<void> settings() => openPanel(false);
   Future<void> openPanel(bool factsOnly) async {
     if (editing || clearing) return;
+    if (dialogue) {
+      setState(endDialogue);
+      if (listening) await cancelSpeech();
+      await stop();
+      if (!mounted) return;
+    }
     if (menuOpen) changeMenu(false);
     editing = true;
     try {
@@ -715,6 +745,7 @@ class _HomeState extends State<Home>
 
   Future<void> editPreferences(bool factsOnly) async {
     final original = memory;
+    var semantic = widget.prefs.getBool('semantic') ?? false;
     var continuity = original?.continuity ?? true;
     final past = List<String>.of(original?.conversations ?? const []);
     final expanded = <String>{};
@@ -866,6 +897,15 @@ class _HomeState extends State<Home>
                                             continuity,
                                             (v) => update(() => continuity = v),
                                           ),
+                                          if (continuity) ...[
+                                            Divider(height: 1),
+                                            toggle(
+                                              'Поиск по смыслу',
+                                              'Для подбора контекста запрос и до 12 фрагментов отправляются в Nemotron Embed через OpenRouter',
+                                              semantic,
+                                              (v) => update(() => semantic = v),
+                                            ),
+                                          ],
                                           Divider(height: 1),
                                           toggle(
                                             'Автозапоминание',
@@ -1612,6 +1652,7 @@ class _HomeState extends State<Home>
       return;
     }
     if (factsOnly) {
+      await widget.prefs.setBool('semantic', semantic);
       if (original != null) {
         final next = Memory.fromDraft(
           enabled,
@@ -1640,6 +1681,7 @@ class _HomeState extends State<Home>
       for (final key in [
         'appearance',
         'assistantName',
+        'semantic',
         'autoSend',
         'prompt',
         'volume',
@@ -1713,7 +1755,13 @@ class _HomeState extends State<Home>
     }
   }
 
+  Completer<void>? interrupted;
+  Router? audioRequest;
   Future<void> stop() async {
+    interrupted?.complete();
+    interrupted = null;
+    audioRequest?.cancel();
+    audioRequest = null;
     audioId++;
     if (mounted) setState(() => playing = null);
     await player?.stop();
@@ -1728,7 +1776,8 @@ class _HomeState extends State<Home>
     final id = audioId;
     setState(() => playing = index);
     try {
-      final api = Router(keyValue);
+      final api = audioRequest = Router(keyValue);
+      final interruption = interrupted = Completer<void>();
       player ??= AudioPlayer();
       var rest = rows[index]['text'] as String;
       while (rest.isNotEmpty && audioId == id) {
@@ -1745,15 +1794,21 @@ class _HomeState extends State<Home>
           BytesSource(bytes, mimeType: 'audio/mpeg'),
           volume: volume,
         );
-        await done.timeout(Duration(minutes: 4));
+        await Future.any<void>([done, interruption.future])
+            .timeout(const Duration(minutes: 4));
         rest = rest.substring(end).trimLeft();
       }
     } catch (e) {
       if (id == audioId) {
+        if (dialogue) endDialogue();
         notify(e is String ? e : 'Не удалось воспроизвести Fish Audio');
       }
     } finally {
-      if (mounted && audioId == id) setState(() => playing = null);
+      if (mounted && audioId == id) {
+        audioRequest = null;
+        interrupted = null;
+        setState(() => playing = null);
+      }
     }
   }
 
@@ -1762,6 +1817,8 @@ class _HomeState extends State<Home>
   });
   void add(Json row) {
     if (!mounted) return;
+    if (rows.isEmpty) captureOrb();
+    if (row['role'] == 'assistant') latest = row;
     setState(() => rows.add(row));
     persist();
     bottom();
@@ -1835,6 +1892,13 @@ class _HomeState extends State<Home>
         await saveMemory(book.remember(a['fact']));
         return finish('Сохранено в памяти');
       }
+      if (name == 'reference_search') {
+        final query = a['query'] as String;
+        if (query.contains('@') || RegExp(r'\d{7,}|sk-or-').hasMatch(query)) {
+          return finish('Запрос содержит личные данные');
+        }
+        return finish(await referenceSearch(query));
+      }
       final local = runLocal(name, a);
       if (local != null) return finish(local);
       if (name == 'random_number') {
@@ -1856,6 +1920,7 @@ class _HomeState extends State<Home>
     if (attaching) showTray(false);
     final document = file;
     final image = photo;
+    final wasFrame = reviewFrame;
     final question = input.text.trim().isNotEmpty
         ? input.text.trim()
         : document != null
@@ -1876,6 +1941,7 @@ class _HomeState extends State<Home>
     if (!mounted) return;
     FocusScope.of(context).unfocus();
     input.clear();
+    reviewFrame = false;
     photo = null;
     file = null;
     attaching = false;
@@ -1891,6 +1957,7 @@ class _HomeState extends State<Home>
         prompt,
         memory ?? const Memory(enabled: false),
       );
+      api.semantic = widget.prefs.getBool('semantic') ?? false;
       if (image != null || document != null) vision = api;
       final answer = explicitName != null
           ? await run('remember', {'fact': explicitName}, question)
@@ -1908,6 +1975,7 @@ class _HomeState extends State<Home>
               question,
               image,
               document: document?['text'],
+              media: document,
             );
       if (!mounted) return;
       history.addAll([
@@ -1916,12 +1984,35 @@ class _HomeState extends State<Home>
       ]);
       if (history.length > 16) history.removeRange(0, 2);
       add({'role': 'assistant', 'text': answer});
-      if (speak && keyValue.isNotEmpty) read(rows.length - 1);
+      if (api.semantic &&
+          image == null &&
+          document == null &&
+          memory != null &&
+          !editing &&
+          pendingMemory == null &&
+          explicitName == null) {
+        final book = memory!;
+        final next = book.archive(history.skip(history.length - 2).toList());
+        if (!identical(book, next)) {
+          try {
+            await saveMemory(next);
+          } catch (_) {
+            notify('Не удалось сохранить фрагмент');
+          }
+        }
+      }
+      if (!mounted) return;
+      final playback = speak && keyValue.isNotEmpty
+          ? read(rows.length - 1)
+          : null;
+      if (dialogue) unawaited(nextTurn(session, playback));
     } catch (e) {
       if (!mounted) return;
+      endDialogue();
       if (image != null || document != null) {
         file = document;
         photo = image;
+        reviewFrame = wasFrame;
         if (input.text.trim().isEmpty) input.text = question;
       }
       add({
@@ -1934,6 +2025,307 @@ class _HomeState extends State<Home>
       vision = null;
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  late bool setup =
+      widget.showIntro &&
+      !introPending &&
+      !(widget.prefs.getBool('atlas.setup.completed') ?? false);
+  bool dialogue = false;
+  int session = 0;
+  Json? latest;
+  final bigKey = GlobalKey(), headKey = GlobalKey();
+  Offset origin = Offset.zero;
+  double ratio = 1;
+  late final flight = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 620),
+    value: 1,
+  );
+  Phase get phase => listening
+      ? Phase.listening
+      : busy
+      ? Phase.thinking
+      : playing != null
+      ? Phase.speaking
+      : Phase.idle;
+  void captureOrb() {
+    final big = bigKey.currentContext?.findRenderObject(),
+        head = headKey.currentContext?.findRenderObject();
+    if (reduced ||
+        big is! RenderBox ||
+        head is! RenderBox ||
+        !big.hasSize ||
+        !head.hasSize) {
+      return;
+    }
+    origin =
+        big.localToGlobal(big.size.center(Offset.zero)) -
+        head.localToGlobal(head.size.center(Offset.zero));
+    origin += const Offset(19, 0);
+    ratio = big.size.width / 46;
+    flight.forward(from: 0);
+  }
+
+  void tapSphere() {
+    if (listening) {
+      phone.invokeMethod('stop');
+      return;
+    }
+    if (!busy) dictate();
+  }
+
+  void endDialogue() {
+    session++;
+    dialogue = false;
+  }
+
+  Future<void> toggleDialogue() async {
+    if (dialogue) {
+      endDialogue();
+      if (listening) await cancelSpeech();
+      await stop();
+      return;
+    }
+    if (busy || listening || editing || picking) return;
+    if (input.text.trim().isNotEmpty) {
+      notify('Отправь черновик перед началом диалога');
+      return;
+    }
+    if (photo != null || file != null) {
+      notify('Сначала отправь вложение или убери его');
+      return;
+    }
+    if (keyValue.isEmpty) {
+      await settings();
+      if (!mounted || keyValue.isEmpty) return;
+    }
+    if (!mounted) return;
+    final ok = await confirm(
+      context,
+      'Голосовой диалог',
+      'После каждой реплики текст сразу отправляется в OpenRouter. После ответа микрофон включится снова. Чтобы перебить, коснись сферы. Чтобы выйти, нажми «Завершить».',
+      'Начать',
+    );
+    if (!mounted || ok != true || !foreground) return;
+    session++;
+    setState(() => dialogue = true);
+    await dictate();
+  }
+
+  bool get foreground =>
+      WidgetsBinding.instance.lifecycleState == null ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden) &&
+        dialogue) {
+      setState(endDialogue);
+      if (listening) unawaited(cancelSpeech());
+      unawaited(stop());
+    }
+  }
+
+  Future<void> nextTurn(int ticket, Future<void>? playback) async {
+    if (playback != null) await playback;
+    if (!mounted || !dialogue || session != ticket) return;
+    await Future<void>.delayed(const Duration(milliseconds: 380));
+    if (!mounted ||
+        !dialogue ||
+        session != ticket ||
+        busy ||
+        listening ||
+        playing != null) {
+      return;
+    }
+    if (!foreground || editing || input.text.isNotEmpty || picking) {
+      setState(endDialogue);
+      return;
+    }
+    await dictate();
+  }
+
+  bool get smallSphere =>
+      overlay ||
+      MediaQuery.sizeOf(context).height -
+              MediaQuery.viewInsetsOf(context).bottom -
+              MediaQuery.paddingOf(context).vertical <
+          640;
+  Widget titleBar() {
+    final compact = rows.isNotEmpty || smallSphere;
+    final label = switch (phase) {
+      Phase.listening => 'Слушаю…',
+      Phase.thinking => 'Думаю…',
+      Phase.speaking => 'Озвучиваю…',
+      _ =>
+        dialogue
+            ? 'В диалоге'
+            : compact || MediaQuery.sizeOf(context).width < 370
+            ? 'Nemotron VL'
+            : 'Nemotron 3.5 Super VL',
+    };
+    return Expanded(
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          SizedBox.square(
+            key: headKey,
+            dimension: compact ? 46 : 0,
+            child: compact
+                ? AnimatedBuilder(
+                    animation: flight,
+                    child: Pulse(
+                      phase,
+                      amplitude,
+                      tapSphere,
+                      toggleDialogue,
+                      compact: true,
+                    ),
+                    builder: (_, child) {
+                      final t = Curves.easeOutCubic.transform(flight.value);
+                      return Transform.translate(
+                        offset: origin * (1 - t),
+                        child: Transform.scale(
+                          scale: 1 + (ratio - 1) * (1 - t),
+                          child: child,
+                        ),
+                      );
+                    },
+                  )
+                : null,
+          ),
+          Flexible(
+            child: SizedBox(
+              width: compact ? 105 : null,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(assistant, style: AtlasType.title),
+                  AnimatedSwitcher(
+                    layoutBuilder: (current, older) => Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        for (final w in older)
+                          if (!compact ||
+                              w.key != const ValueKey('Nemotron 3.5 Super VL'))
+                            w,
+                        ?current,
+                      ],
+                    ),
+                    duration: Duration(milliseconds: reduced ? 0 : 210),
+                    child: Text(
+                      label,
+                      key: ValueKey(label),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: phase == Phase.idle ? muted : blue,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void followAnswer() {
+    if (mounted && scroll.hasClients && scroll.position.extentAfter < 68) {
+      bottom();
+    }
+  }
+
+  final opened = <Json>{};
+  Widget toolRow(Json row, String text) {
+    final details = opened.contains(row);
+    final status = row['status'] as String? ?? '';
+    final refs = row['name'] == 'reference_search'
+        ? RegExp(r'https://ru\.wikipedia\.org/\?curid=\d+')
+              .allMatches(status)
+              .map((m) => m[0]!)
+              .take(3)
+              .toList()
+        : <String>[];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Press(
+        () => setState(() {
+          if (!opened.remove(row)) opened.add(row);
+        }),
+        Container(
+          decoration: surfaceStyle(19),
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Mark(I.bolt, color: blue, size: 21),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      labels[row['name']] ?? row['name'],
+                      style: TextStyle(
+                        color: blue,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    AnimatedSize(
+                      duration: Duration(milliseconds: reduced ? 0 : 320),
+                      curve: ease,
+                      child: details
+                          ? Text(
+                              "${row['name']}()\n$text",
+                              style: TextStyle(fontSize: 13, color: muted),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                    Text(
+                      refs.isNotEmpty && !details
+                          ? 'Найдено статей: ${refs.length}'
+                          : status,
+                      style: TextStyle(color: muted, height: 1.45),
+                    ),
+                    if (refs.isNotEmpty)
+                      Wrap(
+                        spacing: 10,
+                        children: [
+                          for (final (i, url) in refs.indexed)
+                            Press(
+                              () async {
+                                try {
+                                  await phone.invokeMethod('source', url);
+                                } catch (_) {
+                                  notify('Не удалось открыть источник');
+                                }
+                              },
+                              Text(
+                                'Статья ${i + 1}',
+                                style: TextStyle(color: blue),
+                              ),
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+              AnimatedRotation(
+                turns: details ? .5 : 0,
+                duration: Duration(milliseconds: reduced ? 0 : 290),
+                curve: bounce,
+                child: Mark(I.chevron_down, color: muted, size: 16),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   bool overlay = false, listening = false;
@@ -2010,10 +2402,15 @@ class _HomeState extends State<Home>
           }
           if (call.method == 'final') {
             setState(() => listening = false);
-            if (autoSend && text.isNotEmpty) send();
+            if ((dialogue || (autoSend && !reviewFrame)) && text.isNotEmpty) {
+              send();
+            } else if (dialogue) {
+              setState(endDialogue);
+            }
           }
           break;
         case 'failure':
+          endDialogue();
           setState(() => listening = false);
           notify(call.arguments.toString(), voice: true);
           break;
@@ -2022,13 +2419,15 @@ class _HomeState extends State<Home>
   }
 
   Future<void> cancelSpeech() async {
+    endDialogue();
     input.text = draft;
     setState(() => listening = false);
     await phone.invokeMethod('cancel');
   }
 
   Future<void> dictate() async {
-    if (listening || busy || picking || clearing) return;
+    if (listening || busy || picking || clearing || editing) return;
+    session++;
     await stop();
     if (!mounted) return;
     attaching = false;
@@ -2045,12 +2444,44 @@ class _HomeState extends State<Home>
       await phone.invokeMethod('dictate');
     } catch (_) {
       if (mounted) setState(() => listening = false);
+      endDialogue();
       notify('Микрофон недоступен', voice: true);
     }
   }
 
+  Future<void> takeFrame() async {
+    if (!overlay || picking || busy || listening || dialogue) return;
+    showTray(false);
+    if (await confirm(
+              context,
+              'Один снимок экрана',
+              'Разреши Android сделать один кадр. Проверь его перед отправкой в OpenRouter.',
+              'Продолжить',
+            ) !=
+            true ||
+        !mounted) {
+      return;
+    }
+    setState(() => picking = true);
+    try {
+      final bytes = await phone.invokeMethod<Uint8List>('screen');
+      if (bytes != null && mounted) {
+        setState(() {
+          photo = bytes;
+          file = null;
+          reviewFrame = true;
+        });
+      }
+    } catch (_) {
+      notify('Снимок недоступен. Можно прикрепить скриншот из галереи.');
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  bool reviewFrame = false;
   Future<void> pick([ImageSource? source]) async {
-    if (picking || busy || listening || clearing) return;
+    if (picking || busy || listening || clearing || dialogue) return;
     if (attaching) showTray(false);
     setState(() {
       attaching = false;
@@ -2065,6 +2496,7 @@ class _HomeState extends State<Home>
           setState(() {
             photo = null;
             file = selected;
+            reviewFrame = false;
           });
         }
         return;
@@ -2093,6 +2525,7 @@ class _HomeState extends State<Home>
         setState(() {
           file = null;
           photo = bytes;
+          reviewFrame = false;
         });
       }
     } catch (e) {
@@ -2114,6 +2547,7 @@ class _HomeState extends State<Home>
       (widget.prefs.getInt('suggestions') ?? 0) % suggestions.length;
   Future<void> clear() async {
     if (busy || picking || clearing || editing) return;
+    endDialogue();
     clearing = true;
     try {
       if (await confirm(
@@ -2144,6 +2578,8 @@ class _HomeState extends State<Home>
       setState(() {
         deck = (deck + 1) % suggestions.length;
         unawaited(widget.prefs.setInt('suggestions', deck));
+        latest = null;
+        opened.clear();
         rows.clear();
         history.clear();
         input.clear();
@@ -2164,7 +2600,7 @@ class _HomeState extends State<Home>
 
   Widget welcome() => LayoutBuilder(
     builder: (c, box) {
-      final small = overlay || box.maxHeight < 450;
+      final small = smallSphere;
       return SingleChildScrollView(
         physics: BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -2174,12 +2610,10 @@ class _HomeState extends State<Home>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (!small)
-                Press(
-                  dictate,
-                  SizedBox.square(
-                    dimension: min(box.maxHeight * .41, 267),
-                    child: Orb(),
-                  ),
+                SizedBox.square(
+                  key: bigKey,
+                  dimension: min(box.maxHeight * .41, 267),
+                  child: Pulse(phase, amplitude, tapSphere, toggleDialogue),
                 ),
               Text('Чем помочь?', style: AtlasType.display),
               if (keyValue.isEmpty)
@@ -2287,36 +2721,7 @@ class _HomeState extends State<Home>
         ),
       );
     }
-    if (row['role'] == 'tool') {
-      return Container(
-        margin: EdgeInsets.symmetric(vertical: 6),
-        decoration: surfaceStyle(19),
-        padding: EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Mark(I.bolt, color: blue, size: 21),
-            SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${labels[row['name']]}  ·  ${row['name']}()',
-                    style: TextStyle(color: blue, fontWeight: FontWeight.w600),
-                  ),
-                  if (text.isNotEmpty) Text(text),
-                  Text(
-                    row['status'],
-                    style: TextStyle(color: muted, height: 1.45),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    if (row['role'] == 'tool') return toolRow(row, text);
     if (row['role'] == 'error') {
       return Text(text, style: TextStyle(color: Color(0xffac3930)));
     }
@@ -2345,13 +2750,78 @@ class _HomeState extends State<Home>
             ),
           ],
         ),
-        SelectableText(text, style: AtlasType.message),
+        if (identical(row, latest) && !reduced)
+          WordAnswer(text, AtlasType.message, onStep: followAnswer)
+        else
+          SelectableText(text, style: AtlasType.message),
       ],
     );
   }
 
+  late bool introPending =
+      widget.showIntro && !(widget.prefs.getBool(introFlag) ?? false);
+
+  Future<void> startAtlas() async {
+    if (!mounted) return;
+    setState(() {
+      introPending = false;
+      setup = true;
+    });
+    try {
+      if (!await widget.prefs.setBool(introFlag, true)) {
+        throw StateError('intro');
+      }
+    } catch (_) {
+      if (mounted) notify('Не удалось сохранить завершение приветствия');
+    }
+    if (mounted && rows.isNotEmpty) bottom();
+  }
+
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) {
+    final welcome = (introPending || setup) && !overlay;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ExcludeFocus(
+          excluding: welcome,
+          child: ExcludeSemantics(
+            excluding: welcome,
+            child: IgnorePointer(ignoring: welcome, child: screen(context)),
+          ),
+        ),
+        if (welcome && setup)
+          Setup(
+            connected: keyValue.isNotEmpty,
+            configure: settings,
+            assistant: () async {
+              try {
+                await phone.invokeMethod('assistant');
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Выбери помощника в настройках Android'),
+                    ),
+                  );
+                }
+              }
+            },
+            close: () {
+              setState(() => setup = false);
+              unawaited(widget.prefs.setBool('atlas.setup.completed', true));
+            },
+          ),
+        if (welcome && !setup)
+          DefaultTextStyle(
+            style: Theme.of(context).textTheme.bodyMedium!,
+            child: AtlasIntro(onFinish: startAtlas),
+          ),
+      ],
+    );
+  }
+
+  Widget screen(BuildContext context) => PopScope(
     canPop: !overlay && !menuOpen && !attaching,
     onPopInvokedWithResult: (didPop, result) {
       if (!didPop) {
@@ -2452,33 +2922,7 @@ class _HomeState extends State<Home>
                                                 child: Row(
                                                   children: [
                                                     menuButton(),
-                                                    Expanded(
-                                                      child: Column(
-                                                        children: [
-                                                          Text(
-                                                            assistant,
-                                                            style:
-                                                                AtlasType.title,
-                                                          ),
-                                                          Text(
-                                                            MediaQuery.sizeOf(
-                                                                      context,
-                                                                    ).width <
-                                                                    370
-                                                                ? 'Nemotron VL'
-                                                                : 'Nemotron 3.5 Super VL',
-                                                            textAlign: TextAlign
-                                                                .center,
-                                                            style: AtlasType
-                                                                .caption
-                                                                .copyWith(
-                                                                  color: muted,
-                                                                ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-
+                                                    titleBar(),
                                                     iconTap(
                                                       'Настройки',
                                                       I.slider_horizontal_3,
@@ -2491,63 +2935,117 @@ class _HomeState extends State<Home>
                                               Expanded(
                                                 child: rows.isEmpty
                                                     ? welcome()
-                                                    : EdgeFade(
-                                                        ListView.builder(
-                                                          physics:
-                                                              BouncingScrollPhysics(
-                                                                parent:
-                                                                    AlwaysScrollableScrollPhysics(),
-                                                              ),
-                                                          keyboardDismissBehavior:
-                                                              ScrollViewKeyboardDismissBehavior
-                                                                  .onDrag,
-                                                          controller: scroll,
-                                                          padding:
-                                                              EdgeInsets.all(
-                                                                20,
-                                                              ),
-                                                          itemCount:
-                                                              rows.length +
-                                                              (busy ? 1 : 0),
-                                                          itemBuilder: (_, i) =>
-                                                              i == rows.length
-                                                              ? Padding(
-                                                                  padding:
-                                                                      EdgeInsets.symmetric(
-                                                                        vertical:
-                                                                            16,
-                                                                      ),
-                                                                  child: Row(
-                                                                    children: [
-                                                                      CupertinoActivityIndicator(),
-                                                                      Text(
-                                                                        vision ==
-                                                                                null
-                                                                            ? '   Думаю…'
-                                                                            : rows.last['file'] != null
-                                                                            ? '   Читаю файл…'
-                                                                            : '   Рассматриваю фото…',
-                                                                        style: TextStyle(
-                                                                          color:
-                                                                              muted,
-                                                                        ),
-                                                                      ),
-                                                                    ],
-                                                                  ),
-                                                                )
-                                                              : PopIn(
-                                                                  key:
-                                                                      ObjectKey(
-                                                                        rows[i],
-                                                                      ),
-                                                                  child: item(
-                                                                    i,
-                                                                  ),
+                                                    : FadeTransition(
+                                                        opacity: flight.drive(
+                                                          CurveTween(
+                                                            curve:
+                                                                const Interval(
+                                                                  .58,
+                                                                  1,
+                                                                  curve: Curves
+                                                                      .easeOut,
                                                                 ),
+                                                          ),
+                                                        ),
+                                                        child: EdgeFade(
+                                                          ListView.builder(
+                                                            physics:
+                                                                BouncingScrollPhysics(
+                                                                  parent:
+                                                                      AlwaysScrollableScrollPhysics(),
+                                                                ),
+                                                            keyboardDismissBehavior:
+                                                                ScrollViewKeyboardDismissBehavior
+                                                                    .onDrag,
+                                                            controller: scroll,
+                                                            padding:
+                                                                EdgeInsets.all(
+                                                                  20,
+                                                                ),
+                                                            itemCount:
+                                                                rows.length +
+                                                                (busy ? 1 : 0),
+                                                            itemBuilder: (_, i) =>
+                                                                i == rows.length
+                                                                ? Padding(
+                                                                    padding:
+                                                                        EdgeInsets.symmetric(
+                                                                          vertical:
+                                                                              16,
+                                                                        ),
+                                                                    child: Row(
+                                                                      children: [
+                                                                        CupertinoActivityIndicator(),
+                                                                        Text(
+                                                                          vision == null
+                                                                              ? '   Думаю…'
+                                                                              : rows.last['file'] != null
+                                                                              ? '   Читаю файл…'
+                                                                              : '   Рассматриваю фото…',
+                                                                          style: TextStyle(
+                                                                            color:
+                                                                                muted,
+                                                                          ),
+                                                                        ),
+                                                                      ],
+                                                                    ),
+                                                                  )
+                                                                : PopIn(
+                                                                    key: ObjectKey(
+                                                                      rows[i],
+                                                                    ),
+                                                                    child: item(
+                                                                      i,
+                                                                    ),
+                                                                  ),
+                                                          ),
                                                         ),
                                                       ),
                                               ),
-                                              voiceBar(),
+                                              if (dialogue)
+                                                PopIn(
+                                                  child: Center(
+                                                    child: Press(
+                                                      toggleDialogue,
+                                                      Container(
+                                                        decoration:
+                                                            surfaceStyle(24),
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 18,
+                                                              vertical: 12,
+                                                            ),
+                                                        child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            const Mark(
+                                                              I.mic_off,
+                                                              color: Colors
+                                                                  .redAccent,
+                                                              size: 18,
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 8,
+                                                            ),
+                                                            Text(
+                                                              'Завершить',
+                                                              style: TextStyle(
+                                                                color: ink,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                                fontSize: 15,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              if (!dialogue || notice != null)
+                                                voiceBar(),
 
                                               if (picking)
                                                 Padding(
@@ -2611,9 +3109,10 @@ class _HomeState extends State<Home>
                                                     iconTap(
                                                       'Убрать фото',
                                                       I.xmark_circle,
-                                                      () => setState(
-                                                        () => photo = null,
-                                                      ),
+                                                      () => setState(() {
+                                                        photo = null;
+                                                        reviewFrame = false;
+                                                      }),
                                                     ),
                                                   ],
                                                 ),

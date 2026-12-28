@@ -1,5 +1,13 @@
 // The only extra actions exposed to the language model.
 const moreLabels = {
+  'reference_search': 'Поиск с источниками',
+  'weekday': 'День недели',
+  'travel_time': 'Время в пути',
+  'count_text': 'Статистика текста',
+  'notification_settings': 'Настройки уведомлений',
+  'date_settings': 'Дата и время',
+  'storage_settings': 'Управление хранилищем',
+  'downloads': 'Загрузки',
   'convert_units': 'Перевод единиц',
   'percentage': 'Проценты',
   'split_bill': 'Разделить счёт',
@@ -18,6 +26,14 @@ const moreLabels = {
   'battery_settings': 'Настройки батареи',
 };
 const moreDescriptions = {
+  'reference_search': 'Найти справку в интернете через Википедию, вернуть выдержки и ссылки. Для фактов и определений. Не для новостей или цен. Поисковый запрос без личных данных.',
+  'weekday': 'Определить день недели по дате',
+  'travel_time': 'Оценить длительность поездки по расстоянию в километрах и скорости в км/ч без остановок',
+  'count_text': 'Подсчёт слов и символов в короткой фразе до 180 символов',
+  'notification_settings': 'Открыть управление уведомлениями Android',
+  'date_settings': 'Открыть системные настройки даты и времени',
+  'storage_settings': 'Открыть управление хранилищем Android',
+  'downloads': 'Открыть папку Загрузки, без чтения файлов',
   'convert_units': 'Перевести между единицами длины, массы, объёма, времени или температуры. Коды единиц строго из списка.',
   'percentage': 'Процент от числа, скидка (discount) или увеличение (increase)',
   'split_bill': 'Разделить счёт поровну с учётом чаевых в процентах. Если не указаны, tip равен 0.',
@@ -67,6 +83,17 @@ const _unit = {
   ],
 };
 const moreSpecs = <String, Map<String, dynamic>>{
+  'reference_search': {'query': _text},
+  'weekday': {'start': _date},
+  'travel_time': {
+    'km': {'type': 'number', 'minimum': 0, 'maximum': 1000000},
+    'speed': {'type': 'number', 'minimum': .01, 'maximum': 100000},
+  },
+  'count_text': {'text': _text},
+  'notification_settings': {},
+  'date_settings': {},
+  'storage_settings': {},
+  'downloads': {},
   'convert_units': {'value': _number, 'from': _unit, 'to': _unit},
   'percentage': {
     'value': _number,
@@ -106,6 +133,13 @@ const moreSpecs = <String, Map<String, dynamic>>{
 };
 
 const immediateActions = {
+  'weekday',
+  'travel_time',
+  'count_text',
+  'notification_settings',
+  'date_settings',
+  'storage_settings',
+  'downloads',
   'clock',
   'battery',
   'storage',
@@ -161,7 +195,7 @@ bool validMore(String name, Map<String, dynamic> a) {
   if (name == 'convert_units') {
     return _units[a['from']]!.$1 == _units[a['to']]!.$1;
   }
-  if (name == 'days_between' || name == 'shift_date') {
+  if (name == 'weekday' || name == 'days_between' || name == 'shift_date') {
     for (final k in ['start', if (name == 'days_between') 'end']) {
       final raw = a[k];
       if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)) return false;
@@ -185,6 +219,22 @@ String _format(num n) =>
         .replaceFirst(RegExp(r'\.0$'), '');
 String? runLocal(String name, Map<String, dynamic> a) {
   switch (name) {
+    case 'weekday':
+      return const [
+        'Понедельник',
+        'Вторник',
+        'Среда',
+        'Четверг',
+        'Пятница',
+        'Суббота',
+        'Воскресенье',
+      ][DateTime.parse(a['start']).weekday - 1];
+    case 'travel_time':
+      final minutes = (60 * a['km'] / a['speed']).round();
+      return '${minutes ~/ 60} ч ${minutes % 60} мин без остановок';
+    case 'count_text':
+      final String text = a['text'];
+      return 'Слов: ${text.trim().split(RegExp(r'\s+')).length}, символов с пробелами: ${text.runes.length}';
     case 'convert_units':
       final from = _units[a['from']]!, to = _units[a['to']]!;
       final num x = a['value'];

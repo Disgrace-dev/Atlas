@@ -122,7 +122,7 @@ void main() {
       'monospace': 'assets/Inter.ttf',
     }.entries) {
       final font = FontLoader(e.key)..addFont(rootBundle.load(e.value));
-      await font.load();
+      await tester.runAsync(font.load);
     }
     Future<void> capture(String name) async {
       if (!const bool.fromEnvironment('PREVIEW')) return;

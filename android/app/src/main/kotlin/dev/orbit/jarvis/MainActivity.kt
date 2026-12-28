@@ -19,8 +19,28 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var captureReply:MethodChannel.Result?=null
     private var picking: MethodChannel.Result? = null
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        if(requestCode==786){
+            val reply=captureReply?:return
+            if(resultCode!=RESULT_OK || data==null){captureReply=null; reply.success(null);return}
+            window.decorView.alpha=0f
+            val finish:(ByteArray?)->Unit={bytes->
+                if(captureReply===reply){
+                    window.decorView.alpha=1f
+                    captureReply=null
+                    if(bytes==null)reply.error("frame","Не удалось получить снимок",null) else reply.success(bytes)
+                }
+            }
+            ScreenFrame.deliver=finish
+            window.decorView.postDelayed({if(ScreenFrame.deliver===finish){ScreenFrame.deliver=null;finish(null);stopService(Intent(this,ScreenFrame::class.java))}},9000)
+            try{
+                val service=Intent(this,ScreenFrame::class.java).putExtra("grant",data)
+                if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(service) else startService(service)
+            }catch(_:Exception){ScreenFrame.deliver=null;finish(null)}
+            return
+        }
         if(requestCode!=785){super.onActivityResult(requestCode,resultCode,data);return}
         val reply=picking?:return
         picking=null
@@ -32,6 +52,48 @@ class MainActivity : FlutterActivity() {
                 val name=contentResolver.query(uri,arrayOf(key),null,null,null)?.use {
                     if(it.moveToFirst())it.getString(0) else null
                 }?:uri.lastPathSegment.orEmpty()
+                val ext=name.substringAfterLast('.',"").lowercase()
+                if(ext in listOf("pdf","mp3","wav","m4a","ogg","flac","aac","webm")){
+                    val bytes=requireNotNull(contentResolver.openInputStream(uri)).use {stream->
+                        val output=java.io.ByteArrayOutputStream()
+                        val block=ByteArray(16384)
+                        while(true){
+                            val n=stream.read(block)
+                            if(n<0)break
+                            require(output.size()+n<=6*1024*1024){"Файл больше 6 МБ"}
+                            output.write(block,0,n)
+                        }
+                        output.toByteArray()
+                    }
+                    require(bytes.isNotEmpty()){"Файл пуст"}
+                    val info=mutableMapOf("name" to name.takeLast(180),"format" to ext)
+                    if(ext=="pdf"){
+                        val tmp=java.io.File.createTempFile("atlas-",".pdf",cacheDir)
+                        try{
+                            tmp.writeBytes(bytes)
+                            val fd=android.os.ParcelFileDescriptor.open(tmp,android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+                            fd.use{
+                                android.graphics.pdf.PdfRenderer(fd).use {pdf->
+                                    require(pdf.pageCount in 1..6){"Выбери PDF от 1 до 6 страниц"}
+                                    for(i in 0 until pdf.pageCount){
+                                        pdf.openPage(i).use{page->
+                                            val scale=1400.0/maxOf(page.width,page.height)
+                                            val bmp=android.graphics.Bitmap.createBitmap(maxOf(1,(page.width*scale).toInt()),maxOf(1,(page.height*scale).toInt()),android.graphics.Bitmap.Config.ARGB_8888)
+                                            try{
+                                                bmp.eraseColor(android.graphics.Color.WHITE)
+                                                page.render(bmp,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                                val out=java.io.ByteArrayOutputStream()
+                                                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,out)
+                                                info["page"+i]=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP)
+                                            }finally{bmp.recycle()}
+                                        }
+                                    }
+                                }
+                            }
+                        }finally{tmp.delete()}
+                    }else info["audio"]=android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)
+                    return@runCatching info
+                }
                 val text=requireNotNull(contentResolver.openInputStream(uri)).use {DocumentText.extract(name,it)}
                 mapOf("name" to name.takeLast(180),"text" to text)
             }
@@ -46,7 +108,11 @@ class MainActivity : FlutterActivity() {
     private lateinit var bridge: MethodChannel
     private var pending=false
     private var popup:android.app.AlertDialog?=null
+    private var tilt:android.hardware.SensorEventListener?=null
+    private fun stopTilt(){tilt?.let{getSystemService(android.hardware.SensorManager::class.java).unregisterListener(it)}; tilt=null}
     override fun onDestroy(){
+        stopTilt()
+        if(captureReply!=null){ScreenFrame.deliver=null;captureReply=null;stopService(Intent(this,ScreenFrame::class.java))}
         popup?.dismiss()
         endSpeech()
         super.onDestroy()
@@ -123,10 +189,40 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        io.flutter.plugin.common.EventChannel(engine.dartExecutor.binaryMessenger,"atlas/tilt").setStreamHandler(object:io.flutter.plugin.common.EventChannel.StreamHandler{
+            override fun onListen(args:Any?,sink:io.flutter.plugin.common.EventChannel.EventSink){
+                stopTilt()
+                val manager=getSystemService(android.hardware.SensorManager::class.java)
+                val sensor=manager.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)?:manager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?:return
+                var startX:Float?=null;var startY=0f
+                val listener=object:android.hardware.SensorEventListener{
+                    override fun onAccuracyChanged(sensor:android.hardware.Sensor?,accuracy:Int){}
+                    override fun onSensorChanged(e:android.hardware.SensorEvent){
+                        if(startX==null){startX=e.values[0];startY=e.values[1]}
+                        sink.success(listOf(((startX!!-e.values[0])*2.4).coerceIn(-10.0,10.0),((e.values[1]-startY)*2.4).coerceIn(-10.0,10.0)))
+                    }
+                }
+                tilt=listener
+                manager.registerListener(listener,sensor,50000)
+            }
+            override fun onCancel(args:Any?){stopTilt()}
+        })
         bridge=MethodChannel(engine.dartExecutor.binaryMessenger,"jarvis/actions")
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "source" -> {
+                        val url=call.arguments as String
+                        require(Regex("https://ru[.]wikipedia[.]org/[?]curid=[0-9]+").matches(url))
+                        startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))
+                        result.success(null)
+                    }
+                    "screen" -> {
+                        if(captureReply!=null || ScreenFrame.deliver!=null){result.error("busy","Снимок уже запрошен",null);return@setMethodCallHandler}
+                        val manager=getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                        startActivityForResult(manager.createScreenCaptureIntent(),786)
+                        captureReply=result
+                    }
                     "document" -> {
                         if(picking!=null){result.error("busy","Выбор файла уже открыт",null);return@setMethodCallHandler}
                         picking=result
@@ -240,6 +336,10 @@ class MainActivity : FlutterActivity() {
                     else -> {
                         val i = when(call.method) {
                             "video_camera" -> Intent(android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA)
+                            "notification_settings" -> Intent("android.settings.ALL_APPS_NOTIFICATION_SETTINGS")
+                            "date_settings" -> Intent(Settings.ACTION_DATE_SETTINGS)
+                            "storage_settings" -> Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+                            "downloads" -> Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
                             "display_settings" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
                             "location_settings" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                             "battery_settings" -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
