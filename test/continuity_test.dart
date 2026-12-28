@@ -43,7 +43,7 @@ void main() {
     expect(m.conversations.first, contains('план 14'));
   });
   testWidgets(
-    'Both menu directions animate and new chat retains text through the vault',
+    'Both menu directions animate and clear forgets chat, conversations and facts',
     (t) async {
       FlutterSecureStorage.setMockInitialValues({});
       SharedPreferences.setMockInitialValues({});
@@ -52,6 +52,10 @@ void main() {
         Jarvis(
           keyValue: '',
           prefs: prefs,
+          memory: const Memory(
+            facts: ['Я люблю чай'],
+            conversations: ['Старый диалог'],
+          ),
           saved: '[{"role":"user","text":"Собираем рюкзак"},{"role":"assistant","text":"Положи фонарь"}]',
         ),
       );
@@ -66,32 +70,22 @@ void main() {
         await t.pumpAndSettle();
         expect(t.widget<Mark>(mark).progress, target);
       }
-      await t.tap(find.text('Новый чат'));
+      expect(find.text('Новый чат'), findsNothing);
+      expect(
+        t.getCenter(find.text('Память')).dy,
+        lessThan(t.getCenter(find.text('Отключить звук')).dy),
+      );
+      await t.tap(find.text('Очистить чат'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Сохранить и начать'));
+      await t.tap(find.text('Очистить'));
       for (int i = 0; i < 22; i++) {
         await t.pump(const Duration(milliseconds: 50));
       }
+      expect(await vault.read(key: 'chat'), isNull);
       expect(
-        Memory.decode((await vault.read(key: 'memory.v1'))!)
-            .recall('продолжим'),
-        contains('фонарь'),
+        Memory.decode((await vault.read(key: 'memory.v1'))!).facts,
+        isEmpty,
       );
-      await t.tap(find.byTooltip('Память'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 600));
-      expect(find.text('Разговоры'), findsOneWidget);
-      await Scrollable.ensureVisible(
-        t.element(find.byTooltip('Удалить разговор')),
-        alignment: .5,
-      );
-      await t.pump();
-      await t.tap(find.byTooltip('Удалить разговор'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 600));
-      await t.tap(find.byTooltip('Сохранить'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 600));
       expect(
         Memory.decode((await vault.read(key: 'memory.v1'))!).conversations,
         isEmpty,

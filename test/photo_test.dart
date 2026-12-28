@@ -1,3 +1,5 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -48,6 +50,7 @@ void main() {
   ) async {
     t.view.physicalSize = const Size(390, 844);
     t.view.devicePixelRatio = 1;
+    FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await t.pumpWidget(

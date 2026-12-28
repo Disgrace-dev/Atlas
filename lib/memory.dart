@@ -62,6 +62,56 @@ class Memory {
     'conversations': conversations,
   });
 
+  static String? requestedName(String message) {
+    final match = RegExp(
+      r'^\s*запомни(?:те)?[,: ]+(?:что\s+)?(меня\s+зовут\s+[а-яёa-z-]+(?:\s+[а-яёa-z-]+){0,2})[.!]?\s*$',
+      caseSensitive: false,
+    ).firstMatch(message);
+    return match == null ? null : contextualFact(match[1]!, message);
+  }
+
+  static String contextualFact(String candidate, String message) {
+    final requested = RegExp(
+      r'^\s*запомни(?:те)?[,: ]+(?:что\s+)?(.+?)\s*[.!]?\s*$',
+      caseSensitive: false,
+    ).firstMatch(message)?.group(1);
+    final raw = candidate.trim();
+    if (raw.isEmpty || !normalize(message).contains(normalize(raw))) return raw;
+    String value = raw;
+    if (requested != null &&
+        requested.length <= length &&
+        normalize(requested).contains(normalize(raw))) {
+      value = requested;
+    } else if (!raw.contains(' ') ||
+        !RegExp(
+          r'^(я |меня |мне |мой |моя |у меня )',
+          caseSensitive: false,
+        ).hasMatch(raw)) {
+      for (final part in message.split(RegExp(r'[.!?;\n]'))) {
+        if (part.length <= length && normalize(part).contains(normalize(raw))) {
+          value = part.trim();
+          break;
+        }
+      }
+    }
+    value = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (value.isEmpty) return raw;
+    value = value[0].toUpperCase() + value.substring(1);
+    return value.replaceFirstMapped(
+      RegExp(r'^Меня зовут ([а-яёa-z])', caseSensitive: false),
+      (m) => 'Меня зовут ${m[1]!.toUpperCase()}',
+    );
+  }
+
+  Memory remember(String fact) {
+    bool name(String text) => normalize(text).startsWith('меня зовут ');
+    return withFacts([
+      for (final old in facts)
+        if (!name(fact) || !name(old)) old,
+      fact,
+    ]);
+  }
+
   String? check(String fact, String message) {
     if (!enabled || !learn) return 'Автозапоминание выключено';
     final value = normalize(fact);

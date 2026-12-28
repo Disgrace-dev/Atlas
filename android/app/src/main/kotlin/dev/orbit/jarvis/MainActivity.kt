@@ -19,6 +19,29 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var picking: MethodChannel.Result? = null
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        if(requestCode!=785){super.onActivityResult(requestCode,resultCode,data);return}
+        val reply=picking?:return
+        picking=null
+        val uri=data?.data
+        if(resultCode!=RESULT_OK || uri==null){reply.success(null);return}
+        kotlin.concurrent.thread(name="jarvis-document"){
+            val result=runCatching {
+                val key=android.provider.OpenableColumns.DISPLAY_NAME
+                val name=contentResolver.query(uri,arrayOf(key),null,null,null)?.use {
+                    if(it.moveToFirst())it.getString(0) else null
+                }?:uri.lastPathSegment.orEmpty()
+                val text=requireNotNull(contentResolver.openInputStream(uri)).use {DocumentText.extract(name,it)}
+                mapOf("name" to name.takeLast(180),"text" to text)
+            }
+            runOnUiThread {
+                result.fold({reply.success(it)},{
+                    reply.error("document",if(it is IllegalArgumentException && it.message?.firstOrNull()?.isLetter()==true && it.message!!.first() >= 'А')it.message else "Не удалось прочитать документ",null)
+                })
+            }
+        }
+    }
     private var recognizer: SpeechRecognizer? = null
     private lateinit var bridge: MethodChannel
     private var pending=false
@@ -104,6 +127,16 @@ class MainActivity : FlutterActivity() {
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "document" -> {
+                        if(picking!=null){result.error("busy","Выбор файла уже открыт",null);return@setMethodCallHandler}
+                        picking=result
+                        try{
+                            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type="*/*"
+                            },785)
+                        }catch(e:Exception){picking=null;throw e}
+                    }
                     "jpeg" -> {
                         val bytes = call.arguments as ByteArray
                         kotlin.concurrent.thread(name = "jarvis-photo") {

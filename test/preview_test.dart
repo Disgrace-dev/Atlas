@@ -128,7 +128,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await b.toImage(pixelRatio: 2);
         final png = await image.toByteData(format: ImageByteFormat.png);
-        await File('v19$name.png').writeAsBytes(png!.buffer.asUint8List());
+        await File('v20$name.png').writeAsBytes(png!.buffer.asUint8List());
         image.dispose();
       });
     }
@@ -144,6 +144,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 45));
     }
     await capture('Home');
+    await tester.tap(find.byTooltip('Вложения'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 600));
+    await capture('Attachments');
+    await tester.tap(find.byTooltip('Вложения'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.tap(find.byTooltip('Память'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
@@ -180,6 +188,19 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     await capture('Preferences');
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Оформление')),
+      alignment: .12,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await capture('Theme');
+    await Scrollable.ensureVisible(
+      tester.element(find.text('API-ключ OpenRouter')),
+      alignment: 0,
+    );
+    await tester.pump();
+    expect(find.text('Имя ассистента'), findsOneWidget);
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
       findsNWidgets(labels.length),
@@ -267,7 +288,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 650));
     await tester.tap(find.byTooltip('Меню чата'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 600));
     await capture('Menu');
     expect(tester.takeException(), isNull);
   });

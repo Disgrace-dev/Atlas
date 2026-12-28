@@ -831,103 +831,285 @@ class _ThemePickerState extends State<ThemePicker>
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
-    return SurfaceClip(
-      enabled: false,
-      radius: 23,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: ink.withValues(alpha: .075),
-          borderRadius: BorderRadius.circular(26),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(3),
-          child: LayoutBuilder(
-            builder: (c, b) => GestureDetector(
-              key: const Key('theme-track'),
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragStart: (d) =>
-                  follow(d.localPosition.dx, b.maxWidth),
-              onHorizontalDragUpdate: (d) =>
-                  follow(d.localPosition.dx, b.maxWidth),
-              onHorizontalDragEnd: (_) => end(),
-              onHorizontalDragCancel: end,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: Align(
-                      alignment: Alignment(
-                        (reduced ? index.toDouble() : slide.x) - 1,
-                        0,
-                      ),
-                      child: FractionallySizedBox(
-                        widthFactor: 1 / 3,
-                        heightFactor: 1,
-                        child: Transform.scale(
-                          scale: reduced ? 1 : 1 + .08 * squeeze.x,
-                          child: SurfaceClip(
-                            radius: 23,
-                            child: DecoratedBox(
-                              decoration: surfaceStyle(
-                                23,
-                                blue.withValues(alpha: .1),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      for (final e in ThemePicker.modes.entries)
-                        Expanded(
-                          child: Semantics(
-                            selected: e.key == widget.value,
-                            child: Press(
-                              () => widget.changed(e.key),
-                              Container(
-                                alignment: Alignment.center,
-                                height: 46,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                    width: .5,
-                                    color: Colors.white.withValues(
-                                      alpha: e.key == widget.value ? .44 : .07,
+    return LayoutBuilder(
+      builder: (c, b) => GestureDetector(
+        key: const Key('theme-track'),
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (d) => follow(d.localPosition.dx, b.maxWidth),
+        onHorizontalDragUpdate: (d) => follow(d.localPosition.dx, b.maxWidth),
+        onHorizontalDragEnd: (_) => end(),
+        onHorizontalDragCancel: end,
+        child: Row(
+          children: [
+            for (final (i, e) in ThemePicker.modes.entries.indexed)
+              Expanded(
+                child: Semantics(
+                  selected: index == i,
+                  child: Press(
+                    () => widget.changed(e.key),
+                    Builder(
+                      builder: (context) {
+                        final amount =
+                            (1 -
+                                    ((reduced ? index.toDouble() : slide.x) - i)
+                                        .abs())
+                                .clamp(0.0, 1.0);
+                        final active = i == index;
+                        final night = i == 2;
+                        const day = Color(0xffe6eefb),
+                            midnight = Color(0xff122036);
+                        return Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 4),
+                          child: Column(
+                            children: [
+                              Transform.scale(
+                                scale: .94 + .06 * amount + .02 * squeeze.x,
+                                child: Container(
+                                  height: 77,
+                                  width: 90,
+                                  padding: EdgeInsets.all(3),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      width: 2,
+                                      color: Color.lerp(
+                                        Colors.transparent,
+                                        blue,
+                                        amount,
+                                      )!,
+                                    ),
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(13),
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        for (final isDark in [false, true])
+                                          if (i == 0 || isDark == night)
+                                            ClipRect(
+                                              clipper: _Side(i == 0, isDark),
+                                              child: ColoredBox(
+                                                color: isDark ? midnight : day,
+                                                child: Padding(
+                                                  padding: EdgeInsets.symmetric(
+                                                    horizontal: 9,
+                                                    vertical: 8,
+                                                  ),
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Mark(
+                                                        isDark ? I.moon : I.sun,
+                                                        color: isDark
+                                                            ? Colors.white
+                                                            : cobalt,
+                                                        size: 14,
+                                                      ),
+                                                      Spacer(),
+                                                      FractionallySizedBox(
+                                                        widthFactor: .66,
+                                                        child: Container(
+                                                          height: 5,
+                                                          decoration: BoxDecoration(
+                                                            color: isDark
+                                                                ? Colors.white70
+                                                                : Colors.white,
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  4,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      SizedBox(height: 6),
+                                                      Align(
+                                                        alignment: Alignment
+                                                            .centerRight,
+                                                        child: FractionallySizedBox(
+                                                          widthFactor: .7,
+                                                          child: Container(
+                                                            height: 11,
+                                                            decoration:
+                                                                BoxDecoration(
+                                                                  color: isDark
+                                                                      ? blue
+                                                                      : cobalt,
+                                                                  borderRadius:
+                                                                      BorderRadius.circular(
+                                                                        6,
+                                                                      ),
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        if (i == 0)
+                                          Positioned(
+                                            right: 8,
+                                            top: 8,
+                                            child: Mark(
+                                              I.moon,
+                                              color: Colors.white,
+                                              size: 14,
+                                            ),
+                                          ),
+                                        Positioned(
+                                          top: 4,
+                                          right: 4,
+                                          child: AnimatedScale(
+                                            scale: active ? 1 : 0,
+                                            duration: Duration(
+                                              milliseconds: reduced ? 0 : 340,
+                                            ),
+                                            curve: bounce,
+                                            child: Container(
+                                              padding: EdgeInsets.all(3),
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: cobalt,
+                                              ),
+                                              child: Mark(
+                                                I.done,
+                                                color: Colors.white,
+                                                size: 12,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
-                                child: AnimatedDefaultTextStyle(
-                                  duration: const Duration(milliseconds: 180),
+                              ),
+                              SizedBox(height: 5),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  e.value,
                                   style: TextStyle(
-                                    fontFamily: 'SFPro',
-                                    fontWeight: e.key == widget.value
+                                    fontSize: 14,
+                                    fontWeight: active
                                         ? FontWeight.w600
-                                        : FontWeight.w500,
-                                    color: e.key == widget.value ? blue : muted,
-                                    fontSize: 13,
-                                    letterSpacing: -.3,
-                                  ),
-                                  child: Text(
-                                    e.value,
-                                    textAlign: TextAlign.center,
+                                        : FontWeight.w400,
+                                    color: Color.lerp(muted, blue, amount),
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
-                        ),
-                    ],
+                        );
+                      },
+                    ),
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+          ],
         ),
       ),
     );
   }
+}
+
+class _Side extends CustomClipper<Rect> {
+  final bool split, right;
+  const _Side(this.split, this.right);
+  @override
+  Rect getClip(Size size) => !split
+      ? Offset.zero & size
+      : Rect.fromLTWH(
+          right ? size.width * .5 : 0,
+          0,
+          size.width * .5,
+          size.height,
+        );
+  @override
+  bool shouldReclip(_Side old) => old.split != split || old.right != right;
+}
+
+class SideFade extends StatefulWidget {
+  const SideFade(this.child, {super.key});
+  final Widget child;
+  @override
+  State<SideFade> createState() => _SideFadeState();
+}
+
+class _SideFadeState extends State<SideFade> {
+  double before = 0, after = 0;
+  void measure(ScrollMetrics m) {
+    if (m.axis != Axis.horizontal) return;
+    final left = min(1.0, m.extentBefore / 10),
+        right = min(1.0, m.extentAfter / 10);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (left != before || right != after)) {
+        setState(() {
+          before = left;
+          after = right;
+        });
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: (n) {
+          measure(n.metrics);
+          return false;
+        },
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            measure(n.metrics);
+            return false;
+          },
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (r) {
+              final f = (18 / max(1, r.width)).clamp(0.0, .22);
+              return LinearGradient(
+                colors: [
+                  Colors.white.withValues(alpha: 1 - before),
+                  Colors.white,
+                  Colors.white,
+                  Colors.white.withValues(alpha: 1 - after),
+                ],
+                stops: [0, f, 1 - f, 1],
+              ).createShader(r);
+            },
+            child: widget.child,
+          ),
+        ),
+      );
+}
+
+class PopIn extends StatelessWidget {
+  const PopIn({super.key, required this.child, this.delay = 0});
+  final Widget child;
+  final int delay;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 360 + delay,
+    ),
+    builder: (_, v, w) {
+      final x = ((v * (360 + delay) - delay) / 360).clamp(0.0, 1.0);
+      final t = bounce.transform(x);
+      return Opacity(
+        opacity: (x * 3).clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(0, 9 * (1 - t)),
+          child: Transform.scale(scale: .96 + .04 * t, child: w),
+        ),
+      );
+    },
+    child: child,
+  );
 }
 
 class PromptPreview extends StatefulWidget {

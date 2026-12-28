@@ -146,10 +146,40 @@ class _HomeState extends State<Home>
     reverseDuration: const Duration(milliseconds: 340),
   );
   static const resting = .66;
-  bool menuOpen = false;
+  bool menuOpen = false, attaching = false, picking = false, clearing = false;
+  static const names = ['Джарвис', 'Атлас', 'Нова', 'Орион', 'Вега', 'Эхо'];
+  late String assistant =
+      widget.prefs.getString('assistantName') ?? names.first;
+  Map<String, String>? file;
+  final copies = <Json, Timer>{};
+  Future<void> copyAnswer(Json row) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: row['text']));
+    } catch (_) {
+      return;
+    }
+    if (!mounted || !rows.contains(row)) return;
+    copies.remove(row)?.cancel();
+    setState(
+      () => copies[row] = Timer(const Duration(milliseconds: 1700), () {
+        if (mounted) setState(() => copies.remove(row));
+      }),
+    );
+  }
+
+  void forgetCopies() {
+    for (final t in copies.values) {
+      t.cancel();
+    }
+    copies.clear();
+  }
+
   bool get reduced => MediaQuery.disableAnimationsOf(context);
   void changeMenu(bool show) {
-    setState(() => menuOpen = show);
+    setState(() {
+      menuOpen = show;
+      if (show) attaching = false;
+    });
     if (reduced) {
       menu.value = show ? 1 : 0;
     } else if (show) {
@@ -160,7 +190,6 @@ class _HomeState extends State<Home>
   }
 
   Future<void> mute() async {
-    if (menuOpen) changeMenu(false);
     setState(() => speak = !speak);
     if (!speak) await stop();
     await widget.prefs.setBool('muted', !speak);
@@ -284,15 +313,54 @@ class _HomeState extends State<Home>
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(
               children: [
-                Mark(icon, size: 20, color: tint),
+                AnimatedBuilder(
+                  animation: menu,
+                  child: MotionIcon(icon, size: 20, color: tint),
+                  builder: (_, child) {
+                    final delay = icon == I.memory
+                        ? 0.0
+                        : icon == I.trash
+                        ? .38
+                        : .19;
+                    final t = ((menu.value - delay) / (1 - delay)).clamp(
+                      0.0,
+                      1.0,
+                    );
+                    return Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Opacity(opacity: t == 1 ? 1 : 0, child: child),
+                        if (t < 1)
+                          Transform.scale(
+                            scale: .72 + .28 * bounce.transform(t),
+                            child: Mark(
+                              icon,
+                              from: I.menu,
+                              progress: Curves.easeInOut.transform(t),
+                              size: 20,
+                              color: tint,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    name,
-                    style: TextStyle(
-                      color: tint,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
+                  child: AnimatedSwitcher(
+                    duration: Duration(milliseconds: reduced ? 0 : 260),
+                    layoutBuilder: (w, old) => Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [...old, ?w],
+                    ),
+                    child: Text(
+                      name,
+                      key: ValueKey(name),
+                      style: TextStyle(
+                        color: tint,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ),
@@ -325,12 +393,7 @@ class _HomeState extends State<Home>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        entry(
-                          speak ? I.speaker_slash : I.speaker_2,
-                          speak ? 'Отключить звук' : 'Включить звук',
-                          mute,
-                          ink,
-                        ),
+                        entry(I.memory, 'Память', () => openPanel(true), ink),
                         Divider(
                           height: 1,
                           indent: 14,
@@ -338,15 +401,10 @@ class _HomeState extends State<Home>
                           color: ink.withValues(alpha: .12),
                         ),
                         entry(
-                          I.newChat,
-                          'Новый чат',
-                          busy
-                              ? null
-                              : () {
-                                  changeMenu(false);
-                                  clear(keep: true);
-                                },
-                          ink,
+                          speak ? I.speaker_2 : I.speaker_slash,
+                          speak ? 'Отключить звук' : 'Включить звук',
+                          mute,
+                          speak ? ink : Colors.redAccent,
                         ),
                         Divider(
                           height: 1,
@@ -404,6 +462,7 @@ class _HomeState extends State<Home>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    forgetCopies();
     vision?.cancel();
     sheet.dispose();
     menu.dispose();
@@ -583,7 +642,7 @@ class _HomeState extends State<Home>
 
   Future<void> settings() => openPanel(false);
   Future<void> openPanel(bool factsOnly) async {
-    if (editing) return;
+    if (editing || clearing) return;
     if (menuOpen) changeMenu(false);
     editing = true;
     try {
@@ -605,6 +664,7 @@ class _HomeState extends State<Home>
     final entries = <Key, String>{
       for (final fact in original?.facts ?? <String>[]) UniqueKey(): fact,
     };
+    var selectedName = assistant, choosingName = false;
     var secret = keyValue, v = voice, hidden = true, level = volume;
     var mode = widget.prefs.getString('appearance') ?? 'system',
         auto = autoSend,
@@ -989,16 +1049,19 @@ class _HomeState extends State<Home>
                                           Mark(I.lock, color: blue, size: 21),
                                           SizedBox(width: 12),
                                           Expanded(
-                                            child: TextFormField(
-                                              initialValue: secret,
-                                              autocorrect: false,
-                                              enableSuggestions: false,
-                                              obscureText: hidden,
-                                              onChanged: (a) =>
-                                                  secret = a.trim(),
-                                              decoration: InputDecoration(
-                                                hintText: 'API-ключ OpenRouter',
-                                                border: InputBorder.none,
+                                            child: SideFade(
+                                              TextFormField(
+                                                initialValue: secret,
+                                                autocorrect: false,
+                                                enableSuggestions: false,
+                                                obscureText: hidden,
+                                                onChanged: (a) =>
+                                                    secret = a.trim(),
+                                                decoration: InputDecoration(
+                                                  hintText:
+                                                      'API-ключ OpenRouter',
+                                                  border: InputBorder.none,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -1020,7 +1083,7 @@ class _HomeState extends State<Home>
                                         19,
                                       ),
                                       child: Text(
-                                        'Ключ хранится на телефоне. OpenRouter получает сообщения, фото и результаты функций. Бесплатные модели могут сохранять данные.',
+                                        'Ключ хранится на телефоне. OpenRouter получает сообщения, фото, текст вложений и результаты функций. Бесплатные модели могут сохранять данные.',
                                         style: TextStyle(
                                           color: muted,
                                           height: 1.4,
@@ -1043,46 +1106,103 @@ class _HomeState extends State<Home>
                                                 ),
                                               ),
                                             ),
-                                            Text(
-                                              '${(level * 100).round()}%',
-                                              style: TextStyle(
-                                                color: blue,
-                                                fontFeatures: [
-                                                  FontFeature.tabularFigures(),
-                                                ],
+                                            if (!speak)
+                                              MotionIcon(
+                                                I.speaker_slash,
+                                                color: Colors.redAccent,
+                                                size: 22,
+                                              )
+                                            else
+                                              AnimatedSwitcher(
+                                                duration: Duration(
+                                                  milliseconds: 130,
+                                                ),
+                                                child: Text(
+                                                  '${(level * 100).round()}%',
+                                                  key: ValueKey(
+                                                    (level * 100).round(),
+                                                  ),
+                                                  style: TextStyle(
+                                                    color: blue,
+                                                    fontFeatures: [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
                                               ),
-                                            ),
                                           ],
                                         ),
                                       ),
-                                      Row(
-                                        children: [
-                                          iconTap(
-                                            'Тише',
-                                            I.speaker_1,
-                                            () => adjust(level - .1),
-                                            color: muted,
+                                      ExcludeSemantics(
+                                        excluding: !speak,
+                                        child: IgnorePointer(
+                                          ignoring: !speak,
+                                          child: AnimatedOpacity(
+                                            duration: Duration(
+                                              milliseconds: 220,
+                                            ),
+                                            opacity: speak ? 1 : .36,
+                                            child: Column(
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    iconTap(
+                                                      'Тише',
+                                                      I.speaker_1,
+                                                      speak
+                                                          ? () => adjust(
+                                                              level - .1,
+                                                            )
+                                                          : null,
+                                                      color: muted,
+                                                    ),
+                                                    Expanded(
+                                                      child: Liquid(
+                                                        speak ? level : 0,
+                                                        (x) {
+                                                          if (speak) adjust(x);
+                                                        },
+                                                      ),
+                                                    ),
+                                                    iconTap(
+                                                      'Громче',
+                                                      I.speaker_2,
+                                                      speak
+                                                          ? () => adjust(
+                                                              level + .1,
+                                                            )
+                                                          : null,
+                                                      color: muted,
+                                                    ),
+                                                  ],
+                                                ),
+                                                Divider(height: 1),
+                                                SideFade(
+                                                  TextFormField(
+                                                    enabled: speak,
+                                                    initialValue: v,
+                                                    onChanged: (a) =>
+                                                        v = a.trim(),
+                                                    decoration: InputDecoration(
+                                                      border: InputBorder.none,
+                                                      hintText: 'ID голоса Fish Audio (необязательно)',
+                                                      hintStyle: TextStyle(
+                                                        fontSize: 14,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
-                                          Expanded(
-                                            child: Liquid(level, adjust),
-                                          ),
-                                          iconTap(
-                                            'Громче',
-                                            I.speaker_2,
-                                            () => adjust(level + .1),
-                                            color: muted,
-                                          ),
-                                        ],
+                                        ),
                                       ),
                                       Divider(height: 1),
-                                      TextFormField(
-                                        initialValue: v,
-                                        onChanged: (a) => v = a.trim(),
-                                        decoration: InputDecoration(
-                                          border: InputBorder.none,
-                                          hintText: 'ID голоса Fish Audio (необязательно)',
-                                          hintStyle: TextStyle(fontSize: 14),
-                                        ),
+                                      toggle(
+                                        'Отправлять голосом',
+                                        'Сразу после распознавания',
+                                        auto,
+                                        (a) => update(() => auto = a),
                                       ),
                                     ]),
                                     SizedBox(height: 16),
@@ -1090,7 +1210,7 @@ class _HomeState extends State<Home>
                                       Padding(
                                         padding: EdgeInsets.only(
                                           top: 16,
-                                          bottom: 10,
+                                          bottom: 13,
                                         ),
                                         child: Align(
                                           alignment: Alignment.centerLeft,
@@ -1107,13 +1227,87 @@ class _HomeState extends State<Home>
                                         mode,
                                         (v) => update(() => mode = v),
                                       ),
-                                      SizedBox(height: 8),
-                                      toggle(
-                                        'Отправлять голосом',
-                                        'Сразу после распознавания',
-                                        auto,
-                                        (a) => update(() => auto = a),
+                                      SizedBox(height: 16),
+                                    ]),
+                                    SizedBox(height: 16),
+                                    group([
+                                      Press(
+                                        () => update(
+                                          () => choosingName = !choosingName,
+                                        ),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                'Имя ассистента',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w500,
+                                                  fontSize: 16,
+                                                ),
+                                              ),
+                                            ),
+                                            AnimatedSwitcher(
+                                              duration: Duration(
+                                                milliseconds: 230,
+                                              ),
+                                              child: Text(
+                                                selectedName,
+                                                key: ValueKey(selectedName),
+                                                style: TextStyle(
+                                                  color: blue,
+                                                  fontSize: 15,
+                                                ),
+                                              ),
+                                            ),
+                                            SizedBox(width: 8),
+                                            AnimatedRotation(
+                                              turns: choosingName ? .5 : 0,
+                                              duration: Duration(
+                                                milliseconds: 370,
+                                              ),
+                                              curve: bounce,
+                                              child: Mark(
+                                                I.chevron_down,
+                                                color: muted,
+                                                size: 17,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
+                                      if (choosingName)
+                                        for (final (i, name) in names.indexed)
+                                          PopIn(
+                                            delay: i * 25,
+                                            child: Press(
+                                              () => update(() {
+                                                selectedName = name;
+                                                choosingName = false;
+                                              }),
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      name,
+                                                      style: TextStyle(
+                                                        color:
+                                                            selectedName == name
+                                                            ? blue
+                                                            : ink,
+                                                        fontSize: 16,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (selectedName == name)
+                                                    Mark(
+                                                      I.done,
+                                                      color: blue,
+                                                      size: 20,
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
                                       Divider(height: 1),
                                       Press(
                                         () async {
@@ -1140,7 +1334,12 @@ class _HomeState extends State<Home>
                                     ]),
                                     SizedBox(height: 16),
                                     group([
-                                      PromptPreview(basePrompt),
+                                      PromptPreview(
+                                        basePrompt.replaceFirst(
+                                          'Джарвис',
+                                          selectedName,
+                                        ),
+                                      ),
                                       Padding(
                                         padding: EdgeInsets.only(
                                           top: 16,
@@ -1399,6 +1598,8 @@ class _HomeState extends State<Home>
       }
       return;
     }
+    await widget.prefs.setString('assistantName', selectedName);
+    if (mounted) setState(() => assistant = selectedName);
     await widget.prefs.setDouble('volume', level);
     await widget.prefs.setString('appearance', mode);
     await widget.prefs.setBool('autoSend', auto);
@@ -1443,6 +1644,7 @@ class _HomeState extends State<Home>
   }
 
   Future<void> read(int index) async {
+    if (!speak) return;
     final was = playing == index;
     await stop();
     if (was || !mounted) return;
@@ -1491,6 +1693,9 @@ class _HomeState extends State<Home>
 
   Future<String> run(String name, Json a, String question) async {
     if (!mounted) return 'Отменено';
+    if (name == 'remember') {
+      a = {...a, 'fact': Memory.contextualFact(a['fact'], question)};
+    }
     final detail = switch (name) {
       'set_volume' => "Мультимедиа · ${a['percent']}%",
       'sms_draft' => "${a['number']}\n${a['text']}",
@@ -1551,7 +1756,7 @@ class _HomeState extends State<Home>
         if (editing) return finish('Открыты настройки, запись отменена');
         final reason = book.check(a['fact'], question);
         if (reason != null) return finish(reason);
-        await saveMemory(book.withFacts([...book.facts, a['fact']]));
+        await saveMemory(book.remember(a['fact']));
         return finish('Сохранено в памяти');
       }
       if (name == 'random_number') {
@@ -1569,13 +1774,21 @@ class _HomeState extends State<Home>
   }
 
   Future<void> send() async {
-    if (busy || listening) return;
+    if (busy || listening || picking || clearing || editing) return;
+    final document = file;
     final image = photo;
-    final question = input.text.trim().isEmpty && image != null
+    final question = input.text.trim().isNotEmpty
+        ? input.text.trim()
+        : document != null
+        ? 'Кратко изложи содержание файла'
+        : image != null
         ? 'Что на фото?'
-        : input.text.trim();
+        : '';
     if (question.isEmpty) return;
-    if (keyValue.isEmpty) {
+    final explicitName = image == null && document == null
+        ? Memory.requestedName(question)
+        : null;
+    if (keyValue.isEmpty && explicitName == null) {
       await settings();
       if (keyValue.isEmpty || !mounted) return;
     }
@@ -1585,15 +1798,25 @@ class _HomeState extends State<Home>
     FocusScope.of(context).unfocus();
     input.clear();
     photo = null;
-    add({'role': 'user', 'text': question, 'image': image});
+    file = null;
+    attaching = false;
+    add({
+      'role': 'user',
+      'text': question,
+      'image': image,
+      if (document != null) 'file': document['name'],
+    });
     try {
       final api = Router(
         keyValue,
         prompt,
         memory ?? const Memory(enabled: false),
+        assistant,
       );
-      if (image != null) vision = api;
-      final answer = image == null
+      if (image != null || document != null) vision = api;
+      final answer = explicitName != null
+          ? await run('remember', {'fact': explicitName}, question)
+          : vision == null
           ? await api.ask(
               [
                 ...history,
@@ -1602,7 +1825,12 @@ class _HomeState extends State<Home>
               true,
               (name, args) => run(name, args, question),
             )
-          : await api.describe(history, question, image);
+          : await api.describe(
+              history,
+              question,
+              image,
+              document: document?['text'],
+            );
       if (!mounted) return;
       history.addAll([
         {'role': 'user', 'content': question},
@@ -1610,10 +1838,11 @@ class _HomeState extends State<Home>
       ]);
       if (history.length > 16) history.removeRange(0, 2);
       add({'role': 'assistant', 'text': answer});
-      if (speak) read(rows.length - 1);
+      if (speak && keyValue.isNotEmpty) read(rows.length - 1);
     } catch (e) {
       if (!mounted) return;
-      if (image != null) {
+      if (image != null || document != null) {
+        file = document;
         photo = image;
         if (input.text.trim().isEmpty) input.text = question;
       }
@@ -1730,9 +1959,10 @@ class _HomeState extends State<Home>
   }
 
   Future<void> dictate() async {
-    if (listening || busy) return;
+    if (listening || busy || picking || clearing) return;
     await stop();
     if (!mounted) return;
+    attaching = false;
     draft = input.text;
     FocusScope.of(context).unfocus();
     setState(() {
@@ -1750,10 +1980,27 @@ class _HomeState extends State<Home>
     }
   }
 
-  Future<void> pick() async {
+  Future<void> pick([ImageSource? source]) async {
+    if (picking || busy || listening || clearing) return;
+    setState(() {
+      attaching = false;
+      picking = true;
+    });
     try {
+      if (source == null) {
+        final selected = await phone.invokeMapMethod<String, String>(
+          'document',
+        );
+        if (selected != null && mounted) {
+          setState(() {
+            photo = null;
+            file = selected;
+          });
+        }
+        return;
+      }
       final f = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
+        source: source,
         maxWidth: 1280,
         maxHeight: 1280,
         imageQuality: 95,
@@ -1772,51 +2019,133 @@ class _HomeState extends State<Home>
         notify('Выберите фото до 6 МБ');
         return;
       }
-      if (mounted) setState(() => photo = bytes);
-    } catch (_) {
-      notify('Не удалось открыть фото');
+      if (mounted) {
+        setState(() {
+          file = null;
+          photo = bytes;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        notify(
+          source == null
+              ? (e is PlatformException
+                    ? e.message ?? 'Не удалось прочитать файл'
+                    : 'Не удалось прочитать файл')
+              : 'Не удалось открыть фото',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => picking = false);
     }
   }
 
   late int deck =
       (widget.prefs.getInt('suggestions') ?? 0) % suggestions.length;
-  Future<void> clear({bool keep = false}) async {
-    final book = memory;
-    final next = keep ? book?.archive(history) : book;
-    final retain = next != null && next != book;
-    if (rows.isNotEmpty &&
-        await confirm(
-              context,
-              keep ? 'Начать новый чат?' : 'Очистить чат?',
-              retain
-                  ? 'Сохранить до 10 последних текстовых реплик в памяти для продолжения разговора? Фрагменты будут передаваться в OpenRouter. Хранится до 12 разговоров.'
-                  : 'Текущая переписка будет удалена без добавления в память.',
-              retain ? 'Сохранить и начать' : 'Очистить',
-            ) !=
-            true) {
-      return;
-    }
-    if (retain) {
-      try {
-        await saveMemory(next);
-      } catch (_) {
-        notify('Не удалось сохранить разговор');
+  Future<void> clear() async {
+    if (busy || picking || clearing || editing) return;
+    clearing = true;
+    try {
+      if (await confirm(
+                context,
+                'Очистить чат и память?',
+                'Удалятся переписка, все факты и сохранённые разговоры на телефоне. Настройки останутся. Отменить удаление нельзя.',
+                'Очистить',
+              ) !=
+              true ||
+          !mounted) {
         return;
       }
-    }
-    await stop();
-    if (mounted) {
+      if (listening) await cancelSpeech();
+      await stop();
+      await saving;
+      await pendingMemory;
+      final book = memory;
+      await saveMemory(
+        Memory(
+          enabled: book?.enabled ?? true,
+          learn: book?.learn ?? true,
+          continuity: book?.continuity ?? true,
+        ),
+      );
+      await vault.delete(key: 'chat');
+      if (!mounted) return;
+      forgetCopies();
       setState(() {
         deck = (deck + 1) % suggestions.length;
         unawaited(widget.prefs.setInt('suggestions', deck));
         rows.clear();
-        persist();
         history.clear();
         input.clear();
+        draft = '';
         photo = null;
+        file = null;
+        attaching = false;
+        notice = null;
       });
+    } catch (_) {
+      if (mounted) {
+        notify('Не удалось полностью очистить данные. Повторите попытку.');
+      }
+    } finally {
+      clearing = false;
     }
   }
+
+  Widget attachmentTray() => AnimatedSize(
+    duration: Duration(milliseconds: reduced ? 0 : 380),
+    reverseDuration: Duration(milliseconds: reduced ? 0 : 260),
+    alignment: Alignment.bottomCenter,
+    curve: bounce,
+    child: attaching
+        ? Container(
+            key: Key('attachment-tray'),
+            margin: EdgeInsets.symmetric(horizontal: 18),
+            decoration: surfaceStyle(24),
+            padding: EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+            child: Row(
+              children: [
+                for (final (i, option) in <(String, String, ImageSource?)>[
+                  (I.photo, 'Галерея', ImageSource.gallery),
+                  (I.camera, 'Камера', ImageSource.camera),
+                  (I.file, 'Файл', null),
+                ].indexed)
+                  Expanded(
+                    child: PopIn(
+                      delay: i * 48,
+                      child: Press(
+                        () => pick(option.$3),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: blue.withValues(alpha: .11),
+                              ),
+                              child: Mark(option.$1, size: 21, color: blue),
+                            ),
+                            SizedBox(height: 5),
+                            Text(
+                              option.$2,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          )
+        : SizedBox(width: double.infinity, height: 0),
+  );
 
   Widget welcome() => LayoutBuilder(
     builder: (c, box) {
@@ -1923,6 +2252,23 @@ class _HomeState extends State<Home>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (row['file'] != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Mark(I.file, color: Colors.white, size: 18),
+                    SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        row['file'],
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               if (row['image'] != null)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
@@ -1977,18 +2323,20 @@ class _HomeState extends State<Home>
           children: [
             Mark(I.waveform, color: blue, size: 21),
             Text(
-              '  Jarvis',
+              '  $assistant',
               style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
             ),
             Spacer(),
-            iconTap('Копировать', I.doc_on_doc, () {
-              Clipboard.setData(ClipboardData(text: text));
-              notify('Скопировано');
-            }, color: muted),
+            iconTap(
+              'Копировать',
+              copies.containsKey(row) ? I.done : I.doc_on_doc,
+              () => copyAnswer(row),
+              color: copies.containsKey(row) ? blue : muted,
+            ),
             iconTap(
               playing == i ? 'Остановить' : 'Озвучить',
               playing == i ? I.stop_circle : I.speaker_2,
-              () => read(i),
+              speak ? () => read(i) : null,
               color: blue,
             ),
           ],
@@ -2003,10 +2351,12 @@ class _HomeState extends State<Home>
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !overlay && !menuOpen,
+    canPop: !overlay && !menuOpen && !attaching,
     onPopInvokedWithResult: (didPop, result) {
       if (!didPop) {
-        if (menuOpen) {
+        if (attaching) {
+          setState(() => attaching = false);
+        } else if (menuOpen) {
           changeMenu(false);
         } else if (overlay) {
           settle(0);
@@ -2113,16 +2463,17 @@ class _HomeState extends State<Home>
                                                         mute,
                                                         circle: true,
                                                       ),
-                                                    if (MediaQuery.sizeOf(
-                                                          context,
-                                                        ).width >=
-                                                        370)
+                                                    if (rows.isEmpty &&
+                                                        MediaQuery.sizeOf(
+                                                              context,
+                                                            ).width >=
+                                                            370)
                                                       SizedBox(width: 54),
                                                     Expanded(
                                                       child: Column(
                                                         children: [
                                                           Text(
-                                                            'Jarvis',
+                                                            assistant,
                                                             style: TextStyle(
                                                               fontSize: 19,
                                                               letterSpacing:
@@ -2149,13 +2500,15 @@ class _HomeState extends State<Home>
                                                         ],
                                                       ),
                                                     ),
-                                                    iconTap(
-                                                      'Память',
-                                                      I.memory,
-                                                      () => openPanel(true),
-                                                      circle: true,
-                                                    ),
-                                                    SizedBox(width: 8),
+                                                    if (rows.isEmpty) ...[
+                                                      iconTap(
+                                                        'Память',
+                                                        I.memory,
+                                                        () => openPanel(true),
+                                                        circle: true,
+                                                      ),
+                                                      SizedBox(width: 8),
+                                                    ],
                                                     iconTap(
                                                       'Настройки',
                                                       I.slider_horizontal_3,
@@ -2201,6 +2554,8 @@ class _HomeState extends State<Home>
                                                                         vision ==
                                                                                 null
                                                                             ? '   Думаю…'
+                                                                            : rows.last['file'] != null
+                                                                            ? '   Читаю файл…'
                                                                             : '   Рассматриваю фото…',
                                                                         style: TextStyle(
                                                                           color:
@@ -2210,12 +2565,65 @@ class _HomeState extends State<Home>
                                                                     ],
                                                                   ),
                                                                 )
-                                                              : item(i),
+                                                              : PopIn(
+                                                                  key:
+                                                                      ObjectKey(
+                                                                        rows[i],
+                                                                      ),
+                                                                  child: item(
+                                                                    i,
+                                                                  ),
+                                                                ),
                                                         ),
                                                       ),
                                               ),
                                               voiceBar(),
-                                              if (photo != null)
+                                              attachmentTray(),
+                                              if (picking)
+                                                Padding(
+                                                  padding: EdgeInsets.all(8),
+                                                  child:
+                                                      CupertinoActivityIndicator(),
+                                                ),
+                                              if (file != null && !attaching)
+                                                PopIn(
+                                                  child: Padding(
+                                                    padding:
+                                                        EdgeInsets.symmetric(
+                                                          horizontal: 18,
+                                                        ),
+                                                    child: Row(
+                                                      children: [
+                                                        Mark(
+                                                          I.file,
+                                                          color: blue,
+                                                          size: 20,
+                                                        ),
+                                                        SizedBox(width: 8),
+                                                        Expanded(
+                                                          child: SideFade(
+                                                            SingleChildScrollView(
+                                                              scrollDirection:
+                                                                  Axis.horizontal,
+                                                              child: Text(
+                                                                file!['name']!,
+                                                                maxLines: 1,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        iconTap(
+                                                          'Убрать файл',
+                                                          I.xmark_circle,
+                                                          () => setState(
+                                                            () => file = null,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              if (photo != null && !attaching)
                                                 Row(
                                                   mainAxisAlignment:
                                                       MainAxisAlignment.center,
@@ -2256,16 +2664,37 @@ class _HomeState extends State<Home>
                                                     child: Row(
                                                       children: [
                                                         iconTap(
-                                                          'Прикрепить фото',
-                                                          I.photo,
-                                                          busy || listening
+                                                          'Вложения',
+                                                          attaching
+                                                              ? I.close
+                                                              : I.attach,
+                                                          busy ||
+                                                                  listening ||
+                                                                  picking
                                                               ? null
-                                                              : pick,
+                                                              : () {
+                                                                  FocusScope.of(
+                                                                    context,
+                                                                  ).unfocus();
+                                                                  setState(
+                                                                    () => attaching =
+                                                                        !attaching,
+                                                                  );
+                                                                },
                                                           color: muted,
                                                         ),
                                                         Expanded(
                                                           child: TextField(
                                                             controller: input,
+                                                            onTap: () {
+                                                              if (attaching) {
+                                                                setState(
+                                                                  () =>
+                                                                      attaching =
+                                                                          false,
+                                                                );
+                                                              }
+                                                            },
                                                             readOnly: listening,
                                                             minLines: 1,
                                                             maxLines: 4,
@@ -2292,6 +2721,18 @@ class _HomeState extends State<Home>
                                                                 ),
                                                           ),
                                                         ),
+                                                        if ((photo != null ||
+                                                                file != null) &&
+                                                            !listening &&
+                                                            !busy)
+                                                          PopIn(
+                                                            child: iconTap(
+                                                              'Диктовать',
+                                                              I.mic_fill,
+                                                              dictate,
+                                                              color: blue,
+                                                            ),
+                                                          ),
                                                         ValueListenableBuilder(
                                                           valueListenable:
                                                               input,
@@ -2300,7 +2741,8 @@ class _HomeState extends State<Home>
                                                                 val.text
                                                                     .trim()
                                                                     .isNotEmpty ||
-                                                                photo != null;
+                                                                photo != null ||
+                                                                file != null;
                                                             return Press(
                                                               listening
                                                                   ? () => phone
