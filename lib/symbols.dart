@@ -3,6 +3,15 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 // Keep icon choices in one place for the toolbar, chat and settings.
 // ignore_for_file: constant_identifier_names
 abstract final class I {
+  static const memory = IconsaxPlusLinear.book_saved;
+  static const done = IconsaxPlusLinear.tick_circle;
+  static const calendar = IconsaxPlusLinear.calendar_1;
+  static const camera = IconsaxPlusLinear.camera;
+  static const storage = IconsaxPlusLinear.folder;
+  static const random = IconsaxPlusLinear.cpu;
+  static const share = IconsaxPlusLinear.share;
+  static const apps = IconsaxPlusLinear.mobile;
+  static const music = IconsaxPlusLinear.music;
   static const speaker_slash = IconsaxPlusLinear.volume_slash;
   static const speaker_1 = IconsaxPlusLinear.volume_low;
   static const speaker_2 = IconsaxPlusLinear.volume_high;

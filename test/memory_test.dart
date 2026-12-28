@@ -90,8 +90,8 @@ void main() {
       await t.pump();
     }
 
-    await tap(find.byTooltip('Настройки'));
-    final add = find.text('＋ Добавить факт');
+    await tap(find.byTooltip('Память'));
+    final add = find.text('+ Добавить факт');
     await reveal(add);
     await t.enterText(
       find.byWidgetPredicate(
@@ -104,20 +104,20 @@ void main() {
     await t.enterText(
       find
           .byType(EditableText)
-          .at(find.byType(EditableText).evaluate().length - 2),
+          .at(find.byType(EditableText).evaluate().length - 1),
       'Мой кот Барс',
     );
-    await tap(find.text('Готово'));
+    await tap(find.byTooltip('Готово'));
     await t.pump();
     expect(Memory.decode((await vault.read(key: 'memory.v1'))!).facts, [
       'Я люблю джаз',
       'Мой кот Барс',
     ]);
-    await tap(find.byTooltip('Настройки'));
+    await tap(find.byTooltip('Память'));
     final remove = find.byTooltip('Удалить факт').first;
     await reveal(remove);
     await tap(remove);
-    await tap(find.text('Готово'));
+    await tap(find.byTooltip('Готово'));
     await t.pump();
     expect(Memory.decode((await vault.read(key: 'memory.v1'))!).facts, [
       'Мой кот Барс',

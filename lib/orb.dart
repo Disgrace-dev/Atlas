@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'lens.dart';
-
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'symbols.dart';
 export 'symbols.dart';
 
-const pressScale = 1.5,
+const pressScale = 1.19,
     stiffness = 410.0,
     damping = .68,
     stretchFactor = .044,
@@ -37,25 +35,35 @@ Color get blue =>
     dark.value ? const Color(0xff79bcff) : const Color(0xff0669ec);
 const cobalt = Color(0xff0869e7);
 const ease = Cubic(.23, 1, .32, 1);
-BoxDecoration glass([double r = 28, Color? tint]) => BoxDecoration(
+Color get tile => dark.value ? const Color(0xff202f43) : Colors.white;
+BoxDecoration surfaceStyle([double r = 28, Color? tint]) => BoxDecoration(
   borderRadius: BorderRadius.circular(r),
-  gradient: LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: tint != null
-        ? [tint, tint]
-        : dark.value
-        ? const [Color(0x17a5d9ff), Color(0x07182943)]
-        : const [Color(0x45ffffff), Color(0x12f7fbff)],
-  ),
-  border: Border.all(
-    width: .5,
-    color: Colors.white.withValues(alpha: dark.value ? .36 : .9),
-  ),
-  boxShadow: const [
-    BoxShadow(color: Color(0x14203c58), blurRadius: 16, offset: Offset(0, 5)),
+  color: tint == null ? tile : Color.alphaBlend(tint, tile),
+  border: Border.all(width: .6, color: ink.withValues(alpha: .055)),
+  boxShadow: [
+    BoxShadow(
+      color: Colors.black.withValues(alpha: dark.value ? .12 : .045),
+      blurRadius: 12,
+      offset: Offset(0, 4),
+    ),
   ],
 );
+
+class SurfaceClip extends StatelessWidget {
+  const SurfaceClip({
+    super.key,
+    required this.radius,
+    required this.child,
+    this.enabled = true,
+  });
+  final double radius;
+  final bool enabled;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => enabled
+      ? ClipRRect(borderRadius: BorderRadius.circular(radius), child: child)
+      : child;
+}
 
 class Spring {
   double x, v = 0, target;
@@ -379,13 +387,13 @@ class _LiquidState extends State<Liquid>
                       left: 16 + span * x + extra - w / 2,
                       width: w,
                       height: size,
-                      child: Lens(
+                      child: SurfaceClip(
                         enabled: t > .01,
                         radius: 42,
                         child: Container(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(42),
-                            color: Colors.white.withValues(alpha: 1 - .91 * t),
+                            color: Colors.white.withValues(alpha: 1 - .08 * t),
                             border: Border.all(
                               color: Colors.white.withValues(alpha: .86),
                               width: 1,
@@ -400,7 +408,7 @@ class _LiquidState extends State<Liquid>
                           ),
                           child: Center(
                             child: Opacity(
-                              opacity: t * .22,
+                              opacity: t * .04,
                               child: Container(
                                 width: w - 6,
                                 height: toggle ? 23 : 9,
@@ -489,11 +497,14 @@ class Modal extends PopupRoute<bool> {
               padding: const EdgeInsets.all(22),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(radius),
-                child: Lens(
+                child: SurfaceClip(
                   radius: radius,
                   child: Container(
                     constraints: const BoxConstraints(maxWidth: 380),
-                    decoration: glass(radius, paper.withValues(alpha: .90)),
+                    decoration: surfaceStyle(
+                      radius,
+                      paper.withValues(alpha: .90),
+                    ),
                     padding: const EdgeInsets.all(padding),
                     child: Material(
                       type: MaterialType.transparency,
@@ -564,14 +575,14 @@ Widget iconTap(
   bool circle = false,
 }) => Press(
   action,
-  Lens(
+  SurfaceClip(
     enabled: circle,
     radius: 23,
     child: Container(
       alignment: Alignment.center,
       width: 46,
       height: 46,
-      decoration: circle ? glass() : null,
+      decoration: circle ? surfaceStyle() : null,
       child: MotionIcon(icon, color: color ?? ink, size: 22),
     ),
   ),
@@ -746,19 +757,19 @@ class EdgeFade extends StatelessWidget {
   );
 }
 
-class GlassPanel extends StatelessWidget {
-  const GlassPanel(this.child, {this.r = 25, this.dense = false, super.key});
+class SolidPanel extends StatelessWidget {
+  const SolidPanel(this.child, {this.r = 25, this.dense = false, super.key});
   final Widget child;
   final double r;
   final bool dense;
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(r),
-    child: Lens(
+    child: SurfaceClip(
       radius: r,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
-        decoration: glass(r, paper.withValues(alpha: dense ? .88 : .14)),
+        decoration: surfaceStyle(r, paper.withValues(alpha: dense ? .88 : .14)),
         child: child,
       ),
     ),
@@ -818,7 +829,7 @@ class _ThemePickerState extends State<ThemePicker>
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
-    return Lens(
+    return SurfaceClip(
       enabled: false,
       radius: 23,
       child: DecoratedBox(
@@ -852,10 +863,13 @@ class _ThemePickerState extends State<ThemePicker>
                         heightFactor: 1,
                         child: Transform.scale(
                           scale: reduced ? 1 : 1 + .08 * squeeze.x,
-                          child: Lens(
+                          child: SurfaceClip(
                             radius: 23,
                             child: DecoratedBox(
-                              decoration: glass(23, blue.withValues(alpha: .1)),
+                              decoration: surfaceStyle(
+                                23,
+                                blue.withValues(alpha: .1),
+                              ),
                             ),
                           ),
                         ),

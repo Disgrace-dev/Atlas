@@ -132,7 +132,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await b.toImage(pixelRatio: 2);
         final png = await image.toByteData(format: ImageByteFormat.png);
-        await File('v17$name.png').writeAsBytes(png!.buffer.asUint8List());
+        await File('v18$name.png').writeAsBytes(png!.buffer.asUint8List());
         image.dispose();
       });
     }
@@ -144,7 +144,17 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 300));
+    for (int i = 0; i < 19; i++) {
+      await tester.pump(const Duration(milliseconds: 45));
+    }
     await capture('Home');
+    await tester.tap(find.byTooltip('Память'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await capture('Memory');
+    await tester.tap(find.byTooltip('Готово'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       phone,
       (call) async => null,
@@ -176,7 +186,7 @@ void main() {
     await capture('Preferences');
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
-      findsNWidgets(labels.length + 5),
+      findsNWidgets(labels.length + 2),
     );
     await tester.tap(find.byTooltip('Тише'));
     await tester.pump();
@@ -237,7 +247,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Готово'));
+    await tester.tap(find.byTooltip('Готово'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     await tester.pump();

@@ -104,6 +104,22 @@ class MainActivity : FlutterActivity() {
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "jpeg" -> {
+                        val bytes = call.arguments as ByteArray
+                        kotlin.concurrent.thread(name = "jarvis-photo") {
+                            val output = runCatching {
+                                val bitmap = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+                                try {
+                                    val stream = java.io.ByteArrayOutputStream()
+                                    check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, stream))
+                                    stream.toByteArray()
+                                } finally { bitmap.recycle() }
+                            }
+                            runOnUiThread {
+                                output.fold({ result.success(it) }, { result.error("image","Фото не читается",null) })
+                            }
+                        }
+                    }
                     "overlaySettings" -> {
                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")))
                         result.success(null)
@@ -221,5 +237,3 @@ class MainActivity : FlutterActivity() {
     }
 
 }
-
-
