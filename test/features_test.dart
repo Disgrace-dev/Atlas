@@ -9,11 +9,11 @@ import 'package:jarvis/memory.dart';
 import 'package:jarvis/router.dart';
 
 class Probe extends Router {
-  Probe() : super('', '', const Memory(), 'Вега');
+  Probe() : super('', '', const Memory());
   @override
   Future<Json> chat(String model, List<Json> messages, bool tools) async {
     expect(tools, isFalse);
-    expect(messages.first['content'], contains('Вега'));
+    expect(messages.first['content'], contains('Атлас'));
     expect(messages.last['content'][1]['text'], contains('Заметка'));
     return {'content': 'Ок'};
   }
@@ -24,13 +24,13 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({'confirm.remember': false});
     final prefs = await SharedPreferences.getInstance();
-    await t.pumpWidget(Jarvis(keyValue: '', prefs: prefs));
+    await t.pumpWidget(Atlas(keyValue: '', prefs: prefs));
     await t.enterText(
       find.byType(EditableText),
       'запомни что меня зовут андрей',
     );
     await t.pump();
-    await t.tap(find.byTooltip('Отправить'));
+    await t.tap(find.bySemanticsLabel('Отправить'));
     for (int i = 0; i < 20; i++) {
       await t.pump(const Duration(milliseconds: 50));
     }
@@ -68,9 +68,9 @@ void main() {
           ? {'name': 'пример.md', 'text': 'Привет'}
           : null,
     );
-    await t.pumpWidget(Jarvis(keyValue: '', prefs: prefs));
+    await t.pumpWidget(Atlas(keyValue: '', prefs: prefs));
     await t.pump();
-    await t.tap(find.byTooltip('Вложения'));
+    await t.tap(find.bySemanticsLabel('Вложения'));
     for (int i = 0; i < 15; i++) {
       await t.pump(const Duration(milliseconds: 45));
     }
@@ -81,19 +81,19 @@ void main() {
       await t.pump(const Duration(milliseconds: 45));
     }
     expect(find.text('пример.md'), findsOneWidget);
-    expect(find.byTooltip('Отправить'), findsOneWidget);
-    await t.tap(find.byTooltip('Диктовать'));
+    expect(find.bySemanticsLabel('Отправить'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Диктовать'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 550));
     expect(find.text('Подключаю микрофон…'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
-  testWidgets('Muted controls and name selection', (t) async {
+  testWidgets('Muted controls and fixed identity', (t) async {
     SharedPreferences.setMockInitialValues({'muted': true});
     final prefs = await SharedPreferences.getInstance();
-    await t.pumpWidget(Jarvis(keyValue: '', prefs: prefs));
+    await t.pumpWidget(Atlas(keyValue: '', prefs: prefs));
     await t.pump();
-    await t.tap(find.byTooltip('Настройки'));
+    await t.tap(find.bySemanticsLabel('Настройки'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
     final slider = find.byWidgetPredicate((w) => w is Liquid && !w.toggle);
@@ -108,19 +108,11 @@ void main() {
           .ignoring,
       isTrue,
     );
-    final name = find.text('Имя ассистента');
-    await Scrollable.ensureVisible(t.element(name), alignment: .1);
-    await t.pump();
-    await t.tap(name);
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 700));
-    await t.tap(find.text('Вега'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 700));
-    await t.tap(find.byTooltip('Сохранить'));
+    expect(find.text('Имя ассистента'), findsNothing);
+    await t.tap(find.bySemanticsLabel('Сохранить'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
-    expect(prefs.getString('assistantName'), 'Вега');
+    expect(find.text('Атлас'), findsOneWidget);
     expect(prefs.getDouble('volume'), .85);
   });
   testWidgets('Copy marks only the chosen answer and reverts', (t) async {
@@ -131,7 +123,7 @@ void main() {
       (call) async => null,
     );
     await t.pumpWidget(
-      Jarvis(
+      Atlas(
         keyValue: '',
         prefs: prefs,
         saved:
@@ -139,7 +131,9 @@ void main() {
       ),
     );
     await t.pump();
-    final buttons = find.byTooltip('Копировать');
+    final buttons = find.byWidgetPredicate(
+      (w) => w is Press && w.tip == 'Копировать',
+    );
     await t.tap(buttons.first);
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));

@@ -1,3 +1,5 @@
+import 'actions.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -42,7 +44,7 @@ void main() async {
     memory = stored == null ? const Memory() : Memory.decode(stored);
   } catch (_) {}
   runApp(
-    Jarvis(
+    Atlas(
       memory: memory,
       assist: assist,
       saved: saved,
@@ -52,13 +54,13 @@ void main() async {
   );
 }
 
-class Jarvis extends StatelessWidget {
+class Atlas extends StatelessWidget {
   final String keyValue;
   final SharedPreferences prefs;
   final bool assist;
   final String saved;
   final Memory? memory;
-  const Jarvis({
+  const Atlas({
     this.memory = const Memory(),
     this.assist = false,
     this.saved = "[]",
@@ -71,14 +73,14 @@ class Jarvis extends StatelessWidget {
     valueListenable: dark,
     builder: (_, night, child) => MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Jarvis',
+      title: 'Атлас',
       locale: Locale('ru'),
       supportedLocales: const [Locale('ru')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         useMaterial3: true,
         brightness: night ? Brightness.dark : Brightness.light,
-        fontFamily: 'SFPro',
+        fontFamily: 'Inter',
         platform: TargetPlatform.iOS,
         scaffoldBackgroundColor: paper,
         colorScheme:
@@ -147,9 +149,25 @@ class _HomeState extends State<Home>
   );
   static const resting = .66;
   bool menuOpen = false, attaching = false, picking = false, clearing = false;
-  static const names = ['Джарвис', 'Атлас', 'Нова', 'Орион', 'Вега', 'Эхо'];
-  late String assistant =
-      widget.prefs.getString('assistantName') ?? names.first;
+  static const assistant = 'Атлас';
+  final attachmentAnchor = LayerLink();
+  late final tray = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: 360),
+    reverseDuration: Duration(milliseconds: 220),
+  );
+  void showTray(bool visible) {
+    if (visible) FocusScope.of(context).unfocus();
+    setState(() => attaching = visible);
+    if (reduced) {
+      tray.value = visible ? 1 : 0;
+    } else if (visible) {
+      tray.forward();
+    } else {
+      tray.reverse();
+    }
+  }
+
   Map<String, String>? file;
   final copies = <Json, Timer>{};
   Future<void> copyAnswer(Json row) async {
@@ -178,7 +196,10 @@ class _HomeState extends State<Home>
   void changeMenu(bool show) {
     setState(() {
       menuOpen = show;
-      if (show) attaching = false;
+      if (show && attaching) {
+        attaching = false;
+        tray.reverse();
+      }
     });
     if (reduced) {
       menu.value = show ? 1 : 0;
@@ -196,6 +217,7 @@ class _HomeState extends State<Home>
   }
 
   void present(bool assist) {
+    if (attaching) showTray(false);
     if (menuOpen) changeMenu(false);
     setState(() => overlay = assist);
     if (assist) sheet.value = 0;
@@ -305,7 +327,8 @@ class _HomeState extends State<Home>
     ),
     tip: 'Меню чата',
   );
-  Widget dropdown() {
+  Widget dropdown({bool attachments = false}) {
+    final animation = attachments ? tray : menu;
     Widget entry(String icon, String name, VoidCallback? action, Color tint) =>
         Press(
           action,
@@ -314,15 +337,15 @@ class _HomeState extends State<Home>
             child: Row(
               children: [
                 AnimatedBuilder(
-                  animation: menu,
+                  animation: animation,
                   child: MotionIcon(icon, size: 20, color: tint),
                   builder: (_, child) {
-                    final delay = icon == I.memory
+                    final delay = icon == I.memory || icon == I.file
                         ? 0.0
-                        : icon == I.trash
+                        : icon == I.trash || icon == I.photo
                         ? .38
                         : .19;
-                    final t = ((menu.value - delay) / (1 - delay)).clamp(
+                    final t = ((animation.value - delay) / (1 - delay)).clamp(
                       0.0,
                       1.0,
                     );
@@ -335,7 +358,7 @@ class _HomeState extends State<Home>
                             scale: .72 + .28 * bounce.transform(t),
                             child: Mark(
                               icon,
-                              from: I.menu,
+                              from: attachments ? I.attach : I.menu,
                               progress: Curves.easeInOut.transform(t),
                               size: 20,
                               color: tint,
@@ -368,31 +391,47 @@ class _HomeState extends State<Home>
             ),
           ),
         );
-    final motion = menu.drive(CurveTween(curve: Curves.easeInOut));
-    return Positioned(
-      left: 18,
-      top: 61,
-      child: IgnorePointer(
-        ignoring: !menuOpen,
-        child: FadeTransition(
-          opacity: motion,
-          child: ScaleTransition(
-            alignment: Alignment.topLeft,
-            scale: Tween(begin: .75, end: 1.0).animate(motion),
-            child: SizeTransition(
-              sizeFactor: motion,
-              alignment: Alignment.topCenter,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(23),
-                child: SurfaceClip(
-                  radius: 23,
-                  child: Container(
-                    width: min(248.0, MediaQuery.sizeOf(context).width - 36),
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    decoration: surfaceStyle(23, paper.withValues(alpha: .86)),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
+    final motion = animation.drive(CurveTween(curve: Curves.easeInOut));
+    final body = IgnorePointer(
+      ignoring: attachments ? !attaching : !menuOpen,
+      child: FadeTransition(
+        opacity: motion,
+        child: ScaleTransition(
+          alignment: attachments ? Alignment.bottomLeft : Alignment.topLeft,
+          scale: Tween(begin: .75, end: 1.0).animate(motion),
+          child: SizeTransition(
+            sizeFactor: motion,
+            alignment: attachments
+                ? Alignment.bottomCenter
+                : Alignment.topCenter,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(23),
+              child: SurfaceClip(
+                radius: 23,
+                child: Container(
+                  width: min(248.0, MediaQuery.sizeOf(context).width - 36),
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  decoration: surfaceStyle(23, paper.withValues(alpha: .86)),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (attachments) ...[
+                        entry(
+                          I.photo,
+                          'Галерея',
+                          () => pick(ImageSource.gallery),
+                          ink,
+                        ),
+                        Divider(height: 1, indent: 14, endIndent: 14),
+                        entry(
+                          I.camera,
+                          'Камера',
+                          () => pick(ImageSource.camera),
+                          ink,
+                        ),
+                        Divider(height: 1, indent: 14, endIndent: 14),
+                        entry(I.file, 'Файл', () => pick(), ink),
+                      ] else ...[
                         entry(I.memory, 'Память', () => openPanel(true), ink),
                         Divider(
                           height: 1,
@@ -406,33 +445,48 @@ class _HomeState extends State<Home>
                           mute,
                           speak ? ink : Colors.redAccent,
                         ),
-                        Divider(
-                          height: 1,
-                          indent: 14,
-                          endIndent: 14,
-                          color: ink.withValues(alpha: .12),
-                        ),
-                        entry(
-                          I.trash,
-                          'Очистить чат',
-                          busy
-                              ? null
-                              : () {
-                                  changeMenu(false);
-                                  clear();
-                                },
-                          dark.value
-                              ? const Color(0xffff9a92)
-                              : const Color(0xffb52b22),
-                        ),
+                        if (rows.isNotEmpty) ...[
+                          Divider(
+                            height: 1,
+                            indent: 14,
+                            endIndent: 14,
+                            color: ink.withValues(alpha: .12),
+                          ),
+                          entry(
+                            I.trash,
+                            'Очистить чат',
+                            busy
+                                ? null
+                                : () {
+                                    changeMenu(false);
+                                    clear();
+                                  },
+                            dark.value
+                                ? const Color(0xffff9a92)
+                                : const Color(0xffb52b22),
+                          ),
+                        ],
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+    if (!attachments) return Positioned(left: 18, top: 61, child: body);
+    return Positioned(
+      left: 0,
+      top: 0,
+      child: CompositedTransformFollower(
+        link: attachmentAnchor,
+        showWhenUnlinked: false,
+        targetAnchor: Alignment.topLeft,
+        followerAnchor: Alignment.bottomLeft,
+        offset: Offset(-5, -12),
+        child: body,
       ),
     );
   }
@@ -466,6 +520,7 @@ class _HomeState extends State<Home>
     vision?.cancel();
     sheet.dispose();
     menu.dispose();
+    tray.dispose();
     noticeTimer?.cancel();
     phone.setMethodCallHandler(null);
     audioId++;
@@ -664,13 +719,13 @@ class _HomeState extends State<Home>
     final entries = <Key, String>{
       for (final fact in original?.facts ?? <String>[]) UniqueKey(): fact,
     };
-    var selectedName = assistant, choosingName = false;
+    var filter = '';
     var secret = keyValue, v = voice, hidden = true, level = volume;
     var mode = widget.prefs.getString('appearance') ?? 'system',
         auto = autoSend,
         instructions = prompt;
     final levels = Map.of(access);
-    bool scrolled = false;
+    bool scrolled = false, reset = false;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -1232,84 +1287,6 @@ class _HomeState extends State<Home>
                                     SizedBox(height: 16),
                                     group([
                                       Press(
-                                        () => update(
-                                          () => choosingName = !choosingName,
-                                        ),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                'Имя ассистента',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.w500,
-                                                  fontSize: 16,
-                                                ),
-                                              ),
-                                            ),
-                                            AnimatedSwitcher(
-                                              duration: Duration(
-                                                milliseconds: 230,
-                                              ),
-                                              child: Text(
-                                                selectedName,
-                                                key: ValueKey(selectedName),
-                                                style: TextStyle(
-                                                  color: blue,
-                                                  fontSize: 15,
-                                                ),
-                                              ),
-                                            ),
-                                            SizedBox(width: 8),
-                                            AnimatedRotation(
-                                              turns: choosingName ? .5 : 0,
-                                              duration: Duration(
-                                                milliseconds: 370,
-                                              ),
-                                              curve: bounce,
-                                              child: Mark(
-                                                I.chevron_down,
-                                                color: muted,
-                                                size: 17,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      if (choosingName)
-                                        for (final (i, name) in names.indexed)
-                                          PopIn(
-                                            delay: i * 25,
-                                            child: Press(
-                                              () => update(() {
-                                                selectedName = name;
-                                                choosingName = false;
-                                              }),
-                                              Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      name,
-                                                      style: TextStyle(
-                                                        color:
-                                                            selectedName == name
-                                                            ? blue
-                                                            : ink,
-                                                        fontSize: 16,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  if (selectedName == name)
-                                                    Mark(
-                                                      I.done,
-                                                      color: blue,
-                                                      size: 20,
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                      Divider(height: 1),
-                                      Press(
                                         () async {
                                           try {
                                             await phone.invokeMethod(
@@ -1334,12 +1311,7 @@ class _HomeState extends State<Home>
                                     ]),
                                     SizedBox(height: 16),
                                     group([
-                                      PromptPreview(
-                                        basePrompt.replaceFirst(
-                                          'Джарвис',
-                                          selectedName,
-                                        ),
-                                      ),
+                                      PromptPreview(basePrompt),
                                       Padding(
                                         padding: EdgeInsets.only(
                                           top: 16,
@@ -1391,20 +1363,56 @@ class _HomeState extends State<Home>
                                     SizedBox(height: 16),
                                     group([
                                       Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          vertical: 14,
+                                        padding: EdgeInsets.only(
+                                          top: 18,
+                                          bottom: 13,
                                         ),
-                                        child: Text(
-                                          'Доступ к функциям',
-                                          style: TextStyle(
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                'Доступ к функциям',
+                                                style: TextStyle(
+                                                  fontSize: 18,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                            Text(
+                                              '${labels.length}',
+                                              style: TextStyle(color: muted),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      Text(
-                                        '0 — выполнять сразу. 1 — спрашивать перед каждым вызовом.',
-                                        style: TextStyle(color: muted),
+                                      Container(
+                                        decoration: BoxDecoration(
+                                          color: ink.withValues(alpha: .055),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                        ),
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                        ),
+                                        child: SideFade(
+                                          TextField(
+                                            onChanged: (value) => update(
+                                              () => filter = value
+                                                  .toLowerCase()
+                                                  .trim(),
+                                            ),
+                                            decoration: InputDecoration(
+                                              hintText: 'Найти функцию',
+                                              border: InputBorder.none,
+                                              isDense: true,
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                    vertical: 12,
+                                                  ),
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                       Press(
                                         () async {
@@ -1429,19 +1437,60 @@ class _HomeState extends State<Home>
                                           ),
                                         ),
                                       ),
+                                      Divider(height: 1),
                                       for (final e in labels.entries)
-                                        if (e.key != 'remember') ...[
-                                          toggle(
+                                        if ('${e.value} ${e.key}'
+                                            .toLowerCase()
+                                            .contains(filter)) ...[
+                                          AccessChoice(
                                             e.value,
-                                            levels[e.key]!
-                                                ? '1 · Подтверждение'
-                                                : '0 · Сразу',
+                                            "${e.key}(${specs[e.key]!.keys.join(', ')})",
                                             levels[e.key]!,
                                             (a) =>
                                                 update(() => levels[e.key] = a),
+                                            key: ValueKey('access.${e.key}'),
                                           ),
                                           Divider(height: 1),
                                         ],
+                                      if (!labels.entries.any(
+                                        (e) => '${e.value} ${e.key}'
+                                            .toLowerCase()
+                                            .contains(filter),
+                                      ))
+                                        Padding(
+                                          padding: EdgeInsets.all(18),
+                                          child: Text(
+                                            'Ничего не найдено',
+                                            style: TextStyle(color: muted),
+                                          ),
+                                        ),
+                                    ]),
+                                    SizedBox(height: 18),
+                                    group([
+                                      Press(
+                                        () async {
+                                          final yes = await confirm(
+                                            c,
+                                            'Сбросить настройки?',
+                                            'Вернутся исходные настройки голоса, темы, инструкций и доступа к функциям. Ключ OpenRouter, чат и память сохранятся.',
+                                            'Сбросить',
+                                          );
+                                          if (yes == true && c.mounted) {
+                                            reset = true;
+                                            Navigator.pop(c, true);
+                                          }
+                                        },
+                                        Center(
+                                          child: Text(
+                                            'Сбросить настройки',
+                                            style: TextStyle(
+                                              color: Colors.redAccent,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                     ]),
                                   ],
                                 ],
@@ -1598,8 +1647,48 @@ class _HomeState extends State<Home>
       }
       return;
     }
-    await widget.prefs.setString('assistantName', selectedName);
-    if (mounted) setState(() => assistant = selectedName);
+
+    if (reset) {
+      await stop();
+      for (final key in [
+        'appearance',
+        'assistantName',
+        'autoSend',
+        'prompt',
+        'volume',
+        'muted',
+        'voice',
+        'fast',
+        'speak',
+        'suggestions',
+        for (final n in labels.keys) 'confirm.$n',
+      ]) {
+        await widget.prefs.remove(key);
+      }
+      final book = memory;
+      if (book != null) {
+        await saveMemory(
+          Memory(facts: book.facts, conversations: book.conversations),
+        );
+      }
+      dark.value =
+          WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark;
+      if (mounted) {
+        setState(() {
+          speak = true;
+          volume = .85;
+          autoSend = false;
+          prompt = '';
+          voice = '';
+          deck = 0;
+          for (final name in labels.keys) {
+            access[name] = askByDefault(name);
+          }
+        });
+      }
+      return;
+    }
     await widget.prefs.setDouble('volume', level);
     await widget.prefs.setString('appearance', mode);
     await widget.prefs.setBool('autoSend', auto);
@@ -1759,6 +1848,8 @@ class _HomeState extends State<Home>
         await saveMemory(book.remember(a['fact']));
         return finish('Сохранено в памяти');
       }
+      final local = runLocal(name, a);
+      if (local != null) return finish(local);
       if (name == 'random_number') {
         final int low = a['min'], high = a['max'];
         return finish((low + Random().nextInt(high - low + 1)).toString());
@@ -1775,6 +1866,7 @@ class _HomeState extends State<Home>
 
   Future<void> send() async {
     if (busy || listening || picking || clearing || editing) return;
+    if (attaching) showTray(false);
     final document = file;
     final image = photo;
     final question = input.text.trim().isNotEmpty
@@ -1811,7 +1903,6 @@ class _HomeState extends State<Home>
         keyValue,
         prompt,
         memory ?? const Memory(enabled: false),
-        assistant,
       );
       if (image != null || document != null) vision = api;
       final answer = explicitName != null
@@ -1865,16 +1956,7 @@ class _HomeState extends State<Home>
   late bool autoSend = widget.prefs.getBool('autoSend') ?? false;
   late final access = {
     for (final n in labels.keys)
-      n:
-          widget.prefs.getBool('confirm.$n') ??
-          ![
-            'clock',
-            'battery',
-            'calculate',
-            'get_volume',
-            'storage',
-            'random_number',
-          ].contains(n),
+      n: widget.prefs.getBool('confirm.$n') ?? askByDefault(n),
   };
   Future<void> saving = Future.value();
   void persist() {
@@ -1982,6 +2064,7 @@ class _HomeState extends State<Home>
 
   Future<void> pick([ImageSource? source]) async {
     if (picking || busy || listening || clearing) return;
+    if (attaching) showTray(false);
     setState(() {
       attaching = false;
       picking = true;
@@ -2091,61 +2174,6 @@ class _HomeState extends State<Home>
       clearing = false;
     }
   }
-
-  Widget attachmentTray() => AnimatedSize(
-    duration: Duration(milliseconds: reduced ? 0 : 380),
-    reverseDuration: Duration(milliseconds: reduced ? 0 : 260),
-    alignment: Alignment.bottomCenter,
-    curve: bounce,
-    child: attaching
-        ? Container(
-            key: Key('attachment-tray'),
-            margin: EdgeInsets.symmetric(horizontal: 18),
-            decoration: surfaceStyle(24),
-            padding: EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-            child: Row(
-              children: [
-                for (final (i, option) in <(String, String, ImageSource?)>[
-                  (I.photo, 'Галерея', ImageSource.gallery),
-                  (I.camera, 'Камера', ImageSource.camera),
-                  (I.file, 'Файл', null),
-                ].indexed)
-                  Expanded(
-                    child: PopIn(
-                      delay: i * 48,
-                      child: Press(
-                        () => pick(option.$3),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: blue.withValues(alpha: .11),
-                              ),
-                              child: Mark(option.$1, size: 21, color: blue),
-                            ),
-                            SizedBox(height: 5),
-                            Text(
-                              option.$2,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          )
-        : SizedBox(width: double.infinity, height: 0),
-  );
 
   Widget welcome() => LayoutBuilder(
     builder: (c, box) {
@@ -2355,7 +2383,7 @@ class _HomeState extends State<Home>
     onPopInvokedWithResult: (didPop, result) {
       if (!didPop) {
         if (attaching) {
-          setState(() => attaching = false);
+          showTray(false);
         } else if (menuOpen) {
           changeMenu(false);
         } else if (overlay) {
@@ -2450,25 +2478,7 @@ class _HomeState extends State<Home>
                                                 ),
                                                 child: Row(
                                                   children: [
-                                                    if (rows.isNotEmpty)
-                                                      menuButton()
-                                                    else
-                                                      iconTap(
-                                                        speak
-                                                            ? 'Отключить озвучку'
-                                                            : 'Включить озвучку',
-                                                        speak
-                                                            ? I.speaker_2
-                                                            : I.speaker_slash,
-                                                        mute,
-                                                        circle: true,
-                                                      ),
-                                                    if (rows.isEmpty &&
-                                                        MediaQuery.sizeOf(
-                                                              context,
-                                                            ).width >=
-                                                            370)
-                                                      SizedBox(width: 54),
+                                                    menuButton(),
                                                     Expanded(
                                                       child: Column(
                                                         children: [
@@ -2500,15 +2510,7 @@ class _HomeState extends State<Home>
                                                         ],
                                                       ),
                                                     ),
-                                                    if (rows.isEmpty) ...[
-                                                      iconTap(
-                                                        'Память',
-                                                        I.memory,
-                                                        () => openPanel(true),
-                                                        circle: true,
-                                                      ),
-                                                      SizedBox(width: 8),
-                                                    ],
+
                                                     iconTap(
                                                       'Настройки',
                                                       I.slider_horizontal_3,
@@ -2578,7 +2580,7 @@ class _HomeState extends State<Home>
                                                       ),
                                               ),
                                               voiceBar(),
-                                              attachmentTray(),
+
                                               if (picking)
                                                 Padding(
                                                   padding: EdgeInsets.all(8),
@@ -2663,25 +2665,23 @@ class _HomeState extends State<Home>
                                                     ),
                                                     child: Row(
                                                       children: [
-                                                        iconTap(
-                                                          'Вложения',
-                                                          attaching
-                                                              ? I.close
-                                                              : I.attach,
-                                                          busy ||
-                                                                  listening ||
-                                                                  picking
-                                                              ? null
-                                                              : () {
-                                                                  FocusScope.of(
-                                                                    context,
-                                                                  ).unfocus();
-                                                                  setState(
-                                                                    () => attaching =
-                                                                        !attaching,
-                                                                  );
-                                                                },
-                                                          color: muted,
+                                                        CompositedTransformTarget(
+                                                          link:
+                                                              attachmentAnchor,
+                                                          child: iconTap(
+                                                            'Вложения',
+                                                            attaching
+                                                                ? I.close
+                                                                : I.attach,
+                                                            busy ||
+                                                                    listening ||
+                                                                    picking
+                                                                ? null
+                                                                : () => showTray(
+                                                                    !attaching,
+                                                                  ),
+                                                            color: muted,
+                                                          ),
                                                         ),
                                                         Expanded(
                                                           child: TextField(
@@ -2805,7 +2805,22 @@ class _HomeState extends State<Home>
                                                 onTap: () => changeMenu(false),
                                               ),
                                             ),
-                                          if (rows.isNotEmpty) dropdown(),
+                                          dropdown(),
+                                          if (attaching)
+                                            Positioned.fill(
+                                              child: GestureDetector(
+                                                behavior:
+                                                    HitTestBehavior.opaque,
+                                                onTap: () => showTray(false),
+                                              ),
+                                            ),
+                                          AnimatedBuilder(
+                                            animation: tray,
+                                            builder: (_, child) =>
+                                                tray.isDismissed
+                                                ? SizedBox.shrink()
+                                                : dropdown(attachments: true),
+                                          ),
                                         ],
                                       ),
                                     ),

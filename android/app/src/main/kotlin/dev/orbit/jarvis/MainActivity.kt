@@ -58,7 +58,7 @@ class MainActivity : FlutterActivity() {
         }
         var allowed=false
         val dialog=android.app.AlertDialog.Builder(this)
-            .setTitle("Jarvis • Подтверждение")
+            .setTitle("Атлас • Подтверждение")
             .setMessage(text)
             .setPositiveButton("Разрешить"){_,_-> allowed=true}
             .setNegativeButton("Отмена",null).create()
@@ -213,6 +213,25 @@ class MainActivity : FlutterActivity() {
                             else -> result.success("Несколько совпадений, уточните точное название. Запуск отменён.")
                         }
                     }
+                    "world_time" -> {
+                        val zone=call.argument<String>("zone")!!
+                        if(!java.util.TimeZone.getAvailableIDs().contains(zone)) result.success("Неизвестный часовой пояс. Уточните город.")
+                        else {
+                            val format=java.text.SimpleDateFormat("dd.MM.yyyy HH:mm (z)",java.util.Locale.US)
+                            format.timeZone=java.util.TimeZone.getTimeZone(zone)
+                            result.success(zone+" · "+format.format(java.util.Date()))
+                        }
+                    }
+                    "uptime" -> {
+                        val m=android.os.SystemClock.elapsedRealtime()/60000
+                        result.success("${m/1440} д. ${m/60%24} ч. ${m%60} мин.")
+                    }
+                    "power_saver" -> result.success(if(getSystemService(android.os.PowerManager::class.java).isPowerSaveMode)"Включено" else "Выключено")
+                    "brightness" -> {
+                        val level=Settings.System.getInt(contentResolver,Settings.System.SCREEN_BRIGHTNESS)
+                        val auto=Settings.System.getInt(contentResolver,Settings.System.SCREEN_BRIGHTNESS_MODE,0)==1
+                        result.success("Системная яркость: $level, автояркость: "+if(auto)"вкл." else "выкл.")
+                    }
                     "battery" -> {
                         val b = getSystemService(BatteryManager::class.java)
                         val p = b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -220,6 +239,19 @@ class MainActivity : FlutterActivity() {
                     }
                     else -> {
                         val i = when(call.method) {
+                            "video_camera" -> Intent(android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA)
+                            "display_settings" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+                            "location_settings" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                            "battery_settings" -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+                            "route" -> Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/maps/dir/").buildUpon()
+                                .appendQueryParameter("api","1").appendQueryParameter("destination",call.argument<String>("destination"))
+                                .appendQueryParameter("travelmode",call.argument<String>("mode")).build())
+                            "youtube_search" -> Intent(Intent.ACTION_VIEW,Uri.parse("https://www.youtube.com/results").buildUpon()
+                                .appendQueryParameter("search_query",call.argument<String>("query")).build())
+                            "email_draft" -> Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:"+Uri.encode(call.argument<String>("email")!!,"@")+
+                                "?subject="+Uri.encode(call.argument<String>("subject")!!)+"&body="+Uri.encode(call.argument<String>("body")!!)))
+                                .putExtra(Intent.EXTRA_SUBJECT,call.argument<String>("subject")!!)
+                                .putExtra(Intent.EXTRA_TEXT,call.argument<String>("body")!!)
                             "sound_settings" -> Intent(Settings.ACTION_SOUND_SETTINGS)
                             "show_alarms" -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
                             "sms_draft" -> Intent(Intent.ACTION_SENDTO,
@@ -257,7 +289,7 @@ class MainActivity : FlutterActivity() {
                         }
                         startActivity(i)
                         result.success(when (call.method) {
-                            "sms_draft", "share_text" -> "Открыто окно Android. Пользователь сам отправляет текст."
+                            "email_draft", "sms_draft", "share_text" -> "Открыто окно Android. Пользователь сам отправляет текст."
                             "create_event" -> "Открыт черновик. Для сохранения нужно подтвердить событие в календаре."
                             else -> "Запрос передан Android. Завершение действия не проверено."
                         })

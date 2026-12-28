@@ -18,7 +18,7 @@ void main() {
       SharedPreferences.setMockInitialValues({'muted': true});
       final prefs = await SharedPreferences.getInstance();
       await tester.pumpWidget(
-        Jarvis(
+        Atlas(
           keyValue: '',
           prefs: prefs,
           saved: '[{"role":"user","text":"Привет"}]',
@@ -26,7 +26,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Привет'), findsOneWidget);
-      await tester.tap(find.byTooltip('Меню чата'));
+      await tester.tap(find.bySemanticsLabel('Меню чата'));
       await tester.pumpAndSettle();
       expect(find.text('Включить звук'), findsOneWidget);
       await tester.tap(find.text('Очистить чат'));
@@ -55,7 +55,7 @@ void main() {
       return null;
     });
     await tester.pumpWidget(
-      Jarvis(assist: true, keyValue: 'test', prefs: prefs),
+      Atlas(assist: true, keyValue: 'test', prefs: prefs),
     );
     expect(find.textContaining('Коснитесь сферы'), findsNothing);
     await tester.pump();
@@ -64,7 +64,7 @@ void main() {
     expect(tester.getTopLeft(bar).dy, greaterThan(287));
     await tester.pump(const Duration(milliseconds: 650));
     expect(tester.getTopLeft(bar).dy, closeTo(287, 1));
-    await tester.tap(find.byTooltip('Настройки'));
+    await tester.tap(find.bySemanticsLabel('Настройки'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     expect(
@@ -89,7 +89,7 @@ void main() {
     expect(bar, findsNothing);
     expect(dismissed, false);
     await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(Jarvis(assist: true, keyValue: '', prefs: prefs));
+    await tester.pumpWidget(Atlas(assist: true, keyValue: '', prefs: prefs));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     await tester.drag(bar, const Offset(0, 170));
@@ -103,7 +103,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final platform = tester.binding.platformDispatcher;
     addTearDown(platform.clearPlatformBrightnessTestValue);
-    await tester.pumpWidget(Jarvis(keyValue: '', prefs: prefs));
+    await tester.pumpWidget(Atlas(keyValue: '', prefs: prefs));
     platform.platformBrightnessTestValue = Brightness.light;
     await tester.pump();
     expect(dark.value, false);
@@ -117,7 +117,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final key = GlobalKey();
-    for (final e in {'SFPro': 'assets/SF-Pro.ttf'}.entries) {
+    for (final e in {
+      'Inter': 'assets/Inter.ttf',
+      'monospace': 'assets/Inter.ttf',
+    }.entries) {
       final font = FontLoader(e.key)..addFont(rootBundle.load(e.value));
       await font.load();
     }
@@ -128,7 +131,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await b.toImage(pixelRatio: 2);
         final png = await image.toByteData(format: ImageByteFormat.png);
-        await File('v20$name.png').writeAsBytes(png!.buffer.asUint8List());
+        await File('v21$name.png').writeAsBytes(png!.buffer.asUint8List());
         image.dispose();
       });
     }
@@ -136,7 +139,7 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(
         key: key,
-        child: Jarvis(keyValue: '', prefs: prefs),
+        child: Atlas(keyValue: '', prefs: prefs),
       ),
     );
     await tester.pump(const Duration(milliseconds: 300));
@@ -144,19 +147,25 @@ void main() {
       await tester.pump(const Duration(milliseconds: 45));
     }
     await capture('Home');
-    await tester.tap(find.byTooltip('Вложения'));
+    await tester.tap(find.bySemanticsLabel('Вложения'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump(const Duration(milliseconds: 600));
     await capture('Attachments');
-    await tester.tap(find.byTooltip('Вложения'));
+    await tester.tapAt(const Offset(250, 160));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.byTooltip('Память'));
+    await tester.tap(find.bySemanticsLabel('Меню чата'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Очистить чат'), findsNothing);
+    expect(find.text('Отключить звук'), findsOneWidget);
+    await capture('StartMenu');
+    await tester.tap(find.text('Память'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await capture('Memory');
-    await tester.tap(find.byTooltip('Сохранить'));
+    await tester.tap(find.bySemanticsLabel('Сохранить'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -181,10 +190,10 @@ void main() {
     await tester.tap(find.text('Повторить'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.byTooltip('Отменить запись'));
+    await tester.tap(find.bySemanticsLabel('Отменить запись'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.byTooltip('Настройки'));
+    await tester.tap(find.bySemanticsLabel('Настройки'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     await capture('Preferences');
@@ -200,12 +209,13 @@ void main() {
       alignment: 0,
     );
     await tester.pump();
-    expect(find.text('Имя ассистента'), findsOneWidget);
+    expect(find.text('Имя ассистента'), findsNothing);
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
-      findsNWidgets(labels.length),
+      findsOneWidget,
     );
-    await tester.tap(find.byTooltip('Тише'));
+    expect(find.byType(AccessChoice), findsNWidgets(labels.length));
+    await tester.tap(find.bySemanticsLabel('Тише'));
     await tester.pump();
     expect(find.text('75%'), findsOneWidget);
     final center = tester.getCenter(
@@ -230,10 +240,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     expect(prefs.getDouble('volume'), isNull);
-    await tester.tap(find.byTooltip('Настройки'));
+    await tester.tap(find.bySemanticsLabel('Настройки'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
-    await tester.tap(find.byTooltip('Тише'));
+    await tester.tap(find.bySemanticsLabel('Тише'));
     await tester.pump();
     await tester.drag(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle).first,
@@ -254,6 +264,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 420));
     await capture('Expanded');
     await Scrollable.ensureVisible(
+      tester.element(find.byType(AccessChoice).at(2)),
+      alignment: .4,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await capture('Access');
+    await Scrollable.ensureVisible(
       tester.element(find.text('Светлая')),
       alignment: .35,
     );
@@ -264,7 +281,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byTooltip('Сохранить'));
+    await tester.tap(find.bySemanticsLabel('Сохранить'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     await tester.pump();
@@ -276,7 +293,7 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(
         key: key,
-        child: Jarvis(
+        child: Atlas(
           assist: true,
           keyValue: '',
           prefs: prefs,
@@ -286,7 +303,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
-    await tester.tap(find.byTooltip('Меню чата'));
+    await tester.tap(find.bySemanticsLabel('Меню чата'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await capture('Menu');

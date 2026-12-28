@@ -19,8 +19,6 @@ const pressScale = 1.19,
     stretchY = .04,
     springStiffness = 420.0,
     springDamping = .62,
-    highlightSize = 74.0,
-    highlightOpacity = .26,
     overlayOpacity = .48,
     startScale = .95,
     radius = 36.0,
@@ -125,7 +123,7 @@ class Press extends StatefulWidget {
 class _PressState extends State<Press>
     with SingleTickerProviderStateMixin, Motion {
   final push = Spring(0), pull = Spring(0);
-  Offset spot = Offset.zero, origin = Offset.zero;
+  Offset origin = Offset.zero;
   @override
   bool tick(double dt) =>
       push.step(dt, springStiffness, springDamping) | pull.step(dt);
@@ -146,15 +144,17 @@ class _PressState extends State<Press>
       child: Listener(
         onPointerDown: (e) {
           if (active) {
-            spot = origin = e.localPosition;
+            origin = e.localPosition;
             push.target = 1;
             start();
           }
         },
         onPointerMove: (e) {
           if (push.target > 0) {
-            spot = e.localPosition;
-            pull.target = ((spot.dx - origin.dx).abs() / 60).clamp(0, 1);
+            pull.target = ((e.localPosition.dx - origin.dx).abs() / 60).clamp(
+              0,
+              1,
+            );
             start();
           }
         },
@@ -188,15 +188,6 @@ class _PressState extends State<Press>
                       child: widget.child,
                     ),
                   ),
-                  if (push.x > .001)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(100),
-                          child: CustomPaint(painter: Light(spot, push.x)),
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -204,30 +195,17 @@ class _PressState extends State<Press>
         ),
       ),
     );
-    return widget.tip == null ? w : Tooltip(message: widget.tip!, child: w);
+    return widget.tip == null
+        ? w
+        : Semantics(
+            label: widget.tip,
+            excludeSemantics: true,
+            button: true,
+            enabled: active,
+            onTap: widget.action,
+            child: w,
+          );
   }
-}
-
-class Light extends CustomPainter {
-  final Offset point;
-  final double intensity;
-  Light(this.point, this.intensity);
-  @override
-  void paint(Canvas c, Size s) {
-    c.drawRect(
-      Offset.zero & s,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            Colors.white.withValues(alpha: highlightOpacity * intensity),
-            Colors.white.withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromCircle(center: point, radius: highlightSize)),
-    );
-  }
-
-  @override
-  bool shouldRepaint(Light old) => true;
 }
 
 class Liquid extends StatefulWidget {
@@ -1122,14 +1100,13 @@ class PromptPreview extends StatefulWidget {
 class _PromptPreviewState extends State<PromptPreview> {
   bool open = false;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 10),
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(13, 0, 13, 12),
-      decoration: BoxDecoration(
-        color: blue.withValues(alpha: .075),
-        borderRadius: BorderRadius.circular(17),
-      ),
+  Widget build(BuildContext context) {
+    final parts = widget.text.split('\n\n');
+    final duration = Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 360,
+    );
+    return Padding(
+      padding: EdgeInsets.only(top: 14, bottom: 3),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1137,40 +1114,207 @@ class _PromptPreviewState extends State<PromptPreview> {
             () => setState(() => open = !open),
             Row(
               children: [
-                Mark(I.text_quote, color: blue, size: 20),
-                const SizedBox(width: 8),
+                Container(
+                  width: 37,
+                  height: 37,
+                  decoration: BoxDecoration(
+                    color: blue.withValues(alpha: .11),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Mark(I.text_quote, color: blue, size: 20),
+                ),
+                SizedBox(width: 11),
                 Expanded(
-                  child: Text(
-                    'Системный промт',
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: blue,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Системный промт',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -.35,
+                        ),
+                      ),
+                      Text(
+                        'Атлас  ·  Базовые правила',
+                        style: TextStyle(fontSize: 12, color: muted),
+                      ),
+                    ],
                   ),
                 ),
                 AnimatedRotation(
                   turns: open ? .5 : 0,
-                  duration: const Duration(milliseconds: 380),
+                  duration: duration,
                   curve: bounce,
-                  child: Mark(I.chevron_down, color: blue, size: 16),
+                  child: Mark(I.chevron_down, color: muted, size: 18),
                 ),
               ],
             ),
           ),
+          SizedBox(height: 10),
+          Text(
+            parts.first,
+            style: TextStyle(fontSize: 15, height: 1.38, color: ink),
+          ),
           AnimatedSize(
-            duration: const Duration(milliseconds: 340),
+            duration: duration,
             alignment: Alignment.topLeft,
             curve: ease,
-            child: Text(
-              widget.text,
-              maxLines: open ? null : 3,
-              overflow: open ? TextOverflow.visible : TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 14, color: ink, height: 1.45),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (open)
+                  for (final (i, part) in parts.skip(1).indexed)
+                    PopIn(
+                      delay: i * 40,
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              part.split('\n').first,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: blue,
+                                fontSize: 14,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              part.split('\n').skip(1).join('\n'),
+                              style: TextStyle(
+                                fontSize: 14,
+                                height: 1.4,
+                                color: ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+          ),
+          Padding(padding: EdgeInsets.only(top: 15), child: Divider(height: 1)),
+        ],
+      ),
+    );
+  }
+}
+
+class AccessChoice extends StatelessWidget {
+  final String title, signature;
+  final bool ask;
+  final ValueChanged<bool> change;
+  const AccessChoice(
+    this.title,
+    this.signature,
+    this.ask,
+    this.change, {
+    super.key,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final duration = Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 320,
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -.25,
+            ),
+          ),
+          SizedBox(height: 3),
+          Text(
+            signature,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: muted,
+              fontFamily: 'monospace',
+            ),
+          ),
+          SizedBox(height: 11),
+          Container(
+            padding: EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: ink.withValues(alpha: .065),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: AnimatedAlign(
+                    alignment: ask
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    duration: duration,
+                    curve: ease,
+                    child: FractionallySizedBox(
+                      widthFactor: .5,
+                      heightFactor: 1,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: dark.value ? Color(0xff3a516c) : Colors.white,
+                          borderRadius: BorderRadius.circular(13),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x16000000),
+                              blurRadius: 5,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    for (final option in [false, true])
+                      Expanded(
+                        child: Semantics(
+                          selected: ask == option,
+                          child: Press(
+                            () => change(option),
+                            Center(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 5),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: AnimatedDefaultTextStyle(
+                                    style: TextStyle(
+                                      fontFamily: 'Inter',
+                                      fontWeight: FontWeight.w600,
+                                      color: option == ask ? blue : muted,
+                                      fontSize: 14,
+                                    ),
+                                    duration: duration,
+                                    child: Text(
+                                      option ? 'С подтверждением' : 'Сразу',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }

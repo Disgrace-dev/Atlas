@@ -157,7 +157,7 @@ class Memory {
       }
       if (turns.length < 10) {
         final excerpt = String.fromCharCodes(text.trim().runes.take(400));
-        turns.add("${row['role'] == 'user' ? 'Я' : 'Jarvis'} · $excerpt");
+        turns.add("${row['role'] == 'user' ? 'Я' : 'Атлас'} · $excerpt");
       }
     }
     if (turns.isEmpty) return this;

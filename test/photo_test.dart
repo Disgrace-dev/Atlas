@@ -54,14 +54,14 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await t.pumpWidget(
-      Jarvis(
+      Atlas(
         keyValue: '',
         prefs: prefs,
         saved: '[{"role":"user","text":"Тест"}]',
       ),
     );
     await t.pump();
-    await t.tap(find.byTooltip('Меню чата'));
+    await t.tap(find.bySemanticsLabel('Меню чата'));
     await t.pumpAndSettle();
     await t.tap(find.text('Очистить чат'));
     await t.pumpAndSettle();

@@ -49,7 +49,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       await t.pumpWidget(
-        Jarvis(
+        Atlas(
           keyValue: '',
           prefs: prefs,
           memory: const Memory(
@@ -60,7 +60,7 @@ void main() {
         ),
       );
       await t.pump();
-      final menu = find.byTooltip('Меню чата');
+      final menu = find.bySemanticsLabel('Меню чата');
       final mark = find.descendant(of: menu, matching: find.byType(Mark));
       for (final target in [1.0, 0.0, 1.0]) {
         await t.tap(menu);

@@ -13,7 +13,7 @@ for(const [k,v] of Object.entries(names)){
  str+=json(k)+':'+json(iconToCubics(icons[v]).map(s=>[s.closed?1:0,...s.pts]))+',\n';
 }
 str+='};\nconst transitions=<String,List<List<List<double>>>>{\n';
-for(const [a,b] of [['menu','close'],['menu','memory'],['menu','speaker_2'],['menu','speaker_slash'],['menu','trash'],['doc_on_doc','done'],['attach','close'],['speaker_1','speaker_slash'],['speaker_2','speaker_slash'],['eye','eye_slash'],['mic_fill','arrow_up'],['arrow_up','stop_fill'],['mic_fill','stop_fill'],['stop_circle','speaker_2']]){
+for(const [a,b] of [['menu','close'],['menu','memory'],['menu','speaker_2'],['menu','speaker_slash'],['menu','trash'],['doc_on_doc','done'],['attach','close'],['attach','camera'],['attach','photo'],['attach','file'],['speaker_1','speaker_slash'],['speaker_2','speaker_slash'],['eye','eye_slash'],['mic_fill','arrow_up'],['arrow_up','stop_fill'],['mic_fill','stop_fill'],['stop_circle','speaker_2']]){
  const plan=buildPlan(...[a,b].map(k=>resampleIcon(icons[names[k]],20)));
  const out=allocOutputs(plan);
  const frames=Array.from({length:13},(_,i)=>{interpPolar(plan,i/12,out);return out.map((p,j)=>[plan.items[j].closed?1:0,...p])});

@@ -34,7 +34,7 @@ void main() {
   test('Every command has a schema, title and description', () {
     expect(labels.keys.toSet(), specs.keys.toSet());
     expect(descriptions.keys.toSet(), specs.keys.toSet());
-    expect(functions.length, 23);
+    expect(functions.length, 39);
     for (final name in [
       'storage',
       'get_volume',
@@ -102,13 +102,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(Jarvis(keyValue: '', prefs: prefs));
+    await tester.pumpWidget(Atlas(keyValue: '', prefs: prefs));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Чем помочь?'), findsOneWidget);
     await tester.tap(find.text('Таймер'));
     await tester.pump();
     expect(find.text('Поставь таймер на 10 минут'), findsOneWidget);
-    await tester.tap(find.byTooltip('Отправить'));
+    await tester.tap(find.bySemanticsLabel('Отправить'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('API-ключ OpenRouter'), findsOneWidget);

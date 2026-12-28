@@ -73,7 +73,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await t.pumpWidget(
-      Jarvis(
+      Atlas(
         keyValue: '',
         prefs: prefs,
         memory: const Memory(facts: ['Я люблю рок']),
@@ -90,7 +90,8 @@ void main() {
       await t.pump();
     }
 
-    await tap(find.byTooltip('Память'));
+    await tap(find.bySemanticsLabel('Меню чата'));
+    await tap(find.text('Память'));
     final add = find.text('Добавить факт');
     await reveal(add);
     await t.enterText(
@@ -107,17 +108,18 @@ void main() {
           .at(find.byType(EditableText).evaluate().length - 1),
       'Мой кот Барс',
     );
-    await tap(find.byTooltip('Сохранить'));
+    await tap(find.bySemanticsLabel('Сохранить'));
     await t.pump();
     expect(Memory.decode((await vault.read(key: 'memory.v1'))!).facts, [
       'Я люблю джаз',
       'Мой кот Барс',
     ]);
-    await tap(find.byTooltip('Память'));
-    final remove = find.byTooltip('Удалить факт').first;
+    await tap(find.bySemanticsLabel('Меню чата'));
+    await tap(find.text('Память'));
+    final remove = find.bySemanticsLabel('Удалить факт').first;
     await reveal(remove);
     await tap(remove);
-    await tap(find.byTooltip('Сохранить'));
+    await tap(find.bySemanticsLabel('Сохранить'));
     await t.pump();
     expect(Memory.decode((await vault.read(key: 'memory.v1'))!).facts, [
       'Мой кот Барс',
