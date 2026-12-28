@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:ui' show ImageFilter;
+
+import 'lens.dart';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoActivityIndicator;
 
@@ -20,6 +21,7 @@ const vault = FlutterSecureStorage();
 const phone = MethodChannel('jarvis/actions');
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Lens.prepare();
   final prefs = await SharedPreferences.getInstance();
   final mode = prefs.getString('appearance') ?? 'system';
   dark.value = mode == 'system'
@@ -208,35 +210,38 @@ class _HomeState extends State<Home>
 
   Widget menuButton() => Press(
     () => changeMenu(!menuOpen),
-    Container(
-      width: 46,
-      height: 46,
-      decoration: glass(),
-      child: AnimatedBuilder(
-        animation: menu,
-        builder: (_, child) {
-          final f = ease.transform(menu.value);
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              for (int i = -1; i <= 1; i++)
-                Transform.translate(
-                  offset: Offset(0, i * 6 * (1 - f)),
-                  child: Transform.rotate(
-                    angle: i * f * pi / 4,
-                    child: Container(
-                      height: 2,
-                      width: i == 0 ? 20 * (1 - f) : 20,
-                      decoration: BoxDecoration(
-                        color: ink,
-                        borderRadius: BorderRadius.circular(3),
+    Lens(
+      radius: 23,
+      child: Container(
+        width: 46,
+        height: 46,
+        decoration: glass(),
+        child: AnimatedBuilder(
+          animation: menu,
+          builder: (_, child) {
+            final f = ease.transform(menu.value);
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                for (int i = -1; i <= 1; i++)
+                  Transform.translate(
+                    offset: Offset(0, i * 6 * (1 - f)),
+                    child: Transform.rotate(
+                      angle: i * f * pi / 4,
+                      child: Container(
+                        height: 2,
+                        width: i == 0 ? 20 * (1 - f) : 20,
+                        decoration: BoxDecoration(
+                          color: ink,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     ),
     tip: 'Меню чата',
@@ -277,46 +282,53 @@ class _HomeState extends State<Home>
         ignoring: !menuOpen,
         child: FadeTransition(
           opacity: motion,
-          child: SizeTransition(
-            sizeFactor: motion,
-            alignment: Alignment.topCenter,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(23),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                child: Container(
-                  width: min(248.0, MediaQuery.sizeOf(context).width - 36),
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  decoration: glass(23),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      entry(
-                        speak ? I.speaker_slash : I.speaker_2,
-                        speak ? 'Отключить звук' : 'Включить звук',
-                        mute,
-                        ink,
-                      ),
-                      Divider(
-                        height: 1,
-                        indent: 14,
-                        endIndent: 14,
-                        color: ink.withValues(alpha: .12),
-                      ),
-                      entry(
-                        I.trash,
-                        'Очистить чат',
-                        busy
-                            ? null
-                            : () {
-                                changeMenu(false);
-                                clear();
-                              },
-                        dark.value
-                            ? const Color(0xffff9a92)
-                            : const Color(0xffb52b22),
-                      ),
-                    ],
+          child: ScaleTransition(
+            alignment: Alignment.topLeft,
+            scale: Tween(
+              begin: .75,
+              end: 1.0,
+            ).animate(menu.drive(CurveTween(curve: bounce))),
+            child: SizeTransition(
+              sizeFactor: motion,
+              alignment: Alignment.topCenter,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(23),
+                child: Lens(
+                  radius: 23,
+                  child: Container(
+                    width: min(248.0, MediaQuery.sizeOf(context).width - 36),
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    decoration: glass(23, paper.withValues(alpha: .86)),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        entry(
+                          speak ? I.speaker_slash : I.speaker_2,
+                          speak ? 'Отключить звук' : 'Включить звук',
+                          mute,
+                          ink,
+                        ),
+                        Divider(
+                          height: 1,
+                          indent: 14,
+                          endIndent: 14,
+                          color: ink.withValues(alpha: .12),
+                        ),
+                        entry(
+                          I.trash,
+                          'Очистить чат',
+                          busy
+                              ? null
+                              : () {
+                                  changeMenu(false);
+                                  clear();
+                                },
+                          dark.value
+                              ? const Color(0xffff9a92)
+                              : const Color(0xffb52b22),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -417,7 +429,7 @@ class _HomeState extends State<Home>
             : Padding(
                 key: ValueKey(listening ? 'speech' : notice),
                 padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
-                child: Frost(
+                child: GlassPanel(
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                     child: Row(
@@ -913,7 +925,7 @@ class _HomeState extends State<Home>
                           top: 8,
                           left: 12,
                           right: 12,
-                          child: Frost(
+                          child: GlassPanel(
                             Padding(
                               padding: EdgeInsets.fromLTRB(16, 6, 6, 6),
                               child: Row(
@@ -1430,30 +1442,33 @@ class _HomeState extends State<Home>
                             () {
                               input.text = prompt;
                             },
-                            Container(
-                              decoration: glass(21),
-                              padding: EdgeInsets.fromLTRB(15, 13, 10, 13),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Icon(icon, size: 22, color: blue),
-                                  SizedBox(height: 8),
-                                  Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 16,
-                                      letterSpacing: -.35,
+                            Lens(
+                              radius: 21,
+                              child: Container(
+                                decoration: glass(21),
+                                padding: EdgeInsets.fromLTRB(15, 13, 10, 13),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(icon, size: 22, color: blue),
+                                    SizedBox(height: 8),
+                                    Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 16,
+                                        letterSpacing: -.35,
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    desc,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: muted,
+                                    Text(
+                                      desc,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: muted,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -1631,273 +1646,284 @@ class _HomeState extends State<Home>
                             stops: [0, .32, .71, 1],
                           ),
                         ),
-                        child: SafeArea(
-                          top: !overlay,
-                          child: Column(
-                            children: [
-                              if (overlay)
-                                SizedBox(
-                                  height:
-                                      36 * (1 - expansion) +
-                                      insetTop * expansion,
-                                  child: Opacity(
-                                    opacity: 1 - expansion,
-                                    child: handle(h),
+                        child: CustomPaint(
+                          painter: rows.isEmpty ? Tides(dark.value) : null,
+                          child: SafeArea(
+                            top: !overlay,
+                            child: Column(
+                              children: [
+                                if (overlay)
+                                  SizedBox(
+                                    height:
+                                        36 * (1 - expansion) +
+                                        insetTop * expansion,
+                                    child: Opacity(
+                                      opacity: 1 - expansion,
+                                      child: handle(h),
+                                    ),
                                   ),
-                                ),
-                              Expanded(
-                                child: Center(
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(maxWidth: 620),
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        Column(
-                                          children: [
-                                            Padding(
-                                              padding: EdgeInsets.fromLTRB(
-                                                18,
-                                                10,
-                                                18,
-                                                4,
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  if (rows.isNotEmpty)
-                                                    menuButton()
-                                                  else
+                                Expanded(
+                                  child: Center(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: 620,
+                                      ),
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          Column(
+                                            children: [
+                                              Padding(
+                                                padding: EdgeInsets.fromLTRB(
+                                                  18,
+                                                  10,
+                                                  18,
+                                                  4,
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    if (rows.isNotEmpty)
+                                                      menuButton()
+                                                    else
+                                                      iconTap(
+                                                        speak
+                                                            ? 'Отключить озвучку'
+                                                            : 'Включить озвучку',
+                                                        speak
+                                                            ? I.speaker_2
+                                                            : I.speaker_slash,
+                                                        mute,
+                                                        circle: true,
+                                                      ),
+                                                    Expanded(
+                                                      child: Column(
+                                                        children: [
+                                                          Text(
+                                                            'Jarvis',
+                                                            style: TextStyle(
+                                                              fontSize: 19,
+                                                              letterSpacing:
+                                                                  -.55,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                            ),
+                                                          ),
+                                                          Text(
+                                                            'Nemotron 3.5 Super VL',
+                                                            textAlign: TextAlign
+                                                                .center,
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                              color: muted,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
                                                     iconTap(
-                                                      speak
-                                                          ? 'Отключить озвучку'
-                                                          : 'Включить озвучку',
-                                                      speak
-                                                          ? I.speaker_2
-                                                          : I.speaker_slash,
-                                                      mute,
+                                                      'Настройки',
+                                                      I.slider_horizontal_3,
+                                                      settings,
                                                       circle: true,
                                                     ),
-                                                  Expanded(
-                                                    child: Column(
+                                                  ],
+                                                ),
+                                              ),
+                                              Expanded(
+                                                child: rows.isEmpty
+                                                    ? welcome()
+                                                    : EdgeFade(
+                                                        ListView.builder(
+                                                          physics:
+                                                              BouncingScrollPhysics(
+                                                                parent:
+                                                                    AlwaysScrollableScrollPhysics(),
+                                                              ),
+                                                          keyboardDismissBehavior:
+                                                              ScrollViewKeyboardDismissBehavior
+                                                                  .onDrag,
+                                                          controller: scroll,
+                                                          padding:
+                                                              EdgeInsets.all(
+                                                                20,
+                                                              ),
+                                                          itemCount:
+                                                              rows.length +
+                                                              (busy ? 1 : 0),
+                                                          itemBuilder: (_, i) =>
+                                                              i == rows.length
+                                                              ? Padding(
+                                                                  padding:
+                                                                      EdgeInsets.symmetric(
+                                                                        vertical:
+                                                                            16,
+                                                                      ),
+                                                                  child: Row(
+                                                                    children: [
+                                                                      CupertinoActivityIndicator(),
+                                                                      Text(
+                                                                        '   Думаю…',
+                                                                        style: TextStyle(
+                                                                          color:
+                                                                              muted,
+                                                                        ),
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                )
+                                                              : item(i),
+                                                        ),
+                                                      ),
+                                              ),
+                                              voiceBar(),
+                                              if (photo != null)
+                                                Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    ClipRRect(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            12,
+                                                          ),
+                                                      child: Image.memory(
+                                                        photo!,
+                                                        height: 52,
+                                                      ),
+                                                    ),
+                                                    iconTap(
+                                                      'Убрать фото',
+                                                      I.xmark_circle,
+                                                      () => setState(
+                                                        () => photo = null,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              Container(
+                                                margin: EdgeInsets.fromLTRB(
+                                                  16,
+                                                  10,
+                                                  16,
+                                                  14,
+                                                ),
+                                                child: Lens(
+                                                  radius: 31,
+                                                  child: Container(
+                                                    padding: EdgeInsets.all(6),
+                                                    decoration: glass(31),
+                                                    child: Row(
                                                       children: [
-                                                        Text(
-                                                          'Jarvis',
-                                                          style: TextStyle(
-                                                            fontSize: 19,
-                                                            letterSpacing: -.55,
-                                                            fontWeight:
-                                                                FontWeight.w700,
+                                                        iconTap(
+                                                          'Прикрепить фото',
+                                                          I.photo,
+                                                          busy || listening
+                                                              ? null
+                                                              : pick,
+                                                          color: muted,
+                                                        ),
+                                                        Expanded(
+                                                          child: TextField(
+                                                            controller: input,
+                                                            readOnly: listening,
+                                                            minLines: 1,
+                                                            maxLines: 4,
+                                                            textInputAction:
+                                                                TextInputAction
+                                                                    .send,
+                                                            onTapOutside: (_) =>
+                                                                FocusScope.of(
+                                                                  context,
+                                                                ).unfocus(),
+                                                            onSubmitted: (_) =>
+                                                                send(),
+                                                            decoration:
+                                                                InputDecoration(
+                                                                  hintText: 'Сообщение',
+                                                                  hintStyle:
+                                                                      TextStyle(
+                                                                        color:
+                                                                            muted,
+                                                                      ),
+                                                                  border:
+                                                                      InputBorder
+                                                                          .none,
+                                                                ),
                                                           ),
                                                         ),
-                                                        Text(
-                                                          'Nemotron 3.5 Super VL',
-                                                          textAlign:
-                                                              TextAlign.center,
-                                                          style: TextStyle(
-                                                            fontSize: 12,
-                                                            color: muted,
-                                                          ),
+                                                        ValueListenableBuilder(
+                                                          valueListenable:
+                                                              input,
+                                                          builder: (_, val, _) {
+                                                            final ready =
+                                                                val.text
+                                                                    .trim()
+                                                                    .isNotEmpty ||
+                                                                photo != null;
+                                                            return Press(
+                                                              listening
+                                                                  ? () => phone
+                                                                        .invokeMethod(
+                                                                          "stop",
+                                                                        )
+                                                                  : busy
+                                                                  ? null
+                                                                  : ready
+                                                                  ? send
+                                                                  : dictate,
+                                                              Container(
+                                                                width: 46,
+                                                                height: 46,
+                                                                decoration:
+                                                                    BoxDecoration(
+                                                                      color:
+                                                                          cobalt,
+                                                                      shape: BoxShape
+                                                                          .circle,
+                                                                    ),
+                                                                child: MotionIcon(
+                                                                  listening
+                                                                      ? I.stop_fill
+                                                                      : ready
+                                                                      ? I.arrow_up
+                                                                      : I.mic_fill,
+                                                                  color: Colors
+                                                                      .white,
+                                                                  size: 24,
+                                                                ),
+                                                              ),
+                                                              tip: listening
+                                                                  ? 'Остановить запись'
+                                                                  : ready
+                                                                  ? 'Отправить'
+                                                                  : 'Диктовать',
+                                                            );
+                                                          },
                                                         ),
                                                       ],
                                                     ),
                                                   ),
-                                                  iconTap(
-                                                    'Настройки',
-                                                    I.slider_horizontal_3,
-                                                    settings,
-                                                    circle: true,
-                                                  ),
-                                                ],
+                                                ),
                                               ),
-                                            ),
-                                            Expanded(
-                                              child: rows.isEmpty
-                                                  ? welcome()
-                                                  : EdgeFade(
-                                                      ListView.builder(
-                                                        physics:
-                                                            BouncingScrollPhysics(
-                                                              parent:
-                                                                  AlwaysScrollableScrollPhysics(),
-                                                            ),
-                                                        keyboardDismissBehavior:
-                                                            ScrollViewKeyboardDismissBehavior
-                                                                .onDrag,
-                                                        controller: scroll,
-                                                        padding: EdgeInsets.all(
-                                                          20,
-                                                        ),
-                                                        itemCount:
-                                                            rows.length +
-                                                            (busy ? 1 : 0),
-                                                        itemBuilder: (_, i) =>
-                                                            i == rows.length
-                                                            ? Padding(
-                                                                padding:
-                                                                    EdgeInsets.symmetric(
-                                                                      vertical:
-                                                                          16,
-                                                                    ),
-                                                                child: Row(
-                                                                  children: [
-                                                                    CupertinoActivityIndicator(),
-                                                                    Text(
-                                                                      '   Думаю…',
-                                                                      style: TextStyle(
-                                                                        color:
-                                                                            muted,
-                                                                      ),
-                                                                    ),
-                                                                  ],
-                                                                ),
-                                                              )
-                                                            : item(i),
-                                                      ),
-                                                    ),
-                                            ),
-                                            voiceBar(),
-                                            if (photo != null)
-                                              Row(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  ClipRRect(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          12,
-                                                        ),
-                                                    child: Image.memory(
-                                                      photo!,
-                                                      height: 52,
-                                                    ),
-                                                  ),
-                                                  iconTap(
-                                                    'Убрать фото',
-                                                    I.xmark_circle,
-                                                    () => setState(
-                                                      () => photo = null,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            Container(
-                                              margin: EdgeInsets.fromLTRB(
-                                                16,
-                                                10,
-                                                16,
-                                                14,
-                                              ),
-                                              padding: EdgeInsets.all(6),
-                                              decoration: glass(31),
-                                              child: Row(
-                                                children: [
-                                                  iconTap(
-                                                    'Прикрепить фото',
-                                                    I.photo,
-                                                    busy || listening
-                                                        ? null
-                                                        : pick,
-                                                    color: muted,
-                                                  ),
-                                                  Expanded(
-                                                    child: TextField(
-                                                      controller: input,
-                                                      readOnly: listening,
-                                                      minLines: 1,
-                                                      maxLines: 4,
-                                                      textInputAction:
-                                                          TextInputAction.send,
-                                                      onTapOutside: (_) =>
-                                                          FocusScope.of(context)
-                                                              .unfocus(),
-                                                      onSubmitted: (_) =>
-                                                          send(),
-                                                      decoration:
-                                                          InputDecoration(
-                                                            hintText:
-                                                                'Сообщение',
-                                                            hintStyle:
-                                                                TextStyle(
-                                                                  color: muted,
-                                                                ),
-                                                            border: InputBorder
-                                                                .none,
-                                                          ),
-                                                    ),
-                                                  ),
-                                                  ValueListenableBuilder(
-                                                    valueListenable: input,
-                                                    builder: (_, val, _) {
-                                                      final ready =
-                                                          val.text
-                                                              .trim()
-                                                              .isNotEmpty ||
-                                                          photo != null;
-                                                      return Press(
-                                                        listening
-                                                            ? () => phone
-                                                                  .invokeMethod(
-                                                                    "stop",
-                                                                  )
-                                                            : busy
-                                                            ? null
-                                                            : ready
-                                                            ? send
-                                                            : dictate,
-                                                        Container(
-                                                          width: 46,
-                                                          height: 46,
-                                                          decoration:
-                                                              BoxDecoration(
-                                                                color: cobalt,
-                                                                shape: BoxShape
-                                                                    .circle,
-                                                              ),
-                                                          child: AnimatedSwitcher(
-                                                            duration: Duration(
-                                                              milliseconds: 160,
-                                                            ),
-                                                            child: Icon(
-                                                              listening
-                                                                  ? I.stop_fill
-                                                                  : ready
-                                                                  ? I.arrow_up
-                                                                  : I.mic_fill,
-                                                              key: ValueKey(
-                                                                ready,
-                                                              ),
-                                                              color:
-                                                                  Colors.white,
-                                                              size: 24,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        tip: listening
-                                                            ? 'Остановить запись'
-                                                            : ready
-                                                            ? 'Отправить'
-                                                            : 'Диктовать',
-                                                      );
-                                                    },
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        if (menuOpen)
-                                          Positioned.fill(
-                                            child: GestureDetector(
-                                              behavior: HitTestBehavior.opaque,
-                                              onTap: () => changeMenu(false),
-                                            ),
+                                            ],
                                           ),
-                                        if (rows.isNotEmpty) dropdown(),
-                                      ],
+                                          if (menuOpen)
+                                            Positioned.fill(
+                                              child: GestureDetector(
+                                                behavior:
+                                                    HitTestBehavior.opaque,
+                                                onTap: () => changeMenu(false),
+                                              ),
+                                            ),
+                                          if (rows.isNotEmpty) dropdown(),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),

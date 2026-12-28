@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:ui' show ImageFilter;
+
+import 'lens.dart';
 
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,14 +37,16 @@ Color get blue =>
     dark.value ? const Color(0xff79bcff) : const Color(0xff0669ec);
 const cobalt = Color(0xff0869e7);
 const ease = Cubic(.23, 1, .32, 1);
-BoxDecoration glass([double r = 28]) => BoxDecoration(
+BoxDecoration glass([double r = 28, Color? tint]) => BoxDecoration(
   borderRadius: BorderRadius.circular(r),
   gradient: LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: dark.value
-        ? const [Color(0xb8384e67), Color(0x9c202e41)]
-        : const [Color(0xfaffffff), Color(0xa6f7fbff)],
+    colors: tint != null
+        ? [tint, tint]
+        : dark.value
+        ? const [Color(0x17a5d9ff), Color(0x07182943)]
+        : const [Color(0x45ffffff), Color(0x12f7fbff)],
   ),
   border: Border.all(
     width: .5,
@@ -376,38 +379,42 @@ class _LiquidState extends State<Liquid>
                       left: 16 + span * x + extra - w / 2,
                       width: w,
                       height: size,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(42),
-                          color: Colors.white.withValues(alpha: 1 - .79 * t),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: .86),
-                            width: 1,
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x36052043),
-                              blurRadius: 7,
-                              offset: Offset(0, 3),
+                      child: Lens(
+                        enabled: t > .01,
+                        radius: 42,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(42),
+                            color: Colors.white.withValues(alpha: 1 - .91 * t),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: .86),
+                              width: 1,
                             ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Opacity(
-                            opacity: t,
-                            child: Container(
-                              width: w - 6,
-                              height: toggle ? 23 : 9,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(22),
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.white54,
-                                    toggle ? track : blue,
-                                    Colors.white38,
-                                  ],
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x36052043),
+                                blurRadius: 7,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Center(
+                            child: Opacity(
+                              opacity: t * .22,
+                              child: Container(
+                                width: w - 6,
+                                height: toggle ? 23 : 9,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(22),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.white54,
+                                      toggle ? track : blue,
+                                      Colors.white38,
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -482,11 +489,11 @@ class Modal extends PopupRoute<bool> {
               padding: const EdgeInsets.all(22),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(radius),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: Lens(
+                  radius: radius,
                   child: Container(
                     constraints: const BoxConstraints(maxWidth: 380),
-                    decoration: glass(radius),
+                    decoration: glass(radius, paper.withValues(alpha: .90)),
                     padding: const EdgeInsets.all(padding),
                     child: Material(
                       type: MaterialType.transparency,
@@ -557,12 +564,16 @@ Widget iconTap(
   bool circle = false,
 }) => Press(
   action,
-  Container(
-    alignment: Alignment.center,
-    width: 46,
-    height: 46,
-    decoration: circle ? glass() : null,
-    child: Icon(icon, color: color ?? ink, size: 22),
+  Lens(
+    enabled: circle,
+    radius: 23,
+    child: Container(
+      alignment: Alignment.center,
+      width: 46,
+      height: 46,
+      decoration: circle ? glass() : null,
+      child: MotionIcon(icon, color: color ?? ink, size: 22),
+    ),
   ),
   tip: label,
 );
@@ -735,20 +746,19 @@ class EdgeFade extends StatelessWidget {
   );
 }
 
-class Frost extends StatelessWidget {
-  const Frost(this.child, {this.r = 25, this.dense = false, super.key});
+class GlassPanel extends StatelessWidget {
+  const GlassPanel(this.child, {this.r = 25, this.dense = false, super.key});
   final Widget child;
   final double r;
   final bool dense;
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(r),
-    child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+    child: Lens(
+      radius: r,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
-        decoration: glass(r)
-            .copyWith(color: paper.withValues(alpha: dense ? .88 : .38)),
+        decoration: glass(r, paper.withValues(alpha: dense ? .88 : .14)),
         child: child,
       ),
     ),
@@ -808,85 +818,94 @@ class _ThemePickerState extends State<ThemePicker>
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: ink.withValues(alpha: .075),
-        borderRadius: BorderRadius.circular(26),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: LayoutBuilder(
-          builder: (c, b) => GestureDetector(
-            key: const Key('theme-track'),
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragStart: (d) =>
-                follow(d.localPosition.dx, b.maxWidth),
-            onHorizontalDragUpdate: (d) =>
-                follow(d.localPosition.dx, b.maxWidth),
-            onHorizontalDragEnd: (_) => end(),
-            onHorizontalDragCancel: end,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fill(
-                  child: Align(
-                    alignment: Alignment(
-                      (reduced ? index.toDouble() : slide.x) - 1,
-                      0,
-                    ),
-                    child: FractionallySizedBox(
-                      widthFactor: 1 / 3,
-                      heightFactor: 1,
-                      child: Transform.scale(
-                        scale: reduced ? 1 : 1 + .08 * squeeze.x,
-                        child: DecoratedBox(decoration: glass(23)),
+    return Lens(
+      enabled: false,
+      radius: 23,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: ink.withValues(alpha: .075),
+          borderRadius: BorderRadius.circular(26),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: LayoutBuilder(
+            builder: (c, b) => GestureDetector(
+              key: const Key('theme-track'),
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: (d) =>
+                  follow(d.localPosition.dx, b.maxWidth),
+              onHorizontalDragUpdate: (d) =>
+                  follow(d.localPosition.dx, b.maxWidth),
+              onHorizontalDragEnd: (_) => end(),
+              onHorizontalDragCancel: end,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: Align(
+                      alignment: Alignment(
+                        (reduced ? index.toDouble() : slide.x) - 1,
+                        0,
+                      ),
+                      child: FractionallySizedBox(
+                        widthFactor: 1 / 3,
+                        heightFactor: 1,
+                        child: Transform.scale(
+                          scale: reduced ? 1 : 1 + .08 * squeeze.x,
+                          child: Lens(
+                            radius: 23,
+                            child: DecoratedBox(
+                              decoration: glass(23, blue.withValues(alpha: .1)),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Row(
-                  children: [
-                    for (final e in ThemePicker.modes.entries)
-                      Expanded(
-                        child: Semantics(
-                          selected: e.key == widget.value,
-                          child: Press(
-                            () => widget.changed(e.key),
-                            Container(
-                              alignment: Alignment.center,
-                              height: 46,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(24),
-                                border: Border.all(
-                                  width: .5,
-                                  color: Colors.white.withValues(
-                                    alpha: e.key == widget.value ? .44 : .07,
+                  Row(
+                    children: [
+                      for (final e in ThemePicker.modes.entries)
+                        Expanded(
+                          child: Semantics(
+                            selected: e.key == widget.value,
+                            child: Press(
+                              () => widget.changed(e.key),
+                              Container(
+                                alignment: Alignment.center,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(24),
+                                  border: Border.all(
+                                    width: .5,
+                                    color: Colors.white.withValues(
+                                      alpha: e.key == widget.value ? .44 : .07,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              child: AnimatedDefaultTextStyle(
-                                duration: const Duration(milliseconds: 180),
-                                style: TextStyle(
-                                  fontFamily: 'SFPro',
-                                  fontWeight: e.key == widget.value
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: e.key == widget.value ? blue : muted,
-                                  fontSize: 13,
-                                  letterSpacing: -.3,
-                                ),
-                                child: Text(
-                                  e.value,
-                                  textAlign: TextAlign.center,
+                                child: AnimatedDefaultTextStyle(
+                                  duration: const Duration(milliseconds: 180),
+                                  style: TextStyle(
+                                    fontFamily: 'SFPro',
+                                    fontWeight: e.key == widget.value
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: e.key == widget.value ? blue : muted,
+                                    fontSize: 13,
+                                    letterSpacing: -.3,
+                                  ),
+                                  child: Text(
+                                    e.value,
+                                    textAlign: TextAlign.center,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -955,5 +974,41 @@ class _PromptPreviewState extends State<PromptPreview> {
         ],
       ),
     ),
+  );
+}
+
+class MotionIcon extends StatelessWidget {
+  const MotionIcon(
+    this.icon, {
+    super.key,
+    required this.color,
+    required this.size,
+  });
+  final IconData icon;
+  final Color color;
+  final double size;
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340,
+    ),
+    reverseDuration: const Duration(milliseconds: 140),
+    transitionBuilder: (w, a) => FadeTransition(
+      opacity: a.drive(CurveTween(curve: ease)),
+      child: RotationTransition(
+        turns: Tween(
+          begin: -.065,
+          end: 0.0,
+        ).animate(a.drive(CurveTween(curve: bounce))),
+        child: ScaleTransition(
+          scale: Tween(
+            begin: .65,
+            end: 1.0,
+          ).animate(a.drive(CurveTween(curve: bounce))),
+          child: w,
+        ),
+      ),
+    ),
+    child: Icon(icon, key: ValueKey(icon), color: color, size: size),
   );
 }

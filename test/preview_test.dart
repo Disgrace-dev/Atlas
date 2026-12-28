@@ -117,7 +117,8 @@ void main() {
     final key = GlobalKey();
     for (final e in {
       'SFPro': 'assets/SF-Pro.ttf',
-      'SFSymbols': 'assets/SFSymbols.otf',
+      'packages/iconsax_plus/IconsaxPlusLinear':
+          'packages/iconsax_plus/fonts/IconsaxPlusLinear.ttf',
     }.entries) {
       final font = FontLoader(e.key)..addFont(rootBundle.load(e.value));
       await font.load();
@@ -129,7 +130,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await b.toImage(pixelRatio: 2);
         final png = await image.toByteData(format: ImageByteFormat.png);
-        await File('v14$name.png').writeAsBytes(png!.buffer.asUint8List());
+        await File('v15$name.png').writeAsBytes(png!.buffer.asUint8List());
         image.dispose();
       });
     }
