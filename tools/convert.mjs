@@ -1,0 +1,23 @@
+import {iconToCubics,buildPlan,resampleIcon,allocOutputs,interpPolar} from 'morphicons';
+import * as icons from 'lucide';
+import fs from 'node:fs';
+const names={memory:'BookOpen',done:'Check',calendar:'CalendarDays',camera:'Camera',storage:'Folder',random:'Dices',share:'Share2',apps:'Smartphone',music:'Music',speaker_slash:'VolumeX',speaker_1:'Volume1',speaker_2:'Volume2',trash:'Trash2',xmark_circle:'CircleX',mic_off:'MicOff',exclamationmark_circle:'CircleAlert',stop_circle:'CircleStop',lock:'KeyRound',eye:'Eye',eye_slash:'EyeOff',timer:'Timer',battery_charging:'BatteryCharging',alarm:'AlarmClock',location:'MapPin',bolt:'Zap',waveform:'AudioLines',doc_on_doc:'Copy',slider_horizontal_3:'SlidersHorizontal',photo:'Image',stop_fill:'Square',arrow_up:'ArrowUp',mic_fill:'Mic',text_quote:'Quote',chevron_down:'ChevronDown',add:'Plus',newChat:'SquarePen',menu:'Menu',close:'X',past:'History'};
+const json=x=>JSON.stringify(x,(_,v)=>typeof v==='number'?Math.round(v*1000)/1000:v);
+let str='// Lucide 1.96.0 converted with Morphicons 2.0.2. See assets/*LICENSE.txt.\n// ignore_for_file: constant_identifier_names\n// dart format off\nabstract final class I {\n';
+for(const [k,v] of Object.entries(names)){
+ if(!icons[v])throw Error(v);
+ str+='static const '+k+'='+json(k)+';\n';
+}
+str+='}\nconst paths=<String,List<List<double>>>{\n';
+for(const [k,v] of Object.entries(names)){
+ str+=json(k)+':'+json(iconToCubics(icons[v]).map(s=>[s.closed?1:0,...s.pts]))+',\n';
+}
+str+='};\nconst transitions=<String,List<List<List<double>>>>{\n';
+for(const [a,b] of [['menu','close'],['speaker_2','speaker_slash'],['eye','eye_slash'],['mic_fill','arrow_up'],['arrow_up','stop_fill'],['mic_fill','stop_fill'],['stop_circle','speaker_2']]){
+ const plan=buildPlan(...[a,b].map(k=>resampleIcon(icons[names[k]],20)));
+ const out=allocOutputs(plan);
+ const frames=Array.from({length:13},(_,i)=>{interpPolar(plan,i/12,out);return out.map((p,j)=>[plan.items[j].closed?1:0,...p])});
+ str+=json(a+'>'+b)+':'+json(frames)+',\n';
+}
+fs.writeFileSync('lib/symbols.dart',str+'};\n');
+

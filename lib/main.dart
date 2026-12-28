@@ -142,8 +142,8 @@ class _HomeState extends State<Home>
   );
   late final AnimationController menu = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 260),
-    reverseDuration: const Duration(milliseconds: 160),
+    duration: const Duration(milliseconds: 380),
+    reverseDuration: const Duration(milliseconds: 340),
   );
   static const resting = .66;
   bool menuOpen = false;
@@ -163,7 +163,7 @@ class _HomeState extends State<Home>
     if (menuOpen) changeMenu(false);
     setState(() => speak = !speak);
     if (!speak) await stop();
-    await widget.prefs.setBool('speak', speak);
+    await widget.prefs.setBool('muted', !speak);
   }
 
   void present(bool assist) {
@@ -257,26 +257,18 @@ class _HomeState extends State<Home>
         child: AnimatedBuilder(
           animation: menu,
           builder: (_, child) {
-            final f = ease.transform(menu.value);
-            return Stack(
-              alignment: Alignment.center,
-              children: [
-                for (int i = -1; i <= 1; i++)
-                  Transform.translate(
-                    offset: Offset(0, i * 6 * (1 - f)),
-                    child: Transform.rotate(
-                      angle: i * f * pi / 4,
-                      child: Container(
-                        height: 2,
-                        width: i == 0 ? 20 * (1 - f) : 20,
-                        decoration: BoxDecoration(
-                          color: ink,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+            final f = Curves.easeInOut.transform(menu.value);
+            return Center(
+              child: Transform.scale(
+                scale: 1 + .095 * sin(f * pi),
+                child: Mark(
+                  I.close,
+                  from: I.menu,
+                  progress: f,
+                  size: 24,
+                  color: ink,
+                ),
+              ),
             );
           },
         ),
@@ -285,34 +277,30 @@ class _HomeState extends State<Home>
     tip: 'Меню чата',
   );
   Widget dropdown() {
-    Widget entry(
-      IconData icon,
-      String name,
-      VoidCallback? action,
-      Color tint,
-    ) => Press(
-      action,
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: tint),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                name,
-                style: TextStyle(
-                  color: tint,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
+    Widget entry(String icon, String name, VoidCallback? action, Color tint) =>
+        Press(
+          action,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                Mark(icon, size: 20, color: tint),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    name,
+                    style: TextStyle(
+                      color: tint,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
-    final motion = menu.drive(CurveTween(curve: ease));
+          ),
+        );
+    final motion = menu.drive(CurveTween(curve: Curves.easeInOut));
     return Positioned(
       left: 18,
       top: 61,
@@ -322,10 +310,7 @@ class _HomeState extends State<Home>
           opacity: motion,
           child: ScaleTransition(
             alignment: Alignment.topLeft,
-            scale: Tween(
-              begin: .75,
-              end: 1.0,
-            ).animate(menu.drive(CurveTween(curve: bounce))),
+            scale: Tween(begin: .75, end: 1.0).animate(motion),
             child: SizeTransition(
               sizeFactor: motion,
               alignment: Alignment.topCenter,
@@ -344,6 +329,23 @@ class _HomeState extends State<Home>
                           speak ? I.speaker_slash : I.speaker_2,
                           speak ? 'Отключить звук' : 'Включить звук',
                           mute,
+                          ink,
+                        ),
+                        Divider(
+                          height: 1,
+                          indent: 14,
+                          endIndent: 14,
+                          color: ink.withValues(alpha: .12),
+                        ),
+                        entry(
+                          I.newChat,
+                          'Новый чат',
+                          busy
+                              ? null
+                              : () {
+                                  changeMenu(false);
+                                  clear(keep: true);
+                                },
                           ink,
                         ),
                         Divider(
@@ -389,8 +391,7 @@ class _HomeState extends State<Home>
 
   late String keyValue = widget.initial,
       voice = widget.prefs.getString('voice') ?? '';
-  late bool speak = widget.prefs.getBool('speak') ?? true,
-      lightning = widget.prefs.getBool('fast') ?? false;
+  late bool speak = !(widget.prefs.getBool('muted') ?? false);
   final input = TextEditingController();
   final scroll = ScrollController();
   final rows = <Json>[], history = <Json>[];
@@ -483,7 +484,7 @@ class _HomeState extends State<Home>
                         else
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: 10),
-                            child: Icon(
+                            child: Mark(
                               failed ? I.mic_off : I.exclamationmark_circle,
                               color: blue,
                               size: 21,
@@ -583,6 +584,7 @@ class _HomeState extends State<Home>
   Future<void> settings() => openPanel(false);
   Future<void> openPanel(bool factsOnly) async {
     if (editing) return;
+    if (menuOpen) changeMenu(false);
     editing = true;
     try {
       try {
@@ -596,16 +598,14 @@ class _HomeState extends State<Home>
 
   Future<void> editPreferences(bool factsOnly) async {
     final original = memory;
+    var continuity = original?.continuity ?? true;
+    final past = List<String>.of(original?.conversations ?? const []);
+    final expanded = <String>{};
     var enabled = original?.enabled ?? false, learn = original?.learn ?? false;
     final entries = <Key, String>{
       for (final fact in original?.facts ?? <String>[]) UniqueKey(): fact,
     };
-    var secret = keyValue,
-        v = voice,
-        l = lightning,
-        s = speak,
-        hidden = true,
-        level = volume;
+    var secret = keyValue, v = voice, hidden = true, level = volume;
     var mode = widget.prefs.getString('appearance') ?? 'system',
         auto = autoSend,
         instructions = prompt;
@@ -635,7 +635,13 @@ class _HomeState extends State<Home>
               borderRadius: BorderRadius.circular(20),
             ),
             padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Column(children: children),
+            child: AnimatedSize(
+              duration: Duration(milliseconds: reduced ? 0 : 450),
+              reverseDuration: Duration(milliseconds: reduced ? 0 : 320),
+              alignment: Alignment.topCenter,
+              curve: bounce,
+              child: Column(children: children),
+            ),
           );
           Widget toggle(
             String title,
@@ -647,7 +653,7 @@ class _HomeState extends State<Home>
               behavior: HitTestBehavior.opaque,
               onTap: () => change(!value),
               child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 14),
+                padding: EdgeInsets.symmetric(vertical: factsOnly ? 6 : 14),
                 child: Row(
                   children: [
                     Expanded(
@@ -661,10 +667,11 @@ class _HomeState extends State<Home>
                               fontSize: 16,
                             ),
                           ),
-                          Text(
-                            caption,
-                            style: TextStyle(fontSize: 13, color: muted),
-                          ),
+                          if (!factsOnly)
+                            Text(
+                              caption,
+                              style: TextStyle(fontSize: 13, color: muted),
+                            ),
                         ],
                       ),
                     ),
@@ -712,14 +719,15 @@ class _HomeState extends State<Home>
                     child: Stack(
                       children: [
                         Positioned.fill(
+                          top: 76,
+                          bottom: 64,
                           child: EdgeFade(
-                            top: 56,
                             SingleChildScrollView(
                               key: Key('settings-scroll'),
                               physics: BouncingScrollPhysics(),
                               keyboardDismissBehavior:
                                   ScrollViewKeyboardDismissBehavior.onDrag,
-                              padding: EdgeInsets.fromLTRB(15, 86, 15, 32),
+                              padding: EdgeInsets.fromLTRB(15, 24, 15, 26),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
@@ -733,6 +741,13 @@ class _HomeState extends State<Home>
                                           (x) => update(() => enabled = x),
                                         ),
                                         if (enabled) ...[
+                                          Divider(height: 1),
+                                          toggle(
+                                            'Память диалогов',
+                                            'Продолжать прошлые разговоры',
+                                            continuity,
+                                            (v) => update(() => continuity = v),
+                                          ),
                                           Divider(height: 1),
                                           toggle(
                                             'Автозапоминание',
@@ -753,6 +768,89 @@ class _HomeState extends State<Home>
                                           ],
                                         ],
                                       ]),
+                                      if (past.isNotEmpty) ...[
+                                        SizedBox(height: 16),
+                                        group([
+                                          Padding(
+                                            padding: EdgeInsets.only(
+                                              top: 14,
+                                              bottom: 6,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Mark(
+                                                  I.past,
+                                                  color: blue,
+                                                  size: 20,
+                                                ),
+                                                SizedBox(width: 8),
+                                                Text(
+                                                  'Разговоры',
+                                                  style: TextStyle(
+                                                    fontSize: 17,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                Spacer(),
+                                                Text(
+                                                  '${past.length} / ${Memory.capacity}',
+                                                  style: TextStyle(
+                                                    color: muted,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          for (final item in past)
+                                            Row(
+                                              key: ValueKey(item),
+                                              children: [
+                                                Expanded(
+                                                  child: Press(
+                                                    () => update(() {
+                                                      if (!expanded.add(item)) {
+                                                        expanded.remove(item);
+                                                      }
+                                                    }),
+                                                    Align(
+                                                      alignment:
+                                                          Alignment.centerLeft,
+                                                      child: Text(
+                                                        item,
+                                                        maxLines:
+                                                            expanded.contains(
+                                                              item,
+                                                            )
+                                                            ? null
+                                                            : 2,
+                                                        overflow:
+                                                            expanded.contains(
+                                                              item,
+                                                            )
+                                                            ? TextOverflow
+                                                                  .visible
+                                                            : TextOverflow
+                                                                  .ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 14,
+                                                          height: 1.35,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                iconTap(
+                                                  'Удалить разговор',
+                                                  I.trash,
+                                                  () => update(
+                                                    () => past.remove(item),
+                                                  ),
+                                                  color: Colors.redAccent,
+                                                ),
+                                              ],
+                                            ),
+                                        ]),
+                                      ],
                                       SizedBox(height: 16),
                                       group([
                                         Padding(
@@ -777,63 +875,72 @@ class _HomeState extends State<Home>
                                             ],
                                           ),
                                         ),
-                                        Text(
-                                          enabled
-                                              ? 'Факты хранятся отдельно от чата и отправляются в OpenRouter с каждым запросом к ИИ. Не добавляйте секреты.'
-                                              : 'Факты остаются на телефоне. Jarvis не добавляет их к запросам и не записывает новые из чата.',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: muted,
-                                          ),
-                                        ),
                                         for (final id in entries.keys)
-                                          Row(
+                                          TweenAnimationBuilder<double>(
                                             key: id,
-                                            children: [
-                                              Expanded(
-                                                child: TextFormField(
-                                                  initialValue: entries[id],
-                                                  minLines: 1,
-                                                  maxLines: 4,
-                                                  maxLength: Memory.length,
-                                                  inputFormatters: [
-                                                    TextInputFormatter.withFunction(
-                                                      (old, next) =>
-                                                          next.text.length <=
-                                                              Memory.length
-                                                          ? next
-                                                          : old,
-                                                    ),
-                                                  ],
-                                                  onChanged: (v) =>
-                                                      entries[id] = v,
-                                                  decoration: InputDecoration(
-                                                    hintText: 'Например, я люблю джаз',
-                                                    border: InputBorder.none,
-                                                    counterText: '',
-                                                    hintStyle: TextStyle(
-                                                      color: muted,
-                                                      fontSize: 15,
+                                            tween: Tween(begin: 0, end: 1),
+                                            duration: Duration(
+                                              milliseconds: reduced ? 0 : 400,
+                                            ),
+                                            curve: bounce,
+                                            builder: (_, v, w) =>
+                                                Transform.translate(
+                                                  offset: Offset(
+                                                    0,
+                                                    8 * (1 - v),
+                                                  ),
+                                                  child: Opacity(
+                                                    opacity: v.clamp(0, 1),
+                                                    child: w,
+                                                  ),
+                                                ),
+                                            child: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: TextFormField(
+                                                    initialValue: entries[id],
+                                                    minLines: 1,
+                                                    maxLines: 4,
+                                                    maxLength: Memory.length,
+                                                    inputFormatters: [
+                                                      TextInputFormatter.withFunction(
+                                                        (old, next) =>
+                                                            next.text.length <=
+                                                                Memory.length
+                                                            ? next
+                                                            : old,
+                                                      ),
+                                                    ],
+                                                    onChanged: (v) =>
+                                                        entries[id] = v,
+                                                    decoration: InputDecoration(
+                                                      hintText: 'Например, я люблю джаз',
+                                                      border: InputBorder.none,
+                                                      counterText: '',
+                                                      hintStyle: TextStyle(
+                                                        color: muted,
+                                                        fontSize: 15,
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
-                                              ),
-                                              Press(
-                                                () => update(
-                                                  () => entries.remove(id),
-                                                ),
-                                                SizedBox(
-                                                  width: 44,
-                                                  height: 48,
-                                                  child: Icon(
-                                                    I.trash,
-                                                    size: 20,
-                                                    color: Colors.redAccent,
+                                                Press(
+                                                  () => update(
+                                                    () => entries.remove(id),
                                                   ),
+                                                  SizedBox(
+                                                    width: 44,
+                                                    height: 48,
+                                                    child: Mark(
+                                                      I.trash,
+                                                      size: 20,
+                                                      color: Colors.redAccent,
+                                                    ),
+                                                  ),
+                                                  tip: 'Удалить факт',
                                                 ),
-                                                tip: 'Удалить факт',
-                                              ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                         if (entries.length < Memory.limit)
                                           Press(
@@ -843,27 +950,27 @@ class _HomeState extends State<Home>
                                             SizedBox(
                                               height: 52,
                                               child: Center(
-                                                child: Text(
-                                                  '+ Добавить факт',
-                                                  style: TextStyle(
-                                                    color: blue,
-                                                    fontWeight: FontWeight.w600,
-                                                    fontSize: 16,
-                                                  ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Mark(
+                                                      I.add,
+                                                      size: 20,
+                                                      color: blue,
+                                                    ),
+                                                    SizedBox(width: 5),
+                                                    Text(
+                                                      'Добавить факт',
+                                                      style: TextStyle(
+                                                        color: blue,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        fontSize: 16,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                              ),
-                                            ),
-                                          ),
-                                        if (entries.isNotEmpty)
-                                          Padding(
-                                            padding: EdgeInsets.only(
-                                              bottom: 12,
-                                            ),
-                                            child: Text(
-                                              'Нажмите галочку, чтобы сохранить изменения.',
-                                              style: TextStyle(
-                                                color: muted,
-                                                fontSize: 13,
                                               ),
                                             ),
                                           ),
@@ -879,7 +986,7 @@ class _HomeState extends State<Home>
                                     group([
                                       Row(
                                         children: [
-                                          Icon(I.lock, color: blue, size: 21),
+                                          Mark(I.lock, color: blue, size: 21),
                                           SizedBox(width: 12),
                                           Expanded(
                                             child: TextFormField(
@@ -921,28 +1028,7 @@ class _HomeState extends State<Home>
                                         ),
                                       ),
                                     ),
-                                    group([
-                                      toggle(
-                                        'Выбор функций',
-                                        'Nemotron 3.5 Lightning',
-                                        l,
-                                        (a) {
-                                          HapticFeedback.selectionClick();
-                                          update(() => l = a);
-                                        },
-                                      ),
-                                      Divider(height: 1),
-                                      toggle(
-                                        'Читать ответы',
-                                        'Fish Audio S2.1 Pro',
-                                        s,
-                                        (a) {
-                                          HapticFeedback.selectionClick();
-                                          update(() => s = a);
-                                        },
-                                      ),
-                                    ]),
-                                    SizedBox(height: 18),
+
                                     group([
                                       Padding(
                                         padding: EdgeInsets.only(top: 14),
@@ -1173,14 +1259,15 @@ class _HomeState extends State<Home>
                             height: 76,
                             decoration: BoxDecoration(
                               color: paper,
-                              border: Border(
-                                bottom: BorderSide(
-                                  width: .5,
-                                  color: scrolled
-                                      ? ink.withValues(alpha: .12)
-                                      : Colors.transparent,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: paper.withValues(
+                                    alpha: scrolled ? .88 : .65,
+                                  ),
+                                  blurRadius: 18,
+                                  offset: Offset(0, 7),
                                 ),
-                              ),
+                              ],
                             ),
                             child: Stack(
                               alignment: Alignment.center,
@@ -1207,18 +1294,71 @@ class _HomeState extends State<Home>
                                     ),
                                   ),
                                 ),
-                                Positioned(
-                                  right: 13,
-                                  top: 19,
-                                  child: iconTap(
-                                    'Готово',
-                                    I.done,
-                                    () => Navigator.pop(c, true),
-                                    color: blue,
-                                    circle: true,
-                                  ),
-                                ),
                               ],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  paper.withValues(alpha: 0),
+                                  paper.withValues(alpha: .95),
+                                  paper,
+                                ],
+                                stops: [0, .48, 1],
+                              ),
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.only(top: 6, bottom: 10),
+                              child: Center(
+                                child: Press(
+                                  () => Navigator.pop(c, true),
+                                  Container(
+                                    height: 48,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 28,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: cobalt,
+                                      borderRadius: BorderRadius.circular(26),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: cobalt.withValues(alpha: .21),
+                                          offset: Offset(0, 5),
+                                          blurRadius: 14,
+                                        ),
+                                      ],
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Mark(
+                                          I.done,
+                                          color: Colors.white,
+                                          size: 20,
+                                        ),
+                                        SizedBox(width: 8),
+                                        Text(
+                                          'Сохранить',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  tip: 'Сохранить',
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -1238,7 +1378,13 @@ class _HomeState extends State<Home>
     }
     if (factsOnly) {
       if (original != null) {
-        final next = Memory.fromDraft(enabled, learn, entries.values);
+        final next = Memory.fromDraft(
+          enabled,
+          learn,
+          entries.values,
+          continuity: continuity,
+          conversations: past,
+        );
         if (next.encode() != original.encode()) {
           try {
             await saveMemory(next);
@@ -1277,16 +1423,12 @@ class _HomeState extends State<Home>
       } else if (secret != keyValue) {
         await vault.write(key: 'openrouter', value: secret);
       }
-      await widget.prefs.setBool('fast', l);
-      await widget.prefs.setBool('speak', s);
       await widget.prefs.setString('voice', v);
-      if (!s || secret != keyValue) await stop();
+      if (secret != keyValue) await stop();
       if (mounted) {
         setState(() {
           keyValue = secret;
           voice = v;
-          lightning = l;
-          speak = s;
         });
       }
     } catch (_) {
@@ -1409,9 +1551,7 @@ class _HomeState extends State<Home>
         if (editing) return finish('Открыты настройки, запись отменена');
         final reason = book.check(a['fact'], question);
         if (reason != null) return finish(reason);
-        await saveMemory(
-          Memory.fromDraft(true, true, [...book.facts, a['fact']]),
-        );
+        await saveMemory(book.withFacts([...book.facts, a['fact']]));
         return finish('Сохранено в памяти');
       }
       if (name == 'random_number') {
@@ -1459,7 +1599,7 @@ class _HomeState extends State<Home>
                 ...history,
                 {'role': 'user', 'content': question},
               ],
-              lightning,
+              true,
               (name, args) => run(name, args, question),
             )
           : await api.describe(history, question, image);
@@ -1640,16 +1780,29 @@ class _HomeState extends State<Home>
 
   late int deck =
       (widget.prefs.getInt('suggestions') ?? 0) % suggestions.length;
-  Future<void> clear() async {
+  Future<void> clear({bool keep = false}) async {
+    final book = memory;
+    final next = keep ? book?.archive(history) : book;
+    final retain = next != null && next != book;
     if (rows.isNotEmpty &&
         await confirm(
               context,
-              'Начать новый чат?',
-              'Переписка будет удалена с телефона. Сохранённые факты останутся в памяти.',
-              'Очистить',
+              keep ? 'Начать новый чат?' : 'Очистить чат?',
+              retain
+                  ? 'Сохранить до 10 последних текстовых реплик в памяти для продолжения разговора? Фрагменты будут передаваться в OpenRouter. Хранится до 12 разговоров.'
+                  : 'Текущая переписка будет удалена без добавления в память.',
+              retain ? 'Сохранить и начать' : 'Очистить',
             ) !=
             true) {
       return;
+    }
+    if (retain) {
+      try {
+        await saveMemory(next);
+      } catch (_) {
+        notify('Не удалось сохранить разговор');
+        return;
+      }
     }
     await stop();
     if (mounted) {
@@ -1698,7 +1851,7 @@ class _HomeState extends State<Home>
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(I.lock, color: blue, size: 17),
+                      Mark(I.lock, color: blue, size: 17),
                       SizedBox(width: 7),
                       Text(
                         'Подключить OpenRouter',
@@ -1792,7 +1945,7 @@ class _HomeState extends State<Home>
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(I.bolt, color: blue, size: 21),
+            Mark(I.bolt, color: blue, size: 21),
             SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -1822,7 +1975,7 @@ class _HomeState extends State<Home>
       children: [
         Row(
           children: [
-            Icon(I.waveform, color: blue, size: 21),
+            Mark(I.waveform, color: blue, size: 21),
             Text(
               '  Jarvis',
               style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
@@ -2203,6 +2356,7 @@ class _HomeState extends State<Home>
                                           ),
                                           if (menuOpen)
                                             Positioned.fill(
+                                              top: 60,
                                               child: GestureDetector(
                                                 behavior:
                                                     HitTestBehavior.opaque,

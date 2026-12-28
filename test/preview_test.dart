@@ -15,7 +15,7 @@ void main() {
   testWidgets(
     'Restored chat keeps sound and confirmation blocks outside taps',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'speak': false});
+      SharedPreferences.setMockInitialValues({'muted': true});
       final prefs = await SharedPreferences.getInstance();
       await tester.pumpWidget(
         Jarvis(
@@ -117,11 +117,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final key = GlobalKey();
-    for (final e in {
-      'SFPro': 'assets/SF-Pro.ttf',
-      'packages/iconsax_plus/IconsaxPlusLinear':
-          'packages/iconsax_plus/fonts/IconsaxPlusLinear.ttf',
-    }.entries) {
+    for (final e in {'SFPro': 'assets/SF-Pro.ttf'}.entries) {
       final font = FontLoader(e.key)..addFont(rootBundle.load(e.value));
       await font.load();
     }
@@ -132,7 +128,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await b.toImage(pixelRatio: 2);
         final png = await image.toByteData(format: ImageByteFormat.png);
-        await File('v18$name.png').writeAsBytes(png!.buffer.asUint8List());
+        await File('v19$name.png').writeAsBytes(png!.buffer.asUint8List());
         image.dispose();
       });
     }
@@ -152,7 +148,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await capture('Memory');
-    await tester.tap(find.byTooltip('Готово'));
+    await tester.tap(find.byTooltip('Сохранить'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -186,7 +182,7 @@ void main() {
     await capture('Preferences');
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
-      findsNWidgets(labels.length + 2),
+      findsNWidgets(labels.length),
     );
     await tester.tap(find.byTooltip('Тише'));
     await tester.pump();
@@ -247,12 +243,12 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byTooltip('Готово'));
+    await tester.tap(find.byTooltip('Сохранить'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     await tester.pump();
     expect(prefs.getDouble('volume'), closeTo(.75, .001));
-    expect(prefs.getBool('fast'), true);
+    expect(find.text('Выбор функций'), findsNothing);
     expect(prefs.getString('appearance'), 'light');
     expect(dark.value, false);
     await tester.pumpWidget(const SizedBox());

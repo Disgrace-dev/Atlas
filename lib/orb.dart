@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'symbols.dart';
+import 'marks.dart';
+export 'marks.dart';
 export 'symbols.dart';
 
 const pressScale = 1.19,
@@ -304,7 +306,7 @@ class _LiquidState extends State<Liquid>
             );
             final t = touch.x.clamp(0.0, 1.0);
             final h = toggle ? 31.0 : 6.0;
-            final extra = reduce ? 0.0 : edge.x;
+            final extra = reduce || toggle ? 0.0 : edge.x;
             final size =
                 (toggle ? 24 + 3 * x : 26) *
                 (1 + (pressScale - 1) * (reduce ? 0 : t));
@@ -361,8 +363,8 @@ class _LiquidState extends State<Liquid>
                   alignment: Alignment.center,
                   children: [
                     Positioned(
-                      left: min(0.0, extra),
-                      right: -max(0.0, extra),
+                      left: toggle ? 0 : 16 + min(0.0, extra),
+                      right: toggle ? 0 : 16 - max(0.0, extra),
                       height: h,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -569,7 +571,7 @@ class Modal extends PopupRoute<bool> {
 
 Widget iconTap(
   String label,
-  IconData icon,
+  String icon,
   VoidCallback? action, {
   Color? color,
   bool circle = false,
@@ -735,7 +737,7 @@ class EdgeFade extends StatelessWidget {
   Widget build(BuildContext context) => ShaderMask(
     blendMode: BlendMode.dstIn,
     shaderCallback: (r) {
-      final f = (24 / max(1, r.height)).clamp(0.0, .22);
+      final f = ((top > 0 ? 32 : 24) / max(1, r.height)).clamp(0.0, .22);
       return LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
@@ -953,7 +955,7 @@ class _PromptPreviewState extends State<PromptPreview> {
             () => setState(() => open = !open),
             Row(
               children: [
-                Icon(I.text_quote, color: blue, size: 20),
+                Mark(I.text_quote, color: blue, size: 20),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -969,7 +971,7 @@ class _PromptPreviewState extends State<PromptPreview> {
                   turns: open ? .5 : 0,
                   duration: const Duration(milliseconds: 380),
                   curve: bounce,
-                  child: Icon(I.chevron_down, color: blue, size: 16),
+                  child: Mark(I.chevron_down, color: blue, size: 16),
                 ),
               ],
             ),
@@ -988,41 +990,5 @@ class _PromptPreviewState extends State<PromptPreview> {
         ],
       ),
     ),
-  );
-}
-
-class MotionIcon extends StatelessWidget {
-  const MotionIcon(
-    this.icon, {
-    super.key,
-    required this.color,
-    required this.size,
-  });
-  final IconData icon;
-  final Color color;
-  final double size;
-  @override
-  Widget build(BuildContext context) => AnimatedSwitcher(
-    duration: Duration(
-      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340,
-    ),
-    reverseDuration: const Duration(milliseconds: 140),
-    transitionBuilder: (w, a) => FadeTransition(
-      opacity: a.drive(CurveTween(curve: ease)),
-      child: RotationTransition(
-        turns: Tween(
-          begin: -.065,
-          end: 0.0,
-        ).animate(a.drive(CurveTween(curve: bounce))),
-        child: ScaleTransition(
-          scale: Tween(
-            begin: .65,
-            end: 1.0,
-          ).animate(a.drive(CurveTween(curve: bounce))),
-          child: w,
-        ),
-      ),
-    ),
-    child: Icon(icon, key: ValueKey(icon), color: color, size: size),
   );
 }

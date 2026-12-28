@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'orb.dart';
 
-typedef Suggestion = (IconData, String, String, String);
+typedef Suggestion = (String, String, String, String);
 const suggestions = <List<Suggestion>>[
   [
     (I.timer, 'Таймер', 'На 10 минут', 'Поставь таймер на 10 минут'),
@@ -113,7 +113,7 @@ class _CardState extends State<SuggestionCard>
                       angle: -p * .11,
                       child: Transform.scale(
                         scale: 1 + p * .14,
-                        child: Icon(icon, color: accent, size: 23),
+                        child: Mark(icon, color: accent, size: 23),
                       ),
                     ),
                     SizedBox(height: 10),
