@@ -1,4 +1,5 @@
 import 'dart:ui' show Size;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jarvis/main.dart';
@@ -72,4 +73,3 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
-

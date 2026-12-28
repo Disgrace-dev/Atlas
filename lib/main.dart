@@ -1,6 +1,15 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show
+        CupertinoSwitch,
+        CupertinoSlider,
+        CupertinoActivityIndicator,
+        CupertinoAlertDialog,
+        CupertinoDialogAction,
+        showCupertinoDialog;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Router;
 
@@ -37,12 +46,15 @@ class Jarvis extends StatelessWidget {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: night,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: mint,
-        brightness: Brightness.dark,
-      ).copyWith(primary: mint, surface: panel, onPrimary: night),
+      fontFamily: 'Inter',
+      platform: TargetPlatform.iOS,
+      scaffoldBackgroundColor: paper,
+      colorScheme: ColorScheme.fromSeed(seedColor: blue).copyWith(
+        primary: blue,
+        surface: Colors.white,
+        onSurface: ink,
+        outlineVariant: const Color(0xffe6ebf2),
+      ),
       inputDecorationTheme: const InputDecorationTheme(
         border: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(16)),
@@ -91,95 +103,285 @@ class _HomeState extends State<Home> {
     }
   }
 
+  late double volume = widget.prefs.getDouble('volume') ?? .85;
   Future<void> settings() async {
-    var secret = keyValue, v = voice, l = lightning, s = speak, hidden = true;
+    var secret = keyValue,
+        v = voice,
+        l = lightning,
+        s = speak,
+        hidden = true,
+        level = volume;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
+      backgroundColor: paper,
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+      ),
+      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
       builder: (ctx) => StatefulBuilder(
-        builder: (c, update) => SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            22,
-            0,
-            22,
-            MediaQuery.viewInsetsOf(c).bottom +
-                MediaQuery.paddingOf(c).bottom +
-                24,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Настройки',
-                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 18),
-              TextFormField(
-                initialValue: secret,
-                autocorrect: false,
-                enableSuggestions: false,
-                obscureText: hidden,
-                onChanged: (a) => secret = a.trim(),
-                decoration: InputDecoration(
-                  labelText: 'API-ключ OpenRouter',
-                  hintText: 'sk-or-…',
-                  suffixIcon: IconButton(
-                    tooltip: 'Видимость ключа',
-                    icon: Icon(
-                      hidden
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
+        builder: (c, update) {
+          Widget group(List<Widget> children) => Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(children: children),
+          );
+          Widget toggle(
+            String title,
+            String caption,
+            bool value,
+            ValueChanged<bool> change,
+          ) => MergeSemantics(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => change(!value),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w500,
+                              fontSize: 16,
+                            ),
+                          ),
+                          Text(
+                            caption,
+                            style: const TextStyle(fontSize: 13, color: muted),
+                          ),
+                        ],
+                      ),
                     ),
-                    onPressed: () => update(() => hidden = !hidden),
+                    CupertinoSwitch(
+                      activeTrackColor: blue,
+                      value: value,
+                      onChanged: change,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          void adjust(double x) {
+            update(() => level = x.clamp(0, 1));
+            player?.setVolume(level);
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(c).bottom),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 38,
+                    height: 5,
+                    margin: const EdgeInsets.only(top: 9),
+                    decoration: BoxDecoration(
+                      color: const Color(0xffc7ccd5),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                   ),
-                ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(17, 4, 17, 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Press(
+                          () => Navigator.pop(c),
+                          const Center(
+                            child: Text(
+                              'Отмена',
+                              style: TextStyle(color: blue, fontSize: 16),
+                            ),
+                          ),
+                        ),
+                        const Flexible(
+                          child: Text(
+                            'Настройки',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Press(
+                          () => Navigator.pop(c, true),
+                          const Center(
+                            child: Text(
+                              'Готово',
+                              style: TextStyle(
+                                color: blue,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          group([
+                            Row(
+                              children: [
+                                const Icon(I.key, color: blue, size: 21),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TextFormField(
+                                    initialValue: secret,
+                                    autocorrect: false,
+                                    enableSuggestions: false,
+                                    obscureText: hidden,
+                                    onChanged: (a) => secret = a.trim(),
+                                    decoration: const InputDecoration(
+                                      hintText: 'API-ключ OpenRouter',
+                                      border: InputBorder.none,
+                                    ),
+                                  ),
+                                ),
+                                iconTap(
+                                  'Видимость ключа',
+                                  hidden ? I.eye : I.eye_slash,
+                                  () => update(() => hidden = !hidden),
+                                  color: muted,
+                                ),
+                              ],
+                            ),
+                          ]),
+                          const Padding(
+                            padding: EdgeInsets.fromLTRB(12, 9, 10, 19),
+                            child: Text(
+                              'Ключ хранится на телефоне. OpenRouter получает сообщения, фото и результаты функций. Бесплатные модели могут сохранять данные.',
+                              style: TextStyle(
+                                color: muted,
+                                height: 1.4,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                          group([
+                            toggle(
+                              'Выбор функций',
+                              'Nemotron 3.5 Lightning',
+                              l,
+                              (a) {
+                                HapticFeedback.selectionClick();
+                                update(() => l = a);
+                              },
+                            ),
+                            const Divider(height: 1),
+                            toggle('Читать ответы', 'Fish Audio S2.1 Pro', s, (
+                              a,
+                            ) {
+                              HapticFeedback.selectionClick();
+                              update(() => s = a);
+                            }),
+                          ]),
+                          const SizedBox(height: 18),
+                          group([
+                            Padding(
+                              padding: const EdgeInsets.only(top: 14),
+                              child: Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      'Громкость голоса',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${(level * 100).round()}%',
+                                    style: const TextStyle(
+                                      color: blue,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                iconTap(
+                                  'Тише',
+                                  I.volume_low,
+                                  () => adjust(level - .1),
+                                  color: muted,
+                                ),
+                                Expanded(
+                                  child: CupertinoSlider(
+                                    value: level,
+                                    activeColor: blue,
+                                    onChanged: adjust,
+                                    onChangeEnd: (_) =>
+                                        HapticFeedback.selectionClick(),
+                                  ),
+                                ),
+                                iconTap(
+                                  'Громче',
+                                  I.volume_high,
+                                  () => adjust(level + .1),
+                                  color: muted,
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 1),
+                            TextFormField(
+                              initialValue: v,
+                              onChanged: (a) => v = a.trim(),
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                hintText:
+                                    'ID голоса Fish Audio (необязательно)',
+                                hintStyle: TextStyle(fontSize: 14),
+                              ),
+                            ),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              const Text(
-                'Ключ хранится на телефоне. Запросы, фото и результаты функций передаются через OpenRouter. Бесплатные модели могут сохранять данные. Не отправляйте личную информацию.',
-                style: TextStyle(color: muted, height: 1.45),
-              ),
-              const Divider(height: 30),
-              const Text(
-                'Nemotron 3.5 Super VL',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Выбор функций через Lightning'),
-                subtitle: const Text('Дополнительный запрос для текста'),
-                value: l,
-                onChanged: (a) => update(() => l = a),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Озвучивать ответы'),
-                subtitle: const Text('Fish Audio S2.1 Pro · Free'),
-                value: s,
-                onChanged: (a) => update(() => s = a),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                initialValue: v,
-                onChanged: (a) => v = a.trim(),
-                decoration: const InputDecoration(
-                  labelText: 'ID голоса Fish Audio',
-                  hintText: 'По умолчанию',
-                ),
-              ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Сохранить'),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !mounted) {
+      await player?.setVolume(volume);
+      return;
+    }
+    await widget.prefs.setDouble('volume', level);
+    volume = level;
+
     try {
       if (secret.isEmpty) {
         await vault.delete(key: 'openrouter');
@@ -230,7 +432,10 @@ class _HomeState extends State<Home> {
         final bytes = await api.speech(rest.substring(0, end), voice);
         if (audioId != id) return;
         final done = player!.onPlayerComplete.first;
-        await player!.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
+        await player!.play(
+          BytesSource(bytes, mimeType: 'audio/mpeg'),
+          volume: volume,
+        );
         await done.timeout(const Duration(minutes: 4));
         rest = rest.substring(end).trimLeft();
       }
@@ -279,17 +484,17 @@ class _HomeState extends State<Home> {
         return finish(DateTime.now().toLocal().toString().split('.').first);
       }
       if (name != 'battery') {
-        final yes = await showDialog<bool>(
+        final yes = await showCupertinoDialog<bool>(
           context: context,
-          builder: (ctx) => AlertDialog(
+          builder: (ctx) => CupertinoAlertDialog(
             title: Text(labels[name]!),
             content: Text('Открыть в Android?\n$detail'),
             actions: [
-              TextButton(
+              CupertinoDialogAction(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: const Text('Отмена'),
               ),
-              FilledButton(
+              CupertinoDialogAction(
                 onPressed: () => Navigator.pop(ctx, true),
                 child: const Text('Продолжить'),
               ),
@@ -388,88 +593,180 @@ class _HomeState extends State<Home> {
     }
   }
 
+  Future<void> clear() async {
+    if (rows.isNotEmpty &&
+        await showCupertinoDialog<bool>(
+              context: context,
+              builder: (ctx) => CupertinoAlertDialog(
+                title: const Text('Начать новый чат?'),
+                content: const Text('Текущая переписка будет удалена.'),
+                actions: [
+                  CupertinoDialogAction(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Отмена'),
+                  ),
+                  CupertinoDialogAction(
+                    isDestructiveAction: true,
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Очистить'),
+                  ),
+                ],
+              ),
+            ) !=
+            true) {
+      return;
+    }
+    await stop();
+    if (mounted) {
+      setState(() {
+        rows.clear();
+        history.clear();
+        input.clear();
+        photo = null;
+      });
+    }
+  }
+
   Widget welcome() => LayoutBuilder(
-    builder: (c, box) => SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: box.maxHeight),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            SizedBox.square(
-              dimension: min(box.maxHeight * .47, 285),
-              child: const Orb(),
-            ),
-            const Text(
-              'Чем помочь?',
-              style: TextStyle(
-                fontSize: 31,
-                letterSpacing: -.9,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (keyValue.isEmpty)
-              TextButton.icon(
-                onPressed: settings,
-                icon: const Icon(Icons.key_rounded, size: 19),
-                label: const Text('Подключить OpenRouter'),
-              )
-            else
-              const Text(
-                'Скажите команду или напишите',
-                style: TextStyle(color: muted),
-              ),
-            const SizedBox(height: 24),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final (icon, label, prompt) in [
-                  (
-                    Icons.timer_outlined,
-                    'Таймер',
-                    'Поставь таймер на 10 минут',
-                  ),
-                  (
-                    Icons.battery_charging_full_rounded,
-                    'Заряд',
-                    'Сколько заряда осталось?',
-                  ),
-                  (
-                    Icons.alarm_rounded,
-                    'Будильник',
-                    'Поставь будильник на 07:30',
-                  ),
-                  (
-                    Icons.near_me_outlined,
-                    'Карты',
-                    'Открой на карте ближайшую кофейню',
-                  ),
-                ])
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: panel,
-                      side: BorderSide.none,
-                      minimumSize: const Size(0, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 17),
-                    ),
-                    onPressed: () {
-                      input.text = prompt;
-                    },
-                    icon: Icon(icon, color: lav, size: 19),
-                    label: Text(
-                      label,
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 18),
-          ],
+    builder: (c, box) {
+      final small = box.maxHeight < 450;
+      return SingleChildScrollView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
         ),
-      ),
-    ),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (!small)
+                Press(
+                  dictate,
+                  SizedBox.square(
+                    dimension: min(box.maxHeight * .41, 267),
+                    child: const Orb(),
+                  ),
+                  tip: 'Голосовой ввод',
+                ),
+              const Text(
+                'Чем помочь?',
+                style: TextStyle(
+                  fontSize: 33,
+                  letterSpacing: -1.35,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (keyValue.isEmpty)
+                Press(
+                  settings,
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(I.key, color: blue, size: 17),
+                      SizedBox(width: 7),
+                      Text(
+                        'Подключить OpenRouter',
+                        style: TextStyle(
+                          color: blue,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.only(top: 8, bottom: 13),
+                  child: Text(
+                    'Коснитесь сферы, чтобы говорить',
+                    style: TextStyle(color: muted, fontSize: 15),
+                  ),
+                ),
+              SizedBox(height: small ? 8 : 24),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: LayoutBuilder(
+                  builder: (c, b) => Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      for (final (icon, label, desc, prompt) in [
+                        (
+                          I.timer,
+                          'Таймер',
+                          'На 10 минут',
+                          'Поставь таймер на 10 минут',
+                        ),
+                        (
+                          I.battery_charging,
+                          'Заряд',
+                          'Проверить',
+                          'Сколько заряда осталось?',
+                        ),
+                        (
+                          I.clock,
+                          'Будильник',
+                          'На 07:30',
+                          'Поставь будильник на 07:30',
+                        ),
+                        (
+                          I.location,
+                          'Карты',
+                          'Кофе рядом',
+                          'Открой на карте ближайшую кофейню',
+                        ),
+                      ])
+                        SizedBox(
+                          width: (b.maxWidth - 12) / 2,
+                          child: Press(
+                            () {
+                              input.text = prompt;
+                            },
+                            Container(
+                              decoration: glass(21),
+                              padding: const EdgeInsets.fromLTRB(
+                                15,
+                                13,
+                                10,
+                                13,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(icon, size: 22, color: blue),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    label,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 16,
+                                      letterSpacing: -.35,
+                                    ),
+                                  ),
+                                  Text(
+                                    desc,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+          ),
+        ),
+      );
+    },
   );
   Widget item(int i) {
     final row = rows[i], text = row['text'] as String;
@@ -478,16 +775,28 @@ class _HomeState extends State<Home> {
         alignment: Alignment.centerRight,
         child: Container(
           margin: const EdgeInsets.only(left: 35, top: 18, bottom: 15),
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: const Color(0xff223344),
-            borderRadius: BorderRadius.circular(20),
+          padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 12),
+          decoration: const BoxDecoration(
+            color: blue,
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(23),
+              topRight: Radius.circular(23),
+              bottomLeft: Radius.circular(23),
+              bottomRight: Radius.circular(7),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (row['image'] != null) Image.memory(row['image'], height: 130),
-              SelectableText(text, style: const TextStyle(fontSize: 16)),
+              if (row['image'] != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(row['image'], height: 130),
+                ),
+              SelectableText(
+                text,
+                style: const TextStyle(fontSize: 16, color: Colors.white),
+              ),
             ],
           ),
         ),
@@ -495,17 +804,14 @@ class _HomeState extends State<Home> {
     }
     if (row['role'] == 'tool') {
       return Container(
-        margin: const EdgeInsets.symmetric(vertical: 5),
-        decoration: BoxDecoration(
-          color: panel,
-          borderRadius: BorderRadius.circular(16),
-        ),
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        decoration: glass(19),
         padding: const EdgeInsets.all(14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.bolt_rounded, color: mint, size: 21),
-            const SizedBox(width: 8),
+            const Icon(I.flash, color: blue, size: 21),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -513,12 +819,15 @@ class _HomeState extends State<Home> {
                   Text(
                     '${labels[row['name']]}  ·  ${row['name']}()',
                     style: const TextStyle(
-                      color: mint,
+                      color: blue,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   if (text.isNotEmpty) Text(text),
-                  Text(row['status'], style: const TextStyle(color: muted)),
+                  Text(
+                    row['status'],
+                    style: const TextStyle(color: muted, height: 1.45),
+                  ),
                 ],
               ),
             ),
@@ -527,39 +836,38 @@ class _HomeState extends State<Home> {
       );
     }
     if (row['role'] == 'error') {
-      return Text(text, style: const TextStyle(color: Colors.orangeAccent));
+      return Text(text, style: const TextStyle(color: Color(0xffac3930)));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Icon(Icons.graphic_eq_rounded, color: mint, size: 20),
+            const Icon(I.sound, color: blue, size: 21),
             const Text(
-              '  JARVIS',
-              style: TextStyle(color: mint, fontSize: 13, letterSpacing: 2),
+              '  Jarvis',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
             ),
             const Spacer(),
-            IconButton(
-              tooltip: 'Копировать',
-              onPressed: () => Clipboard.setData(ClipboardData(text: text)),
-              icon: const Icon(Icons.copy_rounded, size: 18, color: muted),
-            ),
-            IconButton(
-              tooltip: playing == i ? 'Остановить' : 'Озвучить',
-              onPressed: () => read(i),
-              icon: Icon(
-                playing == i
-                    ? Icons.stop_circle_outlined
-                    : Icons.volume_up_outlined,
-                color: mint,
-              ),
+            iconTap('Копировать', I.copy, () {
+              Clipboard.setData(ClipboardData(text: text));
+              notify('Скопировано');
+            }, color: muted),
+            iconTap(
+              playing == i ? 'Остановить' : 'Озвучить',
+              playing == i ? I.stop_circle : I.volume_high,
+              () => read(i),
+              color: blue,
             ),
           ],
         ),
         SelectableText(
           text,
-          style: const TextStyle(fontSize: 17, height: 1.45),
+          style: const TextStyle(
+            fontSize: 17,
+            height: 1.45,
+            letterSpacing: -.22,
+          ),
         ),
       ],
     );
@@ -567,181 +875,177 @@ class _HomeState extends State<Home> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(13, 10, 12, 4),
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Новый чат',
-                      icon: const Icon(Icons.edit_square),
-                      onPressed: busy
-                          ? null
-                          : () async {
-                              if (rows.isNotEmpty &&
-                                  await showDialog<bool>(
-                                        context: context,
-                                        builder: (ctx) => AlertDialog(
-                                          title: const Text('Очистить чат?'),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(ctx, false),
-                                              child: const Text('Отмена'),
-                                            ),
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(ctx, true),
-                                              child: const Text('Очистить'),
-                                            ),
-                                          ],
-                                        ),
-                                      ) !=
-                                      true) {
-                                return;
-                              }
-                              await stop();
-                              if (mounted) {
-                                setState(() {
-                                  rows.clear();
-                                  history.clear();
-                                  input.clear();
-                                  photo = null;
-                                });
-                              }
-                            },
-                    ),
-                    const Expanded(
-                      child: Column(
-                        children: [
-                          Text(
-                            'JARVIS',
-                            style: TextStyle(
-                              fontSize: 19,
-                              letterSpacing: 4,
-                              fontWeight: FontWeight.w700,
+    body: DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xfffbfdff),
+            Color(0xffe6f1ff),
+            paper,
+            Color(0xffeef3fa),
+          ],
+          stops: [0, .32, .71, 1],
+        ),
+      ),
+      child: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 4),
+                  child: Row(
+                    children: [
+                      if (rows.isNotEmpty)
+                        iconTap(
+                          'Новый чат',
+                          I.edit,
+                          busy ? null : clear,
+                          circle: true,
+                        )
+                      else
+                        iconTap(
+                          speak ? 'Отключить озвучку' : 'Включить озвучку',
+                          speak ? I.volume_high : I.volume_slash,
+                          () async {
+                            setState(() => speak = !speak);
+                            await widget.prefs.setBool('speak', speak);
+                          },
+                          circle: true,
+                        ),
+                      const Expanded(
+                        child: Column(
+                          children: [
+                            Text(
+                              'Jarvis',
+                              style: TextStyle(
+                                fontSize: 19,
+                                letterSpacing: -.55,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Nemotron 3.5 Super VL',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12, color: muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Настройки',
-                      icon: const Icon(Icons.tune_rounded),
-                      onPressed: settings,
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: rows.isEmpty
-                    ? welcome()
-                    : ListView.builder(
-                        controller: scroll,
-                        padding: const EdgeInsets.all(20),
-                        itemCount: rows.length + (busy ? 1 : 0),
-                        itemBuilder: (_, i) => i == rows.length
-                            ? const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 16),
-                                child: Row(
-                                  children: [
-                                    SizedBox.square(
-                                      dimension: 15,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    ),
-                                    Text(
-                                      '   Думаю…',
-                                      style: TextStyle(color: muted),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            : item(i),
-                      ),
-              ),
-              if (photo != null)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.memory(photo!, height: 52),
-                    IconButton(
-                      tooltip: 'Убрать фото',
-                      onPressed: () => setState(() => photo = null),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              Container(
-                margin: const EdgeInsets.fromLTRB(14, 8, 14, 16),
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: panel,
-                  borderRadius: BorderRadius.circular(32),
-                  border: Border.all(color: const Color(0xff2e3b50)),
-                ),
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Прикрепить фото',
-                      onPressed: busy ? null : pick,
-                      icon: const Icon(
-                        Icons.add_photo_alternate_outlined,
-                        color: muted,
-                      ),
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: input,
-                        minLines: 1,
-                        maxLines: 4,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (_) => send(),
-                        decoration: const InputDecoration(
-                          hintText: 'Сообщение',
-                          hintStyle: TextStyle(color: muted),
-                          border: InputBorder.none,
+                            Text(
+                              'Nemotron 3.5 Super VL',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 12, color: muted),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    ValueListenableBuilder(
-                      valueListenable: input,
-                      builder: (_, val, _) {
-                        final ready =
-                            val.text.trim().isNotEmpty || photo != null;
-                        return IconButton.filled(
-                          style: IconButton.styleFrom(
-                            minimumSize: const Size.square(50),
-                          ),
-                          tooltip: ready ? 'Отправить' : 'Диктовать',
-                          onPressed: busy
-                              ? null
-                              : ready
-                              ? send
-                              : dictate,
-                          icon: Icon(
-                            ready
-                                ? Icons.arrow_upward_rounded
-                                : Icons.mic_rounded,
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                      iconTap('Настройки', I.setting_4, settings, circle: true),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                Expanded(
+                  child: rows.isEmpty
+                      ? welcome()
+                      : ListView.builder(
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          controller: scroll,
+                          padding: const EdgeInsets.all(20),
+                          itemCount: rows.length + (busy ? 1 : 0),
+                          itemBuilder: (_, i) => i == rows.length
+                              ? const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 16),
+                                  child: Row(
+                                    children: [
+                                      CupertinoActivityIndicator(),
+                                      Text(
+                                        '   Думаю…',
+                                        style: TextStyle(color: muted),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : item(i),
+                        ),
+                ),
+                if (photo != null)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.memory(photo!, height: 52),
+                      ),
+                      iconTap(
+                        'Убрать фото',
+                        I.close_circle,
+                        () => setState(() => photo = null),
+                      ),
+                    ],
+                  ),
+                Container(
+                  margin: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                  padding: const EdgeInsets.all(6),
+                  decoration: glass(31),
+                  child: Row(
+                    children: [
+                      iconTap(
+                        'Прикрепить фото',
+                        I.gallery,
+                        busy ? null : pick,
+                        color: muted,
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: input,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.send,
+                          onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                          onSubmitted: (_) => send(),
+                          decoration: const InputDecoration(
+                            hintText: 'Сообщение',
+                            hintStyle: TextStyle(color: muted),
+                            border: InputBorder.none,
+                          ),
+                        ),
+                      ),
+                      ValueListenableBuilder(
+                        valueListenable: input,
+                        builder: (_, val, _) {
+                          final ready =
+                              val.text.trim().isNotEmpty || photo != null;
+                          return Press(
+                            busy
+                                ? null
+                                : ready
+                                ? send
+                                : dictate,
+                            Container(
+                              width: 46,
+                              height: 46,
+                              decoration: const BoxDecoration(
+                                color: blue,
+                                shape: BoxShape.circle,
+                              ),
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 160),
+                                child: Icon(
+                                  ready ? I.arrow_up : I.microphone,
+                                  key: ValueKey(ready),
+                                  color: Colors.white,
+                                  size: 24,
+                                ),
+                              ),
+                            ),
+                            tip: ready ? 'Отправить' : 'Диктовать',
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
