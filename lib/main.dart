@@ -1082,6 +1082,11 @@ class _HomeState extends State<Home>
   Future<String> run(String name, Json a) async {
     if (!mounted) return 'Отменено';
     final detail = switch (name) {
+      'set_volume' => "Мультимедиа · ${a['percent']}%",
+      'sms_draft' => "${a['number']}\n${a['text']}",
+      'create_event' =>
+        "${a['title']}\n${a['start'].replaceAll('T', ' ')} · ${a['minutes']} мин.",
+      'random_number' => "От ${a['min']} до ${a['max']}",
       'alarm' =>
         '${a['hour'].toString().padLeft(2, '0')}:${a['minute'].toString().padLeft(2, '0')}',
       'timer' => '${a['seconds']} сек.',
@@ -1123,6 +1128,10 @@ class _HomeState extends State<Home>
               'Разрешить',
             );
         if (yes != true || !mounted) return finish('Отменено пользователем');
+      }
+      if (name == 'random_number') {
+        final int low = a['min'], high = a['max'];
+        return finish((low + Random().nextInt(high - low + 1)).toString());
       }
       if (name == 'calculate') return finish(calc(a));
       if (name == 'clock') {
@@ -1200,7 +1209,14 @@ class _HomeState extends State<Home>
     for (final n in labels.keys)
       n:
           widget.prefs.getBool('confirm.$n') ??
-          !['clock', 'battery', 'calculate'].contains(n),
+          ![
+            'clock',
+            'battery',
+            'calculate',
+            'get_volume',
+            'storage',
+            'random_number',
+          ].contains(n),
   };
   Future<void> saving = Future.value();
   void persist() {

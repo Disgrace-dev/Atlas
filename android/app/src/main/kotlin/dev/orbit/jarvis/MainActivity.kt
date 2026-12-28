@@ -1,6 +1,9 @@
 package dev.orbit.jarvis
 
 import android.content.Intent
+import android.media.AudioManager
+import android.provider.CalendarContract
+import kotlin.math.roundToInt
 import android.speech.SpeechRecognizer
 import android.speech.RecognitionListener
 import android.os.Bundle
@@ -124,6 +127,43 @@ class MainActivity : FlutterActivity() {
                     }
                     "cancel" -> {pending=false;endSpeech();result.success(null)}
                     "stop" -> {recognizer?.stopListening();result.success(null)}
+                    "storage" -> {
+                        val free = android.os.StatFs(filesDir.path).availableBytes
+                        result.success(String.format(java.util.Locale("ru"), "Доступно %.2f ГБ", free / 1e9))
+                    }
+                    "get_volume", "set_volume" -> {
+                        val audio = getSystemService(AudioManager::class.java)
+                        val stream = AudioManager.STREAM_MUSIC
+                        val max = audio.getStreamMaxVolume(stream)
+                        require(max > 0)
+                        if (call.method == "set_volume") {
+                            val percent = call.argument<Int>("percent")!!
+                            require(percent in 0..100 && !audio.isVolumeFixed)
+                            audio.setStreamVolume(stream, (percent * max / 100.0).roundToInt(), AudioManager.FLAG_SHOW_UI)
+                        }
+                        val actual = (100.0 * audio.getStreamVolume(stream) / max).roundToInt()
+                        result.success("Громкость мультимедиа: $actual%")
+                    }
+                    "open_app" -> {
+                        val query = call.argument<String>("app")!!.trim()
+                        require(query.isNotBlank())
+                        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                        val apps = packageManager.queryIntentActivities(launcher, 0)
+                            .filter { it.activityInfo.exported && it.activityInfo.packageName != packageName }
+                            .map { it.loadLabel(packageManager).toString().trim() to it.activityInfo }
+                        val matches = apps.filter { it.first.equals(query, true) }.ifEmpty {
+                            apps.filter { query.length >= 3 && it.first.contains(query, true) }
+                        }
+                        when (matches.size) {
+                            0 -> result.success("Приложение не найдено. Уточните название под значком.")
+                            1 -> {
+                                val (label, info) = matches.single()
+                                startActivity(Intent.makeMainActivity(android.content.ComponentName(info.packageName, info.name)))
+                                result.success("Запрос запуска передан Android: $label")
+                            }
+                            else -> result.success("Несколько совпадений, уточните точное название. Запуск отменён.")
+                        }
+                    }
                     "battery" -> {
                         val b = getSystemService(BatteryManager::class.java)
                         val p = b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -131,6 +171,25 @@ class MainActivity : FlutterActivity() {
                     }
                     else -> {
                         val i = when(call.method) {
+                            "sound_settings" -> Intent(Settings.ACTION_SOUND_SETTINGS)
+                            "show_alarms" -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
+                            "sms_draft" -> Intent(Intent.ACTION_SENDTO,
+                                Uri.fromParts("smsto",call.argument<String>("number")!!,null))
+                                .putExtra("sms_body",call.argument<String>("text")!!)
+                            "share_text" -> Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, call.argument<String>("text")!!)
+                            }, "Поделиться")
+                            "create_event" -> {
+                                val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.US)
+                                format.isLenient = false
+                                val start = format.parse(call.argument<String>("start")!!)!!.time
+                                val minutes = call.argument<Int>("minutes")!!
+                                Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                                    .putExtra(CalendarContract.Events.TITLE,call.argument<String>("title")!!)
+                                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,start)
+                                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME,start + minutes * 60000L)
+                            }
                             "timer" -> Intent(AlarmClock.ACTION_SET_TIMER)
                                 .putExtra(AlarmClock.EXTRA_LENGTH,call.argument<Int>("seconds")!!)
                                 .putExtra(AlarmClock.EXTRA_SKIP_UI,false)
@@ -148,7 +207,11 @@ class MainActivity : FlutterActivity() {
                             else -> { result.notImplemented(); return@setMethodCallHandler }
                         }
                         startActivity(i)
-                        result.success("Запрос передан Android. Завершение действия не проверено.")
+                        result.success(when (call.method) {
+                            "sms_draft", "share_text" -> "Открыто окно Android. Пользователь сам отправляет текст."
+                            "create_event" -> "Открыт черновик. Для сохранения нужно подтвердить событие в календаре."
+                            else -> "Запрос передан Android. Завершение действия не проверено."
+                        })
                     }
                 }
             } catch(e: Exception) {
@@ -158,4 +221,5 @@ class MainActivity : FlutterActivity() {
     }
 
 }
+
 

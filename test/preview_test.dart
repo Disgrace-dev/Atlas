@@ -1,3 +1,5 @@
+import 'package:jarvis/router.dart' show labels;
+
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
@@ -130,7 +132,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await b.toImage(pixelRatio: 2);
         final png = await image.toByteData(format: ImageByteFormat.png);
-        await File('v15$name.png').writeAsBytes(png!.buffer.asUint8List());
+        await File('v16$name.png').writeAsBytes(png!.buffer.asUint8List());
         image.dispose();
       });
     }
@@ -174,7 +176,7 @@ void main() {
     await capture('Preferences');
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
-      findsNWidgets(15),
+      findsNWidgets(labels.length + 3),
     );
     await tester.tap(find.byTooltip('Тише'));
     await tester.pump();

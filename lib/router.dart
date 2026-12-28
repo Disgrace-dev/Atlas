@@ -9,6 +9,16 @@ const vl = 'nvidia/nemotron-3.5-super-vl:free',
     fast = 'nvidia/nemotron-3.5-lightning:free',
     fish = 'fish-audio/s2.1-pro-free:free';
 const labels = {
+  'open_app': 'Запуск приложения',
+  'sms_draft': 'Черновик SMS',
+  'share_text': 'Поделиться текстом',
+  'create_event': 'Новое событие',
+  'get_volume': 'Узнать громкость',
+  'set_volume': 'Громкость медиа',
+  'storage': 'Свободное место',
+  'show_alarms': 'Список будильников',
+  'sound_settings': 'Настройки звука',
+  'random_number': 'Случайное число',
   'camera': 'Камера',
   'calendar': 'Календарь',
   'bluetooth': 'Bluetooth',
@@ -22,7 +32,38 @@ const labels = {
   'dial': 'Набор номера',
   'calculate': 'Калькулятор',
 };
+const shortText = {'type': 'string', 'maxLength': 180};
+const bound = {
+  'type': 'integer',
+  'minimum': -1000000000,
+  'maximum': 1000000000,
+};
 const specs = <String, Json>{
+  'open_app': {'app': shortText},
+  'sms_draft': {
+    'number': {
+      'type': 'string',
+      'description': 'Только цифры и необязательный + в начале',
+    },
+    'text': shortText,
+  },
+  'share_text': {'text': shortText},
+  'create_event': {
+    'title': shortText,
+    'start': {
+      'type': 'string',
+      'description': 'Местное время YYYY-MM-DDTHH:mm',
+    },
+    'minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440},
+  },
+  'get_volume': {},
+  'set_volume': {
+    'percent': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+  },
+  'storage': {},
+  'show_alarms': {},
+  'sound_settings': {},
+  'random_number': {'min': bound, 'max': bound},
   'camera': {},
   'calendar': {},
   'bluetooth': {},
@@ -58,6 +99,17 @@ const specs = <String, Json>{
   },
 };
 const descriptions = {
+  'open_app': 'Открыть установленное приложение по названию на значке, например Telegram. Не передавай URL или имя пакета.',
+  'sms_draft': 'Подготовить SMS только на указанный пользователем номер. Отправляет сам пользователь.',
+  'share_text': 'Открыть меню Android «Поделиться» с текстом. Получателя выбирает пользователь.',
+  'create_event': 'Открыть черновик встречи в календаре, сохраняет пользователь. Пересчитай относительную дату по местному времени. Без указанной длительности используй 60 минут.',
+  'get_volume': 'Узнать текущую громкость мультимедиа телефона в процентах',
+  'set_volume': 'Установить громкость мультимедиа телефона в процентах. Не меняет громкость звонка или настройки Jarvis.',
+  'storage': 'Узнать доступное место во внутреннем хранилище телефона',
+  'show_alarms':
+      'Показать экран будильников без создания нового. Список модель не видит.',
+  'sound_settings': 'Открыть системные настройки звука и мелодий звонка',
+  'random_number': 'Выбрать случайное целое от min до max включительно',
   'camera': 'Открыть камеру телефона',
   'calendar': 'Открыть календарь на сегодня',
   'bluetooth': 'Открыть настройки Bluetooth',
@@ -104,7 +156,16 @@ bool valid(String name, Json args) {
     }
     if (s['enum'] != null && !s['enum'].contains(v)) return false;
   }
-  return name != 'dial' || RegExp(r'^\+?\d{3,15}$').hasMatch(args['number']);
+  if (name == 'random_number') return args['min'] <= args['max'];
+  if (name == 'create_event') {
+    final String start = args['start'];
+    final date = DateTime.tryParse(start);
+    return date != null &&
+        date.year >= 1970 &&
+        date.toIso8601String() == '$start:00.000';
+  }
+  return !['dial', 'sms_draft'].contains(name) ||
+      RegExp(r'^\+?\d{3,15}$').hasMatch(args['number']);
 }
 
 String calc(Json args) {
@@ -250,3 +311,4 @@ class Router {
     throw 'Достигнут лимит вызовов.';
   }
 }
+
