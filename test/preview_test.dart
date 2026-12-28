@@ -24,8 +24,10 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Привет'), findsOneWidget);
-      expect(find.byTooltip('Включить озвучку'), findsOneWidget);
-      await tester.tap(find.byTooltip('Новый чат'));
+      await tester.tap(find.byTooltip('Меню чата'));
+      await tester.pumpAndSettle();
+      expect(find.text('Включить звук'), findsOneWidget);
+      await tester.tap(find.text('Очистить чат'));
       await tester.pumpAndSettle();
       expect(find.text('Очистить'), findsOneWidget);
       await tester.tapAt(const Offset(6, 6));
@@ -36,6 +38,74 @@ void main() {
       expect(find.text('Привет'), findsOneWidget);
     },
   );
+  testWidgets('Assistant enters, bounds settings, expands and dismisses', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    bool dismissed = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, (
+      call,
+    ) async {
+      if (call.method == 'dismiss') dismissed = true;
+      return null;
+    });
+    await tester.pumpWidget(Jarvis(assist: true, keyValue: '', prefs: prefs));
+    await tester.pump();
+    final bar = find.byKey(const Key('handle'));
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(tester.getTopLeft(bar).dy, greaterThan(287));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.getTopLeft(bar).dy, closeTo(287, 1));
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      tester.getTopLeft(find.byKey(const Key('settings-panel'))).dy,
+      closeTo(287, 1),
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      tester.getSize(find.byKey(const Key('settings-panel'))).height,
+      closeTo(544 * .66, 1),
+    );
+    tester.view.resetViewInsets();
+    await tester.pump();
+    await tester.tap(find.text('Отмена'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.drag(bar, const Offset(0, -155));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(bar, findsNothing);
+    expect(dismissed, false);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(Jarvis(assist: true, keyValue: '', prefs: prefs));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.drag(bar, const Offset(0, 170));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(dismissed, true);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('Follows platform brightness in system mode', (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance': 'system'});
+    final prefs = await SharedPreferences.getInstance();
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    await tester.pumpWidget(Jarvis(keyValue: '', prefs: prefs));
+    platform.platformBrightnessTestValue = Brightness.light;
+    await tester.pump();
+    expect(dark.value, false);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump();
+    expect(dark.value, true);
+  });
   testWidgets('Settings, volume, cancel and compact display', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -57,7 +127,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await b.toImage(pixelRatio: 2);
         final png = await image.toByteData(format: ImageByteFormat.png);
-        await File('v12$name.png').writeAsBytes(png!.buffer.asUint8List());
+        await File('v13$name.png').writeAsBytes(png!.buffer.asUint8List());
         image.dispose();
       });
     }
@@ -76,7 +146,7 @@ void main() {
     await capture('Preferences');
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
-      findsNWidgets(16),
+      findsNWidgets(15),
     );
     await tester.tap(find.byTooltip('Тише'));
     await tester.pump();
@@ -113,12 +183,41 @@ void main() {
       const Offset(30, 0),
     );
     await tester.pump();
+    await tester.drag(find.text('Громкость голоса'), const Offset(0, -360));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await capture('Prompt');
+    await tester.ensureVisible(find.text('Светлая'));
+    await tester.pump();
+    await tester.tap(find.text('Светлая'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Готово'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
     expect(prefs.getDouble('volume'), closeTo(.75, .001));
     expect(prefs.getBool('fast'), true);
+    expect(prefs.getString('appearance'), 'light');
+    expect(dark.value, false);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: Jarvis(
+          assist: true,
+          keyValue: '',
+          prefs: prefs,
+          saved: '[{"role":"user","text":"Сколько заряда осталось?"},{"role":"tool","text":"","status":"Заряд 78%","name":"battery"},{"role":"assistant","text":"Осталось 78% заряда."}]',
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byTooltip('Меню чата'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await capture('Menu');
     expect(tester.takeException(), isNull);
   });
 }

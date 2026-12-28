@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:ui' show ImageFilter;
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoActivityIndicator;
 
@@ -19,21 +20,28 @@ const phone = MethodChannel('jarvis/actions');
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
-  dark.value = prefs.getBool('dark') ?? true;
+  final mode = prefs.getString('appearance') ?? 'system';
+  dark.value = mode == 'system'
+      ? WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+            Brightness.dark
+      : mode == 'dark';
+  final assist = await phone.invokeMethod<bool>('overlay') ?? false;
   String saved = '[]';
   String key = '';
   try {
     key = await vault.read(key: 'openrouter') ?? '';
     saved = await vault.read(key: 'chat') ?? '[]';
   } catch (_) {}
-  runApp(Jarvis(saved: saved, keyValue: key, prefs: prefs));
+  runApp(Jarvis(assist: assist, saved: saved, keyValue: key, prefs: prefs));
 }
 
 class Jarvis extends StatelessWidget {
   final String keyValue;
   final SharedPreferences prefs;
+  final bool assist;
   final String saved;
   const Jarvis({
+    this.assist = false,
     this.saved = "[]",
     super.key,
     required this.keyValue,
@@ -70,7 +78,7 @@ class Jarvis extends StatelessWidget {
           ),
         ),
       ),
-      home: Home(keyValue, prefs, saved),
+      home: Home(keyValue, prefs, saved, assist),
     ),
   );
 }
@@ -78,13 +86,256 @@ class Jarvis extends StatelessWidget {
 class Home extends StatefulWidget {
   final String initial;
   final SharedPreferences prefs;
+  final bool assist;
   final String saved;
-  const Home(this.initial, this.prefs, this.saved, {super.key});
+  const Home(this.initial, this.prefs, this.saved, this.assist, {super.key});
   @override
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  late final AnimationController sheet = AnimationController(
+    vsync: this,
+    value: widget.assist ? 0 : 1,
+  );
+  late final AnimationController menu = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+    reverseDuration: const Duration(milliseconds: 160),
+  );
+  static const resting = .66;
+  bool menuOpen = false;
+  bool get reduced => MediaQuery.disableAnimationsOf(context);
+  void changeMenu(bool show) {
+    setState(() => menuOpen = show);
+    if (reduced) {
+      menu.value = show ? 1 : 0;
+    } else if (show) {
+      menu.forward();
+    } else {
+      menu.reverse();
+    }
+  }
+
+  Future<void> mute() async {
+    if (menuOpen) changeMenu(false);
+    setState(() => speak = !speak);
+    if (!speak) await stop();
+    await widget.prefs.setBool('speak', speak);
+  }
+
+  void present(bool assist) {
+    if (menuOpen) changeMenu(false);
+    setState(() => overlay = assist);
+    if (assist) sheet.value = 0;
+    settle(assist ? resting : 1);
+  }
+
+  Future<void> settle(double target) async {
+    final shrinking = target == 0;
+    if (shrinking) FocusScope.of(context).unfocus();
+    try {
+      await sheet
+          .animateTo(
+            target,
+            curve: shrinking ? Curves.easeInCubic : const Cubic(.19, 1, .28, 1),
+            duration: Duration(
+              milliseconds: reduced
+                  ? 0
+                  : shrinking
+                  ? 210
+                  : 420,
+            ),
+          )
+          .orCancel;
+    } on TickerCanceled {
+      return;
+    }
+    if (!mounted) return;
+    if (shrinking) {
+      await saving;
+      if (mounted && sheet.value == 0) await phone.invokeMethod('dismiss');
+    } else if (target == 1) {
+      setState(() => overlay = false);
+    }
+    bottom();
+  }
+
+  Widget handle(double height) {
+    return Semantics(
+      label: 'Панель ассистента',
+      onIncrease: () => settle(1),
+      onDecrease: () => settle(0),
+      child: GestureDetector(
+        key: const Key('handle'),
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragStart: (_) {
+          sheet.stop();
+          if (menuOpen) changeMenu(false);
+        },
+        onVerticalDragUpdate: (d) => sheet.value -= d.delta.dy / height,
+        onVerticalDragCancel: () => settle(resting),
+        onVerticalDragEnd: (d) {
+          final dy = d.velocity.pixelsPerSecond.dy;
+          final projected = sheet.value - dy * .16 / height;
+          final dest = projected > resting + .085
+              ? 1.0
+              : projected < resting - .1
+              ? 0.0
+              : resting;
+          if (dest != resting) HapticFeedback.selectionClick();
+          settle(dest);
+        },
+        child: SizedBox(
+          height: 36,
+          width: double.infinity,
+          child: Center(
+            child: Container(
+              width: 50,
+              height: 5,
+              decoration: BoxDecoration(
+                color: muted.withValues(alpha: .68),
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget menuButton() => Press(
+    () => changeMenu(!menuOpen),
+    Container(
+      width: 46,
+      height: 46,
+      decoration: glass(),
+      child: AnimatedBuilder(
+        animation: menu,
+        builder: (_, child) {
+          final f = ease.transform(menu.value);
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              for (int i = -1; i <= 1; i++)
+                Transform.translate(
+                  offset: Offset(0, i * 6 * (1 - f)),
+                  child: Transform.rotate(
+                    angle: i * f * pi / 4,
+                    child: Container(
+                      height: 2,
+                      width: i == 0 ? 20 * (1 - f) : 20,
+                      decoration: BoxDecoration(
+                        color: ink,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ),
+    tip: 'Меню чата',
+  );
+  Widget dropdown() {
+    Widget entry(
+      IconData icon,
+      String name,
+      VoidCallback? action,
+      Color tint,
+    ) => Press(
+      action,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: tint),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                name,
+                style: TextStyle(
+                  color: tint,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final motion = menu.drive(CurveTween(curve: ease));
+    return Positioned(
+      left: 18,
+      top: 61,
+      child: IgnorePointer(
+        ignoring: !menuOpen,
+        child: FadeTransition(
+          opacity: motion,
+          child: SizeTransition(
+            sizeFactor: motion,
+            alignment: Alignment.topCenter,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(23),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: Container(
+                  width: min(248.0, MediaQuery.sizeOf(context).width - 36),
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  decoration: glass(23),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      entry(
+                        speak ? I.volume_slash : I.volume_high,
+                        speak ? 'Отключить звук' : 'Включить звук',
+                        mute,
+                        ink,
+                      ),
+                      Divider(
+                        height: 1,
+                        indent: 14,
+                        endIndent: 14,
+                        color: ink.withValues(alpha: .12),
+                      ),
+                      entry(
+                        I.trash,
+                        'Очистить чат',
+                        busy
+                            ? null
+                            : () {
+                                changeMenu(false);
+                                clear();
+                              },
+                        dark.value
+                            ? const Color(0xffff9a92)
+                            : const Color(0xffb52b22),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (widget.prefs.getString('appearance') == null ||
+        widget.prefs.getString('appearance') == 'system') {
+      dark.value =
+          WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark;
+    }
+  }
+
   late String keyValue = widget.initial,
       voice = widget.prefs.getString('voice') ?? '';
   late bool speak = widget.prefs.getBool('speak') ?? true,
@@ -99,6 +350,9 @@ class _HomeState extends State<Home> {
   int? playing;
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    sheet.dispose();
+    menu.dispose();
     phone.setMethodCallHandler(null);
     audioId++;
     player?.dispose();
@@ -123,13 +377,16 @@ class _HomeState extends State<Home> {
         s = speak,
         hidden = true,
         level = volume;
-    var nightMode = dark.value, auto = autoSend, instructions = prompt;
+    var mode = widget.prefs.getString('appearance') ?? 'system',
+        auto = autoSend,
+        instructions = prompt;
     final levels = Map.of(access);
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: paper,
+      useSafeArea: !overlay,
+      backgroundColor: Colors.transparent,
+      barrierColor: overlay ? Colors.transparent : Colors.black45,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
@@ -189,288 +446,348 @@ class _HomeState extends State<Home> {
             player?.setVolume(level);
           }
 
+          final inset = MediaQuery.viewInsetsOf(c).bottom;
           return Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(c).bottom),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 38,
-                    height: 5,
-                    margin: EdgeInsets.only(top: 9),
-                    decoration: BoxDecoration(
-                      color: Color(0xffc7ccd5),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(17, 4, 17, 8),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Press(
-                          () => Navigator.pop(c),
-                          Center(
-                            child: Text(
-                              'Отмена',
-                              style: TextStyle(color: blue, fontSize: 16),
-                            ),
-                          ),
+            padding: EdgeInsets.only(bottom: inset),
+            child: SizedBox(
+              key: Key('settings-panel'),
+              height: overlay
+                  ? max(0.0, MediaQuery.sizeOf(c).height - inset) * resting
+                  : (MediaQuery.sizeOf(c).height - inset) * .91,
+              child: Material(
+                color: paper,
+                clipBehavior: Clip.antiAlias,
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(overlay ? 36 : 30),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 5,
+                        margin: EdgeInsets.only(top: 9),
+                        decoration: BoxDecoration(
+                          color: Color(0xffc7ccd5),
+                          borderRadius: BorderRadius.circular(4),
                         ),
-                        Flexible(
-                          child: Text(
-                            'Настройки',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        Press(
-                          () => Navigator.pop(c, true),
-                          Center(
-                            child: Text(
-                              'Готово',
-                              style: TextStyle(
-                                color: blue,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      physics: BouncingScrollPhysics(),
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          group([
-                            Row(
-                              children: [
-                                Icon(I.key, color: blue, size: 21),
-                                SizedBox(width: 12),
-                                Expanded(
-                                  child: TextFormField(
-                                    initialValue: secret,
-                                    autocorrect: false,
-                                    enableSuggestions: false,
-                                    obscureText: hidden,
-                                    onChanged: (a) => secret = a.trim(),
-                                    decoration: InputDecoration(
-                                      hintText: 'API-ключ OpenRouter',
-                                      border: InputBorder.none,
-                                    ),
-                                  ),
-                                ),
-                                iconTap(
-                                  'Видимость ключа',
-                                  hidden ? I.eye : I.eye_slash,
-                                  () => update(() => hidden = !hidden),
-                                  color: muted,
-                                ),
-                              ],
-                            ),
-                          ]),
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(12, 9, 10, 19),
-                            child: Text(
-                              'Ключ хранится на телефоне. OpenRouter получает сообщения, фото и результаты функций. Бесплатные модели могут сохранять данные.',
-                              style: TextStyle(
-                                color: muted,
-                                height: 1.4,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                          group([
-                            toggle(
-                              'Выбор функций',
-                              'Nemotron 3.5 Lightning',
-                              l,
-                              (a) {
-                                HapticFeedback.selectionClick();
-                                update(() => l = a);
-                              },
-                            ),
-                            Divider(height: 1),
-                            toggle('Читать ответы', 'Fish Audio S2.1 Pro', s, (
-                              a,
-                            ) {
-                              HapticFeedback.selectionClick();
-                              update(() => s = a);
-                            }),
-                          ]),
-                          SizedBox(height: 18),
-                          group([
-                            Padding(
-                              padding: EdgeInsets.only(top: 14),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Громкость голоса',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '${(level * 100).round()}%',
-                                    style: TextStyle(
-                                      color: blue,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                iconTap(
-                                  'Тише',
-                                  I.volume_low,
-                                  () => adjust(level - .1),
-                                  color: muted,
-                                ),
-                                Expanded(child: Liquid(level, adjust)),
-                                iconTap(
-                                  'Громче',
-                                  I.volume_high,
-                                  () => adjust(level + .1),
-                                  color: muted,
-                                ),
-                              ],
-                            ),
-                            Divider(height: 1),
-                            TextFormField(
-                              initialValue: v,
-                              onChanged: (a) => v = a.trim(),
-                              decoration: InputDecoration(
-                                border: InputBorder.none,
-                                hintText:
-                                    'ID голоса Fish Audio (необязательно)',
-                                hintStyle: TextStyle(fontSize: 14),
-                              ),
-                            ),
-                          ]),
-                          SizedBox(height: 16),
-                          group([
-                            toggle(
-                              'Тёмная тема',
-                              'Применится по кнопке «Готово»',
-                              nightMode,
-                              (a) => update(() => nightMode = a),
-                            ),
-                            Divider(height: 1),
-                            toggle(
-                              'Отправлять голосом',
-                              'Сразу после распознавания',
-                              auto,
-                              (a) => update(() => auto = a),
-                            ),
-                            Divider(height: 1),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(17, 4, 17, 8),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
                             Press(
-                              () async {
-                                try {
-                                  await phone.invokeMethod('assistant');
-                                } catch (_) {
-                                  notify(
-                                    'Откройте настройки приложений по умолчанию в Android',
-                                  );
-                                }
-                              },
+                              () => Navigator.pop(c),
                               Center(
                                 child: Text(
-                                  'Ассистент по умолчанию',
+                                  'Отмена',
+                                  style: TextStyle(color: blue, fontSize: 16),
+                                ),
+                              ),
+                            ),
+                            Flexible(
+                              child: Text(
+                                'Настройки',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Press(
+                              () => Navigator.pop(c, true),
+                              Center(
+                                child: Text(
+                                  'Готово',
                                   style: TextStyle(
                                     color: blue,
+                                    fontSize: 16,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
                             ),
-                          ]),
-                          SizedBox(height: 16),
-                          group([
-                            TextFormField(
-                              initialValue: instructions,
-                              onChanged: (a) => instructions = a.trim(),
-                              minLines: 2,
-                              maxLines: 6,
-                              maxLength: 1500,
-                              decoration: InputDecoration(
-                                labelText: 'Добавка к системному промту',
-                                hintText:
-                                    'Как к вам обращаться, стиль ответов…',
-                                border: InputBorder.none,
-                              ),
-                            ),
-                          ]),
-                          SizedBox(height: 16),
-                          group([
-                            Padding(
-                              padding: EdgeInsets.symmetric(vertical: 14),
-                              child: Text(
-                                'Доступ к функциям',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w600,
+                          ],
+                        ),
+                      ),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          physics: BouncingScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              group([
+                                Row(
+                                  children: [
+                                    Icon(I.key, color: blue, size: 21),
+                                    SizedBox(width: 12),
+                                    Expanded(
+                                      child: TextFormField(
+                                        initialValue: secret,
+                                        autocorrect: false,
+                                        enableSuggestions: false,
+                                        obscureText: hidden,
+                                        onChanged: (a) => secret = a.trim(),
+                                        decoration: InputDecoration(
+                                          hintText: 'API-ключ OpenRouter',
+                                          border: InputBorder.none,
+                                        ),
+                                      ),
+                                    ),
+                                    iconTap(
+                                      'Видимость ключа',
+                                      hidden ? I.eye : I.eye_slash,
+                                      () => update(() => hidden = !hidden),
+                                      color: muted,
+                                    ),
+                                  ],
                                 ),
-                              ),
-                            ),
-                            Text(
-                              '0 — выполнять сразу. 1 — спрашивать перед каждым вызовом.',
-                              style: TextStyle(color: muted),
-                            ),
-                            Press(
-                              () async {
-                                try {
-                                  await phone.invokeMethod('overlaySettings');
-                                } catch (_) {
-                                  notify('Нет доступа к настройкам Android');
-                                }
-                              },
-                              Center(
+                              ]),
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(12, 9, 10, 19),
                                 child: Text(
-                                  'Подтверждения поверх приложений',
-                                  textAlign: TextAlign.center,
+                                  'Ключ хранится на телефоне. OpenRouter получает сообщения, фото и результаты функций. Бесплатные модели могут сохранять данные.',
                                   style: TextStyle(
-                                    color: blue,
-                                    fontWeight: FontWeight.w500,
+                                    color: muted,
+                                    height: 1.4,
+                                    fontSize: 13,
                                   ),
                                 ),
                               ),
-                            ),
-                            for (final e in labels.entries) ...[
-                              toggle(
-                                e.value,
-                                levels[e.key]!
-                                    ? '1 · Подтверждение'
-                                    : '0 · Сразу',
-                                levels[e.key]!,
-                                (a) => update(() => levels[e.key] = a),
-                              ),
-                              Divider(height: 1),
+                              group([
+                                toggle(
+                                  'Выбор функций',
+                                  'Nemotron 3.5 Lightning',
+                                  l,
+                                  (a) {
+                                    HapticFeedback.selectionClick();
+                                    update(() => l = a);
+                                  },
+                                ),
+                                Divider(height: 1),
+                                toggle(
+                                  'Читать ответы',
+                                  'Fish Audio S2.1 Pro',
+                                  s,
+                                  (a) {
+                                    HapticFeedback.selectionClick();
+                                    update(() => s = a);
+                                  },
+                                ),
+                              ]),
+                              SizedBox(height: 18),
+                              group([
+                                Padding(
+                                  padding: EdgeInsets.only(top: 14),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'Громкость голоса',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${(level * 100).round()}%',
+                                        style: TextStyle(
+                                          color: blue,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    iconTap(
+                                      'Тише',
+                                      I.volume_low,
+                                      () => adjust(level - .1),
+                                      color: muted,
+                                    ),
+                                    Expanded(child: Liquid(level, adjust)),
+                                    iconTap(
+                                      'Громче',
+                                      I.volume_high,
+                                      () => adjust(level + .1),
+                                      color: muted,
+                                    ),
+                                  ],
+                                ),
+                                Divider(height: 1),
+                                TextFormField(
+                                  initialValue: v,
+                                  onChanged: (a) => v = a.trim(),
+                                  decoration: InputDecoration(
+                                    border: InputBorder.none,
+                                    hintText:
+                                        'ID голоса Fish Audio (необязательно)',
+                                    hintStyle: TextStyle(fontSize: 14),
+                                  ),
+                                ),
+                              ]),
+                              SizedBox(height: 16),
+                              group([
+                                Padding(
+                                  padding: EdgeInsets.only(top: 16, bottom: 10),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      'Оформление',
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                ThemePicker(
+                                  mode,
+                                  (v) => update(() => mode = v),
+                                ),
+                                SizedBox(height: 8),
+                                toggle(
+                                  'Отправлять голосом',
+                                  'Сразу после распознавания',
+                                  auto,
+                                  (a) => update(() => auto = a),
+                                ),
+                                Divider(height: 1),
+                                Press(
+                                  () async {
+                                    try {
+                                      await phone.invokeMethod('assistant');
+                                    } catch (_) {
+                                      notify(
+                                        'Откройте настройки приложений по умолчанию в Android',
+                                      );
+                                    }
+                                  },
+                                  Center(
+                                    child: Text(
+                                      'Ассистент по умолчанию',
+                                      style: TextStyle(
+                                        color: blue,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ]),
+                              SizedBox(height: 16),
+                              group([
+                                Padding(
+                                  padding: EdgeInsets.only(top: 16, bottom: 10),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      'Дополнение к системному промту',
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Divider(height: 1),
+                                Padding(
+                                  padding: EdgeInsets.only(bottom: 14),
+                                  child: TextFormField(
+                                    initialValue: instructions,
+                                    textAlignVertical: TextAlignVertical.top,
+                                    onChanged: (a) => instructions = a.trim(),
+                                    minLines: 3,
+                                    maxLines: 6,
+                                    maxLength: 1500,
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      contentPadding: EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      hintStyle: TextStyle(
+                                        color: muted,
+                                        fontSize: 15,
+                                      ),
+                                      counterStyle: TextStyle(
+                                        color: muted,
+                                        fontSize: 12,
+                                      ),
+                                      hintText: 'Как к вам обращаться, стиль ответов…',
+                                      border: InputBorder.none,
+                                    ),
+                                  ),
+                                ),
+                              ]),
+                              SizedBox(height: 16),
+                              group([
+                                Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 14),
+                                  child: Text(
+                                    'Доступ к функциям',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '0 — выполнять сразу. 1 — спрашивать перед каждым вызовом.',
+                                  style: TextStyle(color: muted),
+                                ),
+                                Press(
+                                  () async {
+                                    try {
+                                      await phone.invokeMethod(
+                                        'overlaySettings',
+                                      );
+                                    } catch (_) {
+                                      notify(
+                                        'Нет доступа к настройкам Android',
+                                      );
+                                    }
+                                  },
+                                  Center(
+                                    child: Text(
+                                      'Подтверждения поверх приложений',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: blue,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                for (final e in labels.entries) ...[
+                                  toggle(
+                                    e.value,
+                                    levels[e.key]!
+                                        ? '1 · Подтверждение'
+                                        : '0 · Сразу',
+                                    levels[e.key]!,
+                                    (a) => update(() => levels[e.key] = a),
+                                  ),
+                                  Divider(height: 1),
+                                ],
+                              ]),
                             ],
-                          ]),
-                        ],
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           );
@@ -482,7 +799,7 @@ class _HomeState extends State<Home> {
       return;
     }
     await widget.prefs.setDouble('volume', level);
-    await widget.prefs.setBool('dark', nightMode);
+    await widget.prefs.setString('appearance', mode);
     await widget.prefs.setBool('autoSend', auto);
     await widget.prefs.setString('prompt', instructions);
     for (final e in levels.entries) {
@@ -493,7 +810,10 @@ class _HomeState extends State<Home> {
     access.addAll(levels);
     autoSend = auto;
     prompt = instructions;
-    dark.value = nightMode;
+    dark.value = mode == 'system'
+        ? WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+              Brightness.dark
+        : mode == 'dark';
     volume = level;
 
     try {
@@ -711,6 +1031,13 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    overlay = widget.assist;
+    if (overlay) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) settle(resting);
+      });
+    }
     try {
       for (final r in (jsonDecode(widget.saved) as List).cast<Json>()) {
         if (r['status'] == 'Вызов…') r['status'] = 'Прервано';
@@ -727,7 +1054,8 @@ class _HomeState extends State<Home> {
     phone.setMethodCallHandler((call) async {
       if (!mounted) return;
       if (call.method == 'overlay') {
-        setState(() => overlay = call.arguments == true);
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        present(call.arguments == true);
         bottom();
         return;
       }
@@ -761,12 +1089,6 @@ class _HomeState extends State<Home> {
           break;
       }
     });
-    phone
-        .invokeMethod<bool>('overlay')
-        .then((v) {
-          if (mounted && v == true) setState(() => overlay = true);
-        })
-        .catchError((Object _) {});
   }
 
   Future<void> cancelSpeech() async {
@@ -1069,256 +1391,388 @@ class _HomeState extends State<Home> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: overlay ? Colors.black38 : paper,
-    body: Align(
-      alignment: Alignment.bottomCenter,
-      child: FractionallySizedBox(
-        heightFactor: overlay ? .66 : 1,
-        child: ClipRRect(
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(overlay ? 36 : 0),
-          ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: dark.value
-                    ? [
-                        Color(0xff0c151f),
-                        Color(0xff173655),
-                        paper,
-                        Color(0xff101c2a),
-                      ]
-                    : [
-                        Color(0xfffbfdff),
-                        Color(0xffe6f1ff),
-                        paper,
-                        Color(0xffeef3fa),
-                      ],
-                stops: [0, .32, .71, 1],
+  Widget build(BuildContext context) => PopScope(
+    canPop: !overlay && !menuOpen,
+    onPopInvokedWithResult: (didPop, result) {
+      if (!didPop) {
+        if (menuOpen) {
+          changeMenu(false);
+        } else if (overlay) {
+          settle(0);
+        }
+      }
+    },
+    child: Scaffold(
+      backgroundColor: Colors.transparent,
+      body: LayoutBuilder(
+        builder: (context, b) => AnimatedBuilder(
+          animation: sheet,
+          builder: (context, child) {
+            final h = b.maxHeight;
+            final amount = sheet.value;
+            final expansion = ((amount - resting) / (1 - resting)).clamp(
+              0.0,
+              1.0,
+            );
+            final insetTop = MediaQuery.paddingOf(context).top;
+            return ColoredBox(
+              color: Colors.black.withValues(
+                alpha: .34 * min(1.0, amount / resting),
               ),
-            ),
-            child: SafeArea(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: 620),
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(18, 10, 18, 4),
-                        child: Row(
-                          children: [
-                            if (overlay)
-                              iconTap(
-                                'Закрыть',
-                                I.close_circle,
-                                () => phone.invokeMethod('dismiss'),
-                              )
-                            else if (rows.isNotEmpty)
-                              iconTap(
-                                'Новый чат',
-                                I.edit,
-                                busy ? null : clear,
-                                circle: true,
-                              ),
-                            iconTap(
-                              speak ? 'Отключить озвучку' : 'Включить озвучку',
-                              speak ? I.volume_high : I.volume_slash,
-                              () async {
-                                setState(() => speak = !speak);
-                                if (!speak) await stop();
-                                await widget.prefs.setBool('speak', speak);
-                              },
-                              circle: true,
-                            ),
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  Text(
-                                    'Jarvis',
-                                    style: TextStyle(
-                                      fontSize: 19,
-                                      letterSpacing: -.55,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(
-                                    'Nemotron 3.5 Super VL',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            iconTap(
-                              'Настройки',
-                              I.setting_4,
-                              settings,
-                              circle: true,
-                            ),
-                          ],
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Transform.translate(
+                  offset: Offset(0, h * max(0.0, resting - amount)),
+                  child: SizedBox(
+                    height: h * max(resting, amount),
+                    width: double.infinity,
+                    child: ClipRRect(
+                      key: Key('assistant-panel'),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(
+                          36 * ((1 - amount) / (1 - resting)).clamp(0, 1),
                         ),
                       ),
-                      Expanded(
-                        child: rows.isEmpty
-                            ? welcome()
-                            : ListView.builder(
-                                physics: BouncingScrollPhysics(
-                                  parent: AlwaysScrollableScrollPhysics(),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: dark.value
+                                ? [
+                                    Color(0xff0c151f),
+                                    Color(0xff173655),
+                                    paper,
+                                    Color(0xff101c2a),
+                                  ]
+                                : [
+                                    Color(0xfffbfdff),
+                                    Color(0xffe6f1ff),
+                                    paper,
+                                    Color(0xffeef3fa),
+                                  ],
+                            stops: [0, .32, .71, 1],
+                          ),
+                        ),
+                        child: SafeArea(
+                          top: !overlay,
+                          child: Column(
+                            children: [
+                              if (overlay)
+                                SizedBox(
+                                  height:
+                                      36 * (1 - expansion) +
+                                      insetTop * expansion,
+                                  child: Opacity(
+                                    opacity: 1 - expansion,
+                                    child: handle(h),
+                                  ),
                                 ),
-                                keyboardDismissBehavior:
-                                    ScrollViewKeyboardDismissBehavior.onDrag,
-                                controller: scroll,
-                                padding: EdgeInsets.all(20),
-                                itemCount: rows.length + (busy ? 1 : 0),
-                                itemBuilder: (_, i) => i == rows.length
-                                    ? Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          vertical: 16,
-                                        ),
-                                        child: Row(
+                              Expanded(
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(maxWidth: 620),
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        Column(
                                           children: [
-                                            CupertinoActivityIndicator(),
-                                            Text(
-                                              '   Думаю…',
-                                              style: TextStyle(color: muted),
+                                            Padding(
+                                              padding: EdgeInsets.fromLTRB(
+                                                18,
+                                                10,
+                                                18,
+                                                4,
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  if (rows.isNotEmpty)
+                                                    menuButton()
+                                                  else
+                                                    iconTap(
+                                                      speak
+                                                          ? 'Отключить озвучку'
+                                                          : 'Включить озвучку',
+                                                      speak
+                                                          ? I.volume_high
+                                                          : I.volume_slash,
+                                                      mute,
+                                                      circle: true,
+                                                    ),
+                                                  Expanded(
+                                                    child: Column(
+                                                      children: [
+                                                        Text(
+                                                          'Jarvis',
+                                                          style: TextStyle(
+                                                            fontSize: 19,
+                                                            letterSpacing: -.55,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
+                                                        ),
+                                                        Text(
+                                                          'Nemotron 3.5 Super VL',
+                                                          textAlign:
+                                                              TextAlign.center,
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            color: muted,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  iconTap(
+                                                    'Настройки',
+                                                    I.setting_4,
+                                                    settings,
+                                                    circle: true,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            Expanded(
+                                              child: rows.isEmpty
+                                                  ? welcome()
+                                                  : ListView.builder(
+                                                      physics:
+                                                          BouncingScrollPhysics(
+                                                            parent:
+                                                                AlwaysScrollableScrollPhysics(),
+                                                          ),
+                                                      keyboardDismissBehavior:
+                                                          ScrollViewKeyboardDismissBehavior
+                                                              .onDrag,
+                                                      controller: scroll,
+                                                      padding: EdgeInsets.all(
+                                                        20,
+                                                      ),
+                                                      itemCount:
+                                                          rows.length +
+                                                          (busy ? 1 : 0),
+                                                      itemBuilder: (_, i) =>
+                                                          i == rows.length
+                                                          ? Padding(
+                                                              padding:
+                                                                  EdgeInsets.symmetric(
+                                                                    vertical:
+                                                                        16,
+                                                                  ),
+                                                              child: Row(
+                                                                children: [
+                                                                  CupertinoActivityIndicator(),
+                                                                  Text(
+                                                                    '   Думаю…',
+                                                                    style: TextStyle(
+                                                                      color:
+                                                                          muted,
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            )
+                                                          : item(i),
+                                                    ),
+                                            ),
+                                            if (listening)
+                                              Row(
+                                                children: [
+                                                  iconTap(
+                                                    'Отменить запись',
+                                                    I.close_circle,
+                                                    cancelSpeech,
+                                                  ),
+                                                  Expanded(
+                                                    child: Text(voiceState),
+                                                  ),
+                                                  for (int i = 0; i < 7; i++)
+                                                    AnimatedContainer(
+                                                      duration: Duration(
+                                                        milliseconds: 100,
+                                                      ),
+                                                      margin:
+                                                          EdgeInsets.symmetric(
+                                                            horizontal: 2,
+                                                          ),
+                                                      width: 4,
+                                                      height:
+                                                          5 +
+                                                          26 *
+                                                              amplitude *
+                                                              (1 -
+                                                                  (i - 3).abs() /
+                                                                      5),
+                                                      decoration: BoxDecoration(
+                                                        color: blue,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              3,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  iconTap(
+                                                    'Завершить запись',
+                                                    I.stop_circle,
+                                                    () => phone.invokeMethod(
+                                                      'stop',
+                                                    ),
+                                                    color: blue,
+                                                  ),
+                                                ],
+                                              ),
+                                            if (photo != null)
+                                              Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  ClipRRect(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          12,
+                                                        ),
+                                                    child: Image.memory(
+                                                      photo!,
+                                                      height: 52,
+                                                    ),
+                                                  ),
+                                                  iconTap(
+                                                    'Убрать фото',
+                                                    I.close_circle,
+                                                    () => setState(
+                                                      () => photo = null,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            Container(
+                                              margin: EdgeInsets.fromLTRB(
+                                                16,
+                                                10,
+                                                16,
+                                                14,
+                                              ),
+                                              padding: EdgeInsets.all(6),
+                                              decoration: glass(31),
+                                              child: Row(
+                                                children: [
+                                                  iconTap(
+                                                    'Прикрепить фото',
+                                                    I.gallery,
+                                                    busy || listening
+                                                        ? null
+                                                        : pick,
+                                                    color: muted,
+                                                  ),
+                                                  Expanded(
+                                                    child: TextField(
+                                                      controller: input,
+                                                      readOnly: listening,
+                                                      minLines: 1,
+                                                      maxLines: 4,
+                                                      textInputAction:
+                                                          TextInputAction.send,
+                                                      onTapOutside: (_) =>
+                                                          FocusScope.of(context)
+                                                              .unfocus(),
+                                                      onSubmitted: (_) =>
+                                                          send(),
+                                                      decoration:
+                                                          InputDecoration(
+                                                            hintText:
+                                                                'Сообщение',
+                                                            hintStyle:
+                                                                TextStyle(
+                                                                  color: muted,
+                                                                ),
+                                                            border: InputBorder
+                                                                .none,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  ValueListenableBuilder(
+                                                    valueListenable: input,
+                                                    builder: (_, val, _) {
+                                                      final ready =
+                                                          val.text
+                                                              .trim()
+                                                              .isNotEmpty ||
+                                                          photo != null;
+                                                      return Press(
+                                                        listening
+                                                            ? () => phone
+                                                                  .invokeMethod(
+                                                                    "stop",
+                                                                  )
+                                                            : busy
+                                                            ? null
+                                                            : ready
+                                                            ? send
+                                                            : dictate,
+                                                        Container(
+                                                          width: 46,
+                                                          height: 46,
+                                                          decoration:
+                                                              BoxDecoration(
+                                                                color: cobalt,
+                                                                shape: BoxShape
+                                                                    .circle,
+                                                              ),
+                                                          child: AnimatedSwitcher(
+                                                            duration: Duration(
+                                                              milliseconds: 160,
+                                                            ),
+                                                            child: Icon(
+                                                              listening
+                                                                  ? I.stop
+                                                                  : ready
+                                                                  ? I.arrow_up
+                                                                  : I.microphone,
+                                                              key: ValueKey(
+                                                                ready,
+                                                              ),
+                                                              color:
+                                                                  Colors.white,
+                                                              size: 24,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        tip: listening
+                                                            ? 'Остановить запись'
+                                                            : ready
+                                                            ? 'Отправить'
+                                                            : 'Диктовать',
+                                                      );
+                                                    },
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ],
                                         ),
-                                      )
-                                    : item(i),
-                              ),
-                      ),
-                      if (listening)
-                        Row(
-                          children: [
-                            iconTap(
-                              'Отменить запись',
-                              I.close_circle,
-                              cancelSpeech,
-                            ),
-                            Expanded(child: Text(voiceState)),
-                            for (int i = 0; i < 7; i++)
-                              AnimatedContainer(
-                                duration: Duration(milliseconds: 100),
-                                margin: EdgeInsets.symmetric(horizontal: 2),
-                                width: 4,
-                                height:
-                                    5 +
-                                    26 * amplitude * (1 - (i - 3).abs() / 5),
-                                decoration: BoxDecoration(
-                                  color: blue,
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                            iconTap(
-                              'Завершить запись',
-                              I.stop_circle,
-                              () => phone.invokeMethod('stop'),
-                              color: blue,
-                            ),
-                          ],
-                        ),
-                      if (photo != null)
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.memory(photo!, height: 52),
-                            ),
-                            iconTap(
-                              'Убрать фото',
-                              I.close_circle,
-                              () => setState(() => photo = null),
-                            ),
-                          ],
-                        ),
-                      Container(
-                        margin: EdgeInsets.fromLTRB(16, 10, 16, 14),
-                        padding: EdgeInsets.all(6),
-                        decoration: glass(31),
-                        child: Row(
-                          children: [
-                            iconTap(
-                              'Прикрепить фото',
-                              I.gallery,
-                              busy || listening ? null : pick,
-                              color: muted,
-                            ),
-                            Expanded(
-                              child: TextField(
-                                controller: input,
-                                readOnly: listening,
-                                minLines: 1,
-                                maxLines: 4,
-                                textInputAction: TextInputAction.send,
-                                onTapOutside: (_) =>
-                                    FocusScope.of(context).unfocus(),
-                                onSubmitted: (_) => send(),
-                                decoration: InputDecoration(
-                                  hintText: 'Сообщение',
-                                  hintStyle: TextStyle(color: muted),
-                                  border: InputBorder.none,
-                                ),
-                              ),
-                            ),
-                            ValueListenableBuilder(
-                              valueListenable: input,
-                              builder: (_, val, _) {
-                                final ready =
-                                    val.text.trim().isNotEmpty || photo != null;
-                                return Press(
-                                  listening
-                                      ? () => phone.invokeMethod("stop")
-                                      : busy
-                                      ? null
-                                      : ready
-                                      ? send
-                                      : dictate,
-                                  Container(
-                                    width: 46,
-                                    height: 46,
-                                    decoration: BoxDecoration(
-                                      color: cobalt,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: AnimatedSwitcher(
-                                      duration: Duration(milliseconds: 160),
-                                      child: Icon(
-                                        listening
-                                            ? I.stop
-                                            : ready
-                                            ? I.arrow_up
-                                            : I.microphone,
-                                        key: ValueKey(ready),
-                                        color: Colors.white,
-                                        size: 24,
-                                      ),
+                                        if (menuOpen)
+                                          Positioned.fill(
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () => changeMenu(false),
+                                            ),
+                                          ),
+                                        if (rows.isNotEmpty) dropdown(),
+                                      ],
                                     ),
                                   ),
-                                  tip: listening
-                                      ? 'Остановить запись'
-                                      : ready
-                                      ? 'Отправить'
-                                      : 'Диктовать',
-                                );
-                              },
-                            ),
-                          ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     ),

@@ -694,3 +694,74 @@ class Field extends CustomPainter {
   @override
   bool shouldRepaint(Field old) => old.t != t;
 }
+
+class ThemePicker extends StatelessWidget {
+  const ThemePicker(this.value, this.changed, {super.key});
+  final String value;
+  final ValueChanged<String> changed;
+  static const modes = {
+    'system': 'Система',
+    'light': 'Светлая',
+    'dark': 'Тёмная',
+  };
+  @override
+  Widget build(BuildContext context) {
+    final index = modes.keys.toList().indexOf(value);
+    final duration = Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 230,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: ink.withValues(alpha: .07),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: AnimatedAlign(
+                alignment: Alignment(index - 1.0, 0),
+                curve: ease,
+                duration: duration,
+                child: FractionallySizedBox(
+                  widthFactor: 1 / 3,
+                  heightFactor: 1,
+                  child: DecoratedBox(decoration: glass(17)),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                for (final e in modes.entries)
+                  Expanded(
+                    child: Semantics(
+                      selected: value == e.key,
+                      child: Press(
+                        () => changed(e.key),
+                        Center(
+                          child: AnimatedDefaultTextStyle(
+                            duration: duration,
+                            style: TextStyle(
+                              fontFamily: 'Inter',
+                              fontWeight: value == e.key
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: value == e.key ? blue : muted,
+                              fontSize: 13,
+                              letterSpacing: -.3,
+                            ),
+                            child: Text(e.value, textAlign: TextAlign.center),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
