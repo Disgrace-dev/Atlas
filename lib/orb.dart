@@ -572,7 +572,9 @@ Widget iconTap(
 );
 
 class Orb extends StatefulWidget {
-  const Orb({super.key});
+  const Orb({super.key, this.flow = 0, this.energy = 0, this.speaking = false});
+  final double flow, energy;
+  final bool speaking;
   @override
   State<Orb> createState() => _OrbState();
 }
@@ -600,13 +602,87 @@ class _OrbState extends State<Orb> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(painter: Field(anim), size: const Size.square(250)),
+    child: CustomPaint(
+      painter: Field(
+        anim,
+        flow: widget.flow,
+        energy: widget.energy,
+        speaking: widget.speaking,
+      ),
+      size: const Size.square(250),
+    ),
   );
 }
 
 class Field extends CustomPainter {
   final Animation<double> t;
-  Field(this.t) : super(repaint: t);
+  final double flow, energy;
+  final bool speaking;
+  Field(this.t, {this.flow = 0, this.energy = 0, this.speaking = false})
+    : super(repaint: t);
+  void currents(Canvas canvas, Rect bounds, bool mini) {
+    // All motion stays inside the same spherical silhouette.
+    final wave = speaking ? -flow : flow;
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final n = mini ? 18 : 48;
+    for (int layer = 0; layer < 3; layer++) {
+      final a = wave + layer * 2.094;
+      final center = Offset(53 * cos(a), 42 * sin(a * 2 + layer));
+      canvas.drawCircle(
+        center,
+        75,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              (speaking ? const Color(0xff146bff) : const Color(0xff00c8ff))
+                  .withValues(alpha: .6 * energy),
+              const Color(0x000e71ed),
+            ],
+          ).createShader(Rect.fromCircle(center: center, radius: 75)),
+      );
+    }
+    for (int j = 0; j < (mini ? 4 : 12); j++) {
+      final k = j / (mini ? 3 : 11);
+      final path = Path();
+      for (int i = 0; i <= n; i++) {
+        final x = i * 2 / n - 1;
+        final arc = sqrt(max(0.0, 1 - x * x));
+        final f = speaking
+            ? sin(x * 4.4 + wave * 2 + k * 1.35) * .66 +
+                  cos(x * 7 - wave * 3 + k) * .28
+            : sin(x * 5.7 - wave + k * 1.28) * .58 +
+                  cos(x * 3.1 + wave * 2) * .34;
+        final y = (k - .5) * 33 * arc + (12 + energy * 39) * f * arc - 13 * x;
+        if (i == 0) {
+          path.moveTo(94 * x, y);
+        } else {
+          path.lineTo(94 * x, y);
+        }
+      }
+      pen
+        ..strokeWidth = mini ? (j == 0 ? 6 : 2.5) : (j == 0 ? 2.3 : 1.05)
+        ..color = Color.lerp(
+          const Color(0xffffffff),
+          const Color(0xff9eeaff),
+          k,
+        )!.withValues(alpha: energy * (j == 0 ? .97 : .5 - .23 * k));
+      canvas.drawPath(path, pen);
+    }
+    canvas.drawRect(
+      bounds,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.transparent,
+            const Color(0xcc0067dd).withValues(alpha: energy * .22),
+          ],
+          stops: const [.58, 1],
+        ).createShader(bounds),
+    );
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas.translate(size.width / 2, size.height / 2);
@@ -637,7 +713,11 @@ class Field extends CustomPainter {
     canvas.drawRect(rect, p);
     for (int layer = 0; layer < 3; layer++) {
       canvas.save();
-      canvas.rotate([-.56, .42, -.19][layer] + .18 * sin(phase + layer));
+      canvas.rotate(
+        [-.56, .42, -.19][layer] +
+            .18 * sin(phase + layer) +
+            energy * (speaking ? .67 : .43) * sin(flow + layer * 2),
+      );
       final ribbon = Path();
       final stroke = Paint()
         ..style = PaintingStyle.stroke
@@ -683,6 +763,7 @@ class Field extends CustomPainter {
       }
       canvas.restore();
     }
+    if (energy > .001) currents(canvas, rect, size.shortestSide < 90);
     p.shader = const RadialGradient(
       colors: [
         Color(0x00ffffff),
@@ -697,7 +778,11 @@ class Field extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(Field old) => old.t != t;
+  bool shouldRepaint(Field old) =>
+      old.t != t ||
+      old.flow != flow ||
+      old.energy != energy ||
+      old.speaking != speaking;
 }
 
 class Bounce extends Curve {
@@ -1196,112 +1281,138 @@ class _PromptPreviewState extends State<PromptPreview> {
   }
 }
 
-class AccessChoice extends StatelessWidget {
-  final String title, signature;
+class AccessChoice extends StatefulWidget {
+  const AccessChoice(this.title, this.ask, this.change, {super.key});
+  final String title;
   final bool ask;
   final ValueChanged<bool> change;
-  const AccessChoice(
-    this.title,
-    this.signature,
-    this.ask,
-    this.change, {
-    super.key,
-  });
+  @override
+  State<AccessChoice> createState() => _AccessState();
+}
+
+class _AccessState extends State<AccessChoice> {
+  bool expanded = false;
+  static String label(bool value) => value ? 'С подтверждением' : 'Сразу';
   @override
   Widget build(BuildContext context) {
     final duration = Duration(
-      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 320,
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 260,
     );
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 15),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: AtlasType.card),
-          SizedBox(height: 3),
-          Text(
-            signature,
-            style: TextStyle(
-              fontSize: 12.5,
-              color: muted,
-              fontFamily: 'monospace',
+    final wide = MediaQuery.textScalerOf(context).scale(14) > 16;
+    final title = Text(
+      widget.title,
+      style: TextStyle(
+        color: ink,
+        fontSize: 15,
+        fontWeight: FontWeight.w500,
+        letterSpacing: -.34,
+      ),
+    );
+    final mode = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: AnimatedSwitcher(
+            duration: duration,
+            child: Text(
+              label(widget.ask),
+              key: ValueKey(widget.ask),
+              style: TextStyle(color: blue, fontSize: 13, letterSpacing: -.32),
             ),
           ),
-          SizedBox(height: 11),
-          Container(
-            padding: EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: ink.withValues(alpha: .065),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: AnimatedAlign(
-                    alignment: ask
-                        ? Alignment.centerRight
-                        : Alignment.centerLeft,
-                    duration: duration,
-                    curve: ease,
-                    child: FractionallySizedBox(
-                      widthFactor: .5,
-                      heightFactor: 1,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: dark.value ? Color(0xff3a516c) : Colors.white,
-                          borderRadius: BorderRadius.circular(13),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x16000000),
-                              blurRadius: 5,
-                              offset: Offset(0, 2),
+        ),
+        const SizedBox(width: 4),
+        AnimatedRotation(
+          turns: expanded ? .5 : 0,
+          duration: duration,
+          curve: ease,
+          child: Mark(I.chevron_down, color: muted, size: 14),
+        ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          expanded: expanded,
+          child: Press(
+            () => setState(() => expanded = !expanded),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: LayoutBuilder(
+                builder: (_, box) => wide || box.maxWidth < 270
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [title, const SizedBox(height: 4), mode],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(child: title),
+                          const SizedBox(width: 7),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: box.maxWidth * .49,
                             ),
-                          ],
-                        ),
+                            child: mode,
+                          ),
+                        ],
                       ),
+              ),
+            ),
+          ),
+        ),
+        AnimatedSize(
+          duration: duration,
+          curve: ease,
+          alignment: Alignment.topCenter,
+          child: !expanded
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: ink.withValues(alpha: .055),
+                      borderRadius: BorderRadius.circular(20),
                     ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    for (final option in [false, true])
-                      Expanded(
-                        child: Semantics(
-                          selected: ask == option,
-                          child: Press(
-                            () => change(option),
-                            Center(
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 5),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: AnimatedDefaultTextStyle(
-                                    style: TextStyle(
-                                      fontFamily: 'Inter',
-                                      letterSpacing: -.32,
-                                      height: 19 / 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: option == ask ? blue : muted,
-                                      fontSize: 14,
+                    child: Column(
+                      children: [
+                        for (final ask in [false, true])
+                          Semantics(
+                            selected: ask == widget.ask,
+                            child: Press(
+                              () {
+                                setState(() => expanded = false);
+                                if (ask != widget.ask) widget.change(ask);
+                              },
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        label(ask),
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          color: ask == widget.ask ? blue : ink,
+                                        ),
+                                      ),
                                     ),
-                                    duration: duration,
-                                    child: Text(
-                                      option ? 'С подтверждением' : 'Сразу',
-                                    ),
-                                  ),
+                                    if (ask == widget.ask)
+                                      Mark(I.done, color: blue, size: 18),
+                                  ],
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -22,6 +22,13 @@ void main() {
     t.view.devicePixelRatio = 1;
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
+    var launches = 0;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, (
+      call,
+    ) async {
+      if (call.method == 'assistant') launches++;
+      return false;
+    });
     final key = GlobalKey();
     final font = FontLoader('Inter')
       ..addFont(rootBundle.load('assets/Inter.ttf'));
@@ -69,9 +76,35 @@ void main() {
     await t.pump();
     expect(prefs.getBool(introFlag), true);
     await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Чем помочь?'), findsOneWidget);
+    expect(find.text('Настроить Атлас?'), findsNothing);
+    await t.pump(const Duration(seconds: 2));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    if (const bool.fromEnvironment('INTRO')) await snap('invite', 1);
+    await t.tap(find.text('Настроить'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 330));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 660));
+    await t.pump();
     expect(find.text('Пропустить'), findsOneWidget);
     if (const bool.fromEnvironment('INTRO')) await snap('setup', 2);
+    await t.tap(find.text('Помощник по умолчанию'));
+    await t.pump();
+    expect(launches, 1);
+    await t.tap(find.text('Подключить OpenRouter').last);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('API-ключ OpenRouter'), findsOneWidget);
+    expect(find.text('Громкость голоса'), findsNothing);
+    if (const bool.fromEnvironment('INTRO')) await snap('key', 2);
+    await t.tap(find.text('Отмена'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
     await t.tap(find.text('Пропустить'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 700));
     await t.pump();
     expect(find.byType(AtlasIntro), findsNothing);
     await t.pumpWidget(app());

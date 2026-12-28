@@ -179,6 +179,8 @@ void main() {
       final access = find.byKey(const ValueKey('access.route'));
       await Scrollable.ensureVisible(t.element(access), alignment: .4);
       await t.pump();
+      expect(t.getSize(access).height, lessThan(80));
+      await tap(access);
       await tap(
         find.descendant(of: access, matching: find.text('С подтверждением')),
       );

@@ -77,83 +77,49 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
         child: TweenAnimationBuilder<double>(
           tween: Tween(
             end: state == Phase.listening
-                ? .25 + .75 * widget.level
+                ? .36 + .64 * widget.level
                 : state == Phase.speaking
-                ? .52
-                : 0,
+                ? .92
+                : 0.0,
           ),
-          duration: Duration(milliseconds: reduced ? 0 : 180),
+          duration: Duration(milliseconds: reduced ? 0 : 185),
           curve: Curves.easeOut,
-          builder: (_, power, child) => AnimatedBuilder(
+          builder: (_, power, _) => AnimatedBuilder(
             animation: cycle,
-            child: child,
-            builder: (_, ball) {
-              final p = cycle.value * 2 * math.pi;
+            builder: (_, _) {
+              final p = reduced ? 0.0 : cycle.value * 2 * math.pi;
+              final speaking = state == Phase.speaking;
+              final strength = speaking
+                  ? power *
+                        (.84 + .10 * math.sin(3 * p) + .06 * math.cos(7 * p))
+                  : power;
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (state != Phase.idle)
+                  if (state == Phase.thinking)
+                    CustomPaint(painter: _Rings(p, widget.compact)),
+                  if (widget.compact && power < .001 && state == Phase.idle)
                     CustomPaint(
-                      painter: _Rings(state, p, power, widget.compact),
-                    ),
-                  Transform.scale(
-                    scaleX: 1 + power * .09 * math.sin(3 * p),
-                    scaleY: 1 + power * .14 * math.cos(4 * p),
-                    child: ball,
-                  ),
-                  if (power > .01)
-                    Center(
-                      child: FractionallySizedBox(
-                        widthFactor: .45,
-                        heightFactor: .23,
-                        child: CustomPaint(painter: _Voice(p, power)),
-                      ),
-                    ),
+                      painter: Field(const AlwaysStoppedAnimation(0.0)),
+                    )
+                  else
+                    Orb(flow: p, energy: strength, speaking: speaking),
                 ],
               );
             },
           ),
-          child: widget.compact && state == Phase.idle
-              ? CustomPaint(painter: Field(const AlwaysStoppedAnimation(0.0)))
-              : const Orb(),
         ),
       ),
     );
   }
 }
 
-class _Voice extends CustomPainter {
-  _Voice(this.p, this.power);
-  final double p, power;
-  @override
-  bool shouldRepaint(_Voice old) => old.p != p || old.power != power;
-  @override
-  void paint(Canvas c, Size s) {
-    final b = Paint()
-      ..strokeWidth = s.width / 15
-      ..strokeCap = StrokeCap.round
-      ..color = Colors.white.withValues(alpha: math.min(1, power * 4));
-    for (int i = 0; i < 7; i++) {
-      final h =
-          s.height *
-          (.08 +
-              power *
-                  (.39 + .29 * math.sin(4 * p + i * 1.6)) *
-                  (1 - (i - 3).abs() * .14));
-      final x = s.width * (i + .5) / 7;
-      c.drawLine(Offset(x, s.height / 2 - h), Offset(x, s.height / 2 + h), b);
-    }
-  }
-}
-
 class _Rings extends CustomPainter {
-  _Rings(this.state, this.p, this.power, this.small);
-  final Phase state;
-  final double p, power;
+  _Rings(this.p, this.small);
+  final double p;
   final bool small;
   @override
-  bool shouldRepaint(_Rings old) =>
-      old.state != state || old.p != p || old.power != power;
+  bool shouldRepaint(_Rings old) => old.p != p || old.small != small;
   @override
   void paint(Canvas c, Size s) {
     final r = s.shortestSide * .44;
@@ -161,27 +127,15 @@ class _Rings extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = small ? 1.7 : 2
       ..strokeCap = StrokeCap.round;
-    if (state == Phase.thinking) {
-      for (int i = 0; i < 2; i++) {
-        pen.color = i == 0 ? blue : const Color(0xff53ccff);
-        c.drawArc(
-          Rect.fromCircle(center: s.center(Offset.zero), radius: r),
-          p + math.pi * i,
-          1.56 + .64 * math.sin(p),
-          false,
-          pen,
-        );
-      }
-    } else {
-      for (int i = 0; i < 2; i++) {
-        final a = (p / (2 * math.pi) + i * .5) % 1;
-        pen.color = blue.withValues(alpha: (1 - a) * .75);
-        c.drawCircle(
-          s.center(Offset.zero),
-          r * (.89 + a * (.23 + power * .12)),
-          pen,
-        );
-      }
+    for (int i = 0; i < 2; i++) {
+      pen.color = i == 0 ? blue : const Color(0xff53ccff);
+      c.drawArc(
+        Rect.fromCircle(center: s.center(Offset.zero), radius: r),
+        p + math.pi * i,
+        1.56 + .64 * math.sin(p),
+        false,
+        pen,
+      );
     }
   }
 }

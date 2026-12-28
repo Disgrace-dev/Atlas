@@ -243,6 +243,7 @@ class _HomeState extends State<Home>
     if (attaching) showTray(false);
     if (menuOpen) changeMenu(false);
     setState(() => overlay = assist);
+    if (!assist) queueSetup();
     if (assist) sheet.value = 0;
     settle(assist ? resting : 1);
   }
@@ -541,6 +542,7 @@ class _HomeState extends State<Home>
     WidgetsBinding.instance.removeObserver(this);
     forgetCopies();
     vision?.cancel();
+    offer?.cancel();
     flight.dispose();
     sheet.dispose();
     menu.dispose();
@@ -1321,17 +1323,7 @@ class _HomeState extends State<Home>
                                     SizedBox(height: 16),
                                     group([
                                       Press(
-                                        () async {
-                                          try {
-                                            await phone.invokeMethod(
-                                              'assistant',
-                                            );
-                                          } catch (_) {
-                                            notify(
-                                              'Откройте настройки приложений по умолчанию в Android',
-                                            );
-                                          }
-                                        },
+                                        () => openAssistantSettings(context),
                                         Center(
                                           child: Text(
                                             'Ассистент по умолчанию',
@@ -1475,7 +1467,6 @@ class _HomeState extends State<Home>
                                             .contains(filter)) ...[
                                           AccessChoice(
                                             e.value,
-                                            "${e.key}(${specs[e.key]!.keys.join(', ')})",
                                             levels[e.key]!,
                                             (a) =>
                                                 update(() => levels[e.key] = a),
@@ -1772,7 +1763,10 @@ class _HomeState extends State<Home>
     final was = playing == index;
     await stop();
     if (was || !mounted) return;
-    if (keyValue.isEmpty) return settings();
+    if (keyValue.isEmpty) {
+      await connect(context);
+      return;
+    }
     final id = audioId;
     setState(() => playing = index);
     try {
@@ -1869,7 +1863,7 @@ class _HomeState extends State<Home>
           try {
             decision = await phone.invokeMethod<bool>(
               'backgroundConfirm',
-              '${labels[name]} · $name()\n$detail',
+              '${labels[name]}\n$detail',
             );
           } catch (_) {}
         }
@@ -1879,7 +1873,7 @@ class _HomeState extends State<Home>
             await confirm(
               context,
               labels[name]!,
-              'Разрешить вызов $name()?\n$detail',
+              'Разрешить действие?\n$detail',
               'Разрешить',
             );
         if (yes != true || !mounted) return finish('Отменено пользователем');
@@ -1933,7 +1927,7 @@ class _HomeState extends State<Home>
         ? Memory.requestedName(question)
         : null;
     if (keyValue.isEmpty && explicitName == null) {
-      await settings();
+      await connect(context);
       if (keyValue.isEmpty || !mounted) return;
     }
     busy = true;
@@ -2027,10 +2021,6 @@ class _HomeState extends State<Home>
     }
   }
 
-  late bool setup =
-      widget.showIntro &&
-      !introPending &&
-      !(widget.prefs.getBool('atlas.setup.completed') ?? false);
   bool dialogue = false;
   int session = 0;
   Json? latest;
@@ -2097,7 +2087,7 @@ class _HomeState extends State<Home>
       return;
     }
     if (keyValue.isEmpty) {
-      await settings();
+      await connect(context);
       if (!mounted || keyValue.isEmpty) return;
     }
     if (!mounted) return;
@@ -2175,12 +2165,14 @@ class _HomeState extends State<Home>
             child: compact
                 ? AnimatedBuilder(
                     animation: flight,
-                    child: Pulse(
-                      phase,
-                      amplitude,
-                      tapSphere,
-                      toggleDialogue,
-                      compact: true,
+                    child: sharedOrb(
+                      Pulse(
+                        phase,
+                        amplitude,
+                        tapSphere,
+                        toggleDialogue,
+                        compact: true,
+                      ),
                     ),
                     builder: (_, child) {
                       final t = Curves.easeOutCubic.transform(flight.value);
@@ -2355,6 +2347,7 @@ class _HomeState extends State<Home>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     overlay = widget.assist;
+    queueSetup();
     if (overlay) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) settle(resting);
@@ -2613,12 +2606,14 @@ class _HomeState extends State<Home>
                 SizedBox.square(
                   key: bigKey,
                   dimension: min(box.maxHeight * .41, 267),
-                  child: Pulse(phase, amplitude, tapSphere, toggleDialogue),
+                  child: sharedOrb(
+                    Pulse(phase, amplitude, tapSphere, toggleDialogue),
+                  ),
                 ),
               Text('Чем помочь?', style: AtlasType.display),
               if (keyValue.isEmpty)
                 Press(
-                  settings,
+                  () => connect(context),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -2761,12 +2756,80 @@ class _HomeState extends State<Home>
   late bool introPending =
       widget.showIntro && !(widget.prefs.getBool(introFlag) ?? false);
 
+  Timer? offer;
+  bool offering = false;
+  bool get needsSetup =>
+      widget.showIntro &&
+      !introPending &&
+      !(widget.prefs.getBool(setupDone) ?? false);
+  void queueSetup() {
+    if (!mounted || !needsSetup || overlay || offering) return;
+    offer?.cancel();
+    offer = Timer(const Duration(seconds: 2), () async {
+      if (!mounted ||
+          !needsSetup ||
+          overlay ||
+          !foreground ||
+          editing ||
+          listening ||
+          dialogue ||
+          menuOpen ||
+          attaching ||
+          busy ||
+          picking ||
+          playing != null ||
+          input.text.isNotEmpty ||
+          photo != null ||
+          file != null ||
+          MediaQuery.viewInsetsOf(context).bottom > 0 ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      offering = true;
+      try {
+        final yes = await inviteSetup(context);
+        if (!mounted || overlay) return;
+        if (yes == true) {
+          final time = Duration(milliseconds: reduced ? 0 : 590);
+          await Navigator.of(context).push<void>(
+            PageRouteBuilder<void>(
+              transitionDuration: time,
+              reverseTransitionDuration: time,
+              pageBuilder: (_, a, b) =>
+                  Setup(connected: keyValue.isNotEmpty, configure: connect),
+              transitionsBuilder: (_, a, b, child) => FadeTransition(
+                opacity: a.drive(CurveTween(curve: Curves.easeInOutCubic)),
+                child: child,
+              ),
+            ),
+          );
+        }
+        if (mounted && !overlay) await widget.prefs.setBool(setupDone, true);
+      } finally {
+        offering = false;
+      }
+    });
+  }
+
+  Future<bool> connect(BuildContext owner) async {
+    if (editing || !mounted || !owner.mounted) return false;
+    editing = true;
+    try {
+      return await keySheet(owner, keyValue.isNotEmpty, (value) async {
+        await vault.write(key: 'openrouter', value: value);
+        if (mounted) {
+          setState(() => keyValue = value);
+        }
+      });
+    } finally {
+      editing = false;
+    }
+  }
+
   Future<void> startAtlas() async {
     if (!mounted) return;
-    setState(() {
-      introPending = false;
-      setup = true;
-    });
+    setState(() => introPending = false);
+    queueSetup();
     try {
       if (!await widget.prefs.setBool(introFlag, true)) {
         throw StateError('intro');
@@ -2779,7 +2842,7 @@ class _HomeState extends State<Home>
 
   @override
   Widget build(BuildContext context) {
-    final welcome = (introPending || setup) && !overlay;
+    final welcome = introPending && !overlay;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -2790,29 +2853,7 @@ class _HomeState extends State<Home>
             child: IgnorePointer(ignoring: welcome, child: screen(context)),
           ),
         ),
-        if (welcome && setup)
-          Setup(
-            connected: keyValue.isNotEmpty,
-            configure: settings,
-            assistant: () async {
-              try {
-                await phone.invokeMethod('assistant');
-              } catch (_) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Выбери помощника в настройках Android'),
-                    ),
-                  );
-                }
-              }
-            },
-            close: () {
-              setState(() => setup = false);
-              unawaited(widget.prefs.setBool('atlas.setup.completed', true));
-            },
-          ),
-        if (welcome && !setup)
+        if (welcome)
           DefaultTextStyle(
             style: Theme.of(context).textTheme.bodyMedium!,
             child: AtlasIntro(onFinish: startAtlas),

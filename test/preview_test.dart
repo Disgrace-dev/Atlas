@@ -264,7 +264,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 420));
     await capture('Expanded');
     await Scrollable.ensureVisible(
-      tester.element(find.byType(AccessChoice).at(2)),
+      tester.element(find.byType(AccessChoice).at(9)),
       alignment: .4,
     );
     await tester.pump();

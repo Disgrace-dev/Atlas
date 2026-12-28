@@ -5,7 +5,7 @@
 
 **Голосовой помощник для Android с памятью и 47 командами**
 
-[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v2.2.0/Atlas-2.2.0.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
+[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v2.2.1/Atlas-2.2.1.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
 
 <img src="docs/screens/Welcome.png" alt="Приветствие" width="30%"> &nbsp; <img src="docs/screens/Chat.png" alt="Команды в чате" width="30%"> &nbsp; <img src="docs/screens/Dialogue.png" alt="Голосовой диалог" width="30%">
 </div>
@@ -25,8 +25,8 @@
 
 ## Установка
 
-1. Скачайте [Атлас 2.2.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v2.2.0) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
-2. Укажите свой [ключ OpenRouter](https://openrouter.ai/keys) в настройках. Нажмите «Сохранить».
+1. Скачайте [Атлас 2.2.1](https://github.com/Disgrace-dev/Atlas/releases/tag/v2.2.1) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
+2. После приветствия нажмите «Настроить» → «Подключить OpenRouter». Вставьте [ключ OpenRouter](https://openrouter.ai/keys) и нажмите «Сохранить ключ». Этот шаг можно отложить.
 3. Коснитесь сферы для диктовки или напишите сообщение. Чтобы вызывать Атлас поверх приложений, выберите его в Android как цифрового помощника по умолчанию. Жест зависит от устройства.
 
 Публичный пакет `dev.orbit.atlas` можно установить рядом с личной сборкой. У каждого приложения свои настройки, ключ и переписка.
@@ -41,7 +41,7 @@
 
 Изначально я делал Jarvis для себя и долго решал, стоит ли выкладывать приложение. Поэтому первые версии я опубликовал на GitHub в один день, хотя разрабатывал их последовательно. С версии 2.1 помощник называется Атлас.
 
-[Все 13 выпусков и изменения](CHANGELOG.md) · [Исходники и инструкция по сборке](docs/guide.md#сборка)
+[Все 14 выпусков и изменения](CHANGELOG.md) · [Исходники и инструкция по сборке](docs/guide.md#сборка)
 
 ---
 

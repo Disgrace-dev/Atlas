@@ -257,11 +257,25 @@ class MainActivity : FlutterActivity() {
                     "overlay" -> result.success(intent.action==Intent.ACTION_ASSIST)
                     "dismiss" -> { result.success(null); finish() }
                     "assistant" -> {
-                        val role=if(android.os.Build.VERSION.SDK_INT>=29)getSystemService(RoleManager::class.java) else null
-                        if(role!=null && role.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && !role.isRoleHeld(RoleManager.ROLE_ASSISTANT))
-                            startActivityForResult(role.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT),744)
-                        else startActivity(Intent("android.settings.VOICE_INPUT_SETTINGS"))
-                        result.success(null)
+                        val screens=listOf(
+                            Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,
+                            Settings.ACTION_VOICE_INPUT_SETTINGS,
+                            Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS,
+                            Settings.ACTION_SETTINGS
+                        )
+                        val opened=screens.firstOrNull { action ->
+                            try{startActivity(Intent(action));true}
+                            catch(_:android.content.ActivityNotFoundException){false}
+                            catch(_:SecurityException){false}
+                        }
+                        if(opened==null) result.error("settings","Откройте настройки Android вручную",null)
+                        else result.success(opened)
+                    }
+                    "isAssistant" -> {
+                        val held=if(android.os.Build.VERSION.SDK_INT>=29)
+                            getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT)==true
+                        else Settings.Secure.getString(contentResolver,"assistant")?.substringBefore('/')==packageName
+                        result.success(held)
                     }
                     "dictate" -> {
                         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0){
