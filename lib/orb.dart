@@ -1,3 +1,5 @@
+import 'typography.dart';
+
 import 'dart:async';
 import 'dart:math';
 
@@ -1128,17 +1130,10 @@ class _PromptPreviewState extends State<PromptPreview> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Системный промт',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: -.35,
-                        ),
-                      ),
+                      Text('Системный промт', style: AtlasType.section),
                       Text(
                         'Атлас  ·  Базовые правила',
-                        style: TextStyle(fontSize: 12, color: muted),
+                        style: AtlasType.caption.copyWith(color: muted),
                       ),
                     ],
                   ),
@@ -1153,10 +1148,7 @@ class _PromptPreviewState extends State<PromptPreview> {
             ),
           ),
           SizedBox(height: 10),
-          Text(
-            parts.first,
-            style: TextStyle(fontSize: 15, height: 1.38, color: ink),
-          ),
+          Text(parts.first, style: AtlasType.prose.copyWith(color: ink)),
           AnimatedSize(
             duration: duration,
             alignment: Alignment.topLeft,
@@ -1225,14 +1217,7 @@ class AccessChoice extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -.25,
-            ),
-          ),
+          Text(title, style: AtlasType.card),
           SizedBox(height: 3),
           Text(
             signature,
@@ -1293,6 +1278,8 @@ class AccessChoice extends StatelessWidget {
                                   child: AnimatedDefaultTextStyle(
                                     style: TextStyle(
                                       fontFamily: 'Inter',
+                                      letterSpacing: -.32,
+                                      height: 19 / 14,
                                       fontWeight: FontWeight.w600,
                                       color: option == ask ? blue : muted,
                                       fontSize: 14,

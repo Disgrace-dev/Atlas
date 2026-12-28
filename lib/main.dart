@@ -1,3 +1,4 @@
+import 'typography.dart';
 import 'actions.dart';
 
 import 'dart:async';
@@ -81,6 +82,12 @@ class Atlas extends StatelessWidget {
         useMaterial3: true,
         brightness: night ? Brightness.dark : Brightness.light,
         fontFamily: 'Inter',
+        textTheme: const TextTheme(
+          bodyMedium: TextStyle(letterSpacing: -.26, height: 1.36),
+          bodyLarge: AtlasType.body,
+          titleMedium: TextStyle(letterSpacing: -.36, height: 1.34),
+          labelLarge: TextStyle(letterSpacing: -.26),
+        ),
         platform: TargetPlatform.iOS,
         scaffoldBackgroundColor: paper,
         colorScheme:
@@ -379,11 +386,7 @@ class _HomeState extends State<Home>
                     child: Text(
                       name,
                       key: ValueKey(name),
-                      style: TextStyle(
-                        color: tint,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: AtlasType.action.copyWith(color: tint),
                     ),
                   ),
                 ),
@@ -785,7 +788,7 @@ class _HomeState extends State<Home>
                           if (!factsOnly)
                             Text(
                               caption,
-                              style: TextStyle(fontSize: 13, color: muted),
+                              style: AtlasType.detail.copyWith(color: muted),
                             ),
                         ],
                       ),
@@ -901,10 +904,7 @@ class _HomeState extends State<Home>
                                                 SizedBox(width: 8),
                                                 Text(
                                                   'Разговоры',
-                                                  style: TextStyle(
-                                                    fontSize: 17,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
+                                                  style: AtlasType.section,
                                                 ),
                                                 Spacer(),
                                                 Text(
@@ -977,10 +977,7 @@ class _HomeState extends State<Home>
                                               Expanded(
                                                 child: Text(
                                                   'Мои факты',
-                                                  style: TextStyle(
-                                                    fontSize: 17,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
+                                                  style: AtlasType.section,
                                                 ),
                                               ),
                                               Text(
@@ -1271,10 +1268,7 @@ class _HomeState extends State<Home>
                                           alignment: Alignment.centerLeft,
                                           child: Text(
                                             'Оформление',
-                                            style: TextStyle(
-                                              fontSize: 17,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                            style: AtlasType.section,
                                           ),
                                         ),
                                       ),
@@ -1321,10 +1315,7 @@ class _HomeState extends State<Home>
                                           alignment: Alignment.centerLeft,
                                           child: Text(
                                             'Мои инструкции',
-                                            style: TextStyle(
-                                              fontSize: 17,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                            style: AtlasType.section,
                                           ),
                                         ),
                                       ),
@@ -1535,11 +1526,7 @@ class _HomeState extends State<Home>
                                   top: 31,
                                   child: Text(
                                     factsOnly ? 'Память' : 'Настройки',
-                                    style: TextStyle(
-                                      fontSize: 19,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -.55,
-                                    ),
+                                    style: AtlasType.title,
                                   ),
                                 ),
                               ],
@@ -2194,14 +2181,7 @@ class _HomeState extends State<Home>
                     child: Orb(),
                   ),
                 ),
-              Text(
-                'Чем помочь?',
-                style: TextStyle(
-                  fontSize: 33,
-                  letterSpacing: -1.35,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              Text('Чем помочь?', style: AtlasType.display),
               if (keyValue.isEmpty)
                 Press(
                   settings,
@@ -2212,11 +2192,7 @@ class _HomeState extends State<Home>
                       SizedBox(width: 7),
                       Text(
                         'Подключить OpenRouter',
-                        style: TextStyle(
-                          color: blue,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                        ),
+                        style: AtlasType.action.copyWith(color: blue),
                       ),
                     ],
                   ),
@@ -2304,7 +2280,7 @@ class _HomeState extends State<Home>
                 ),
               SelectableText(
                 text,
-                style: TextStyle(fontSize: 16, color: Colors.white),
+                style: AtlasType.body.copyWith(color: Colors.white),
               ),
             ],
           ),
@@ -2369,10 +2345,7 @@ class _HomeState extends State<Home>
             ),
           ],
         ),
-        SelectableText(
-          text,
-          style: TextStyle(fontSize: 17, height: 1.45, letterSpacing: -.22),
-        ),
+        SelectableText(text, style: AtlasType.message),
       ],
     );
   }
@@ -2484,14 +2457,8 @@ class _HomeState extends State<Home>
                                                         children: [
                                                           Text(
                                                             assistant,
-                                                            style: TextStyle(
-                                                              fontSize: 19,
-                                                              letterSpacing:
-                                                                  -.55,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
-                                                            ),
+                                                            style:
+                                                                AtlasType.title,
                                                           ),
                                                           Text(
                                                             MediaQuery.sizeOf(
@@ -2502,10 +2469,11 @@ class _HomeState extends State<Home>
                                                                 : 'Nemotron 3.5 Super VL',
                                                             textAlign: TextAlign
                                                                 .center,
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                              color: muted,
-                                                            ),
+                                                            style: AtlasType
+                                                                .caption
+                                                                .copyWith(
+                                                                  color: muted,
+                                                                ),
                                                           ),
                                                         ],
                                                       ),
@@ -2686,6 +2654,8 @@ class _HomeState extends State<Home>
                                                         Expanded(
                                                           child: TextField(
                                                             controller: input,
+                                                            style:
+                                                                AtlasType.body,
                                                             onTap: () {
                                                               if (attaching) {
                                                                 setState(

@@ -5,7 +5,7 @@
 
 **Голосовой помощник для Android с памятью и 39 командами**
 
-[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/latest/download/Atlas-2.1.0.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
+[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v2.1.0/Atlas-2.1.0-build14.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
 
 <img src="docs/screens/Home.png" alt="Главный экран" width="30%"> &nbsp; <img src="docs/screens/Attachments.png" alt="Выбор вложения" width="30%"> &nbsp; <img src="docs/screens/Access.png" alt="Разрешения" width="30%">
 </div>

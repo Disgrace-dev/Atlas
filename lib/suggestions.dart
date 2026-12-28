@@ -1,3 +1,5 @@
+import 'typography.dart';
+
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -117,15 +119,8 @@ class _CardState extends State<SuggestionCard>
                       ),
                     ),
                     SizedBox(height: 10),
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -.35,
-                      ),
-                    ),
-                    Text(hint, style: TextStyle(fontSize: 13, color: muted)),
+                    Text(title, style: AtlasType.card),
+                    Text(hint, style: AtlasType.detail.copyWith(color: muted)),
                   ],
                 ),
               ),
