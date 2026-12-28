@@ -52,16 +52,19 @@ void main() {
       if (call.method == 'dismiss') dismissed = true;
       return null;
     });
-    await tester.pumpWidget(Jarvis(assist: true, keyValue: '', prefs: prefs));
+    await tester.pumpWidget(
+      Jarvis(assist: true, keyValue: 'test', prefs: prefs),
+    );
+    expect(find.textContaining('Коснитесь сферы'), findsNothing);
     await tester.pump();
     final bar = find.byKey(const Key('handle'));
     await tester.pump(const Duration(milliseconds: 90));
     expect(tester.getTopLeft(bar).dy, greaterThan(287));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     expect(tester.getTopLeft(bar).dy, closeTo(287, 1));
     await tester.tap(find.byTooltip('Настройки'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     expect(
       tester.getTopLeft(find.byKey(const Key('settings-panel'))).dy,
       closeTo(287, 1),
@@ -75,21 +78,21 @@ void main() {
     );
     tester.view.resetViewInsets();
     await tester.pump();
-    await tester.tap(find.text('Отмена'));
+    await tester.drag(find.text('Настройки'), const Offset(0, 600));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     await tester.drag(bar, const Offset(0, -155));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     expect(bar, findsNothing);
     expect(dismissed, false);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(Jarvis(assist: true, keyValue: '', prefs: prefs));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     await tester.drag(bar, const Offset(0, 170));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     expect(dismissed, true);
     expect(tester.takeException(), isNull);
   });
@@ -113,9 +116,8 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final key = GlobalKey();
     for (final e in {
-      'Inter': 'assets/Inter.ttf',
-      'packages/iconsax_plus/IconsaxPlusLinear':
-          'packages/iconsax_plus/fonts/IconsaxPlusLinear.ttf',
+      'SFPro': 'assets/SF-Pro.ttf',
+      'SFSymbols': 'assets/SFSymbols.otf',
     }.entries) {
       final font = FontLoader(e.key)..addFont(rootBundle.load(e.value));
       await font.load();
@@ -127,7 +129,7 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await b.toImage(pixelRatio: 2);
         final png = await image.toByteData(format: ImageByteFormat.png);
-        await File('v13$name.png').writeAsBytes(png!.buffer.asUint8List());
+        await File('v14$name.png').writeAsBytes(png!.buffer.asUint8List());
         image.dispose();
       });
     }
@@ -140,9 +142,34 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     await capture('Home');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      phone,
+      (call) async => null,
+    );
+    await tester.tap(find.byType(Orb));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Подключаю микрофон…'), findsOneWidget);
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      phone.name,
+      phone.codec.encodeMethodCall(
+        const MethodCall('failure', 'Не расслышал. Попробуйте ещё раз'),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Повторить'), findsOneWidget);
+    await capture('Voice');
+    await tester.tap(find.text('Повторить'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(find.byTooltip('Отменить запись'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.tap(find.byTooltip('Настройки'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     await capture('Preferences');
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
@@ -169,13 +196,13 @@ void main() {
           .value,
       1.0,
     );
-    await tester.tap(find.text('Отмена'));
+    await tester.drag(find.text('Настройки'), const Offset(0, 600));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     expect(prefs.getDouble('volume'), isNull);
     await tester.tap(find.byTooltip('Настройки'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     await tester.tap(find.byTooltip('Тише'));
     await tester.pump();
     await tester.drag(
@@ -186,15 +213,30 @@ void main() {
     await tester.drag(find.text('Громкость голоса'), const Offset(0, -360));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await capture('Prompt');
-    await tester.ensureVisible(find.text('Светлая'));
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Системный промт')),
+      alignment: .31,
+    );
     await tester.pump();
-    await tester.tap(find.text('Светлая'));
+    await capture('Prompt');
+    await tester.tap(find.text('Системный промт'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 420));
+    await capture('Expanded');
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Светлая')),
+      alignment: .35,
+    );
+    await tester.pump();
+    await tester.dragFrom(
+      tester.getCenter(find.text('Система')),
+      const Offset(98, 0),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Готово'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     await tester.pump();
     expect(prefs.getDouble('volume'), closeTo(.75, .001));
     expect(prefs.getBool('fast'), true);
@@ -213,7 +255,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 650));
     await tester.tap(find.byTooltip('Меню чата'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));

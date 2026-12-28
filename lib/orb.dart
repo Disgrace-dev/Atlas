@@ -5,18 +5,19 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 
-typedef I = IconsaxPlusLinear;
+import 'symbols.dart';
+export 'symbols.dart';
+
 const pressScale = 1.5,
     stiffness = 410.0,
-    damping = .8,
+    damping = .68,
     stretchFactor = .044,
     buttonPress = 1.055,
     stretchX = .085,
     stretchY = .04,
     springStiffness = 420.0,
-    springDamping = .78,
+    springDamping = .62,
     highlightSize = 74.0,
     highlightOpacity = .26,
     overlayOpacity = .48,
@@ -541,7 +542,7 @@ class Modal extends PopupRoute<bool> {
         scale: Tween(
           begin: MediaQuery.disableAnimationsOf(context) ? 1.0 : startScale,
           end: 1.0,
-        ).animate(v),
+        ).animate(animation.drive(CurveTween(curve: bounce))),
         child: child,
       ),
     );
@@ -695,7 +696,66 @@ class Field extends CustomPainter {
   bool shouldRepaint(Field old) => old.t != t;
 }
 
-class ThemePicker extends StatelessWidget {
+class Bounce extends Curve {
+  const Bounce();
+  @override
+  double transformInternal(double t) =>
+      1 - exp(-6 * t) * (cos(8 * t) + .75 * sin(8 * t));
+}
+
+const bounce = Bounce();
+
+class EdgeFade extends StatelessWidget {
+  const EdgeFade(this.child, {this.top = 0, super.key});
+  final double top;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (r) {
+      final f = (24 / max(1, r.height)).clamp(0.0, .22);
+      return LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: const [
+          Colors.transparent,
+          Colors.white,
+          Colors.white,
+          Colors.transparent,
+        ],
+        stops: [
+          (top / max(1, r.height)).clamp(0.0, .38),
+          (top / max(1, r.height)).clamp(0.0, .38) + f,
+          1 - f,
+          1,
+        ],
+      ).createShader(r);
+    },
+    child: child,
+  );
+}
+
+class Frost extends StatelessWidget {
+  const Frost(this.child, {this.r = 25, this.dense = false, super.key});
+  final Widget child;
+  final double r;
+  final bool dense;
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(r),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        decoration: glass(r)
+            .copyWith(color: paper.withValues(alpha: dense ? .88 : .38)),
+        child: child,
+      ),
+    ),
+  );
+}
+
+class ThemePicker extends StatefulWidget {
   const ThemePicker(this.value, this.changed, {super.key});
   final String value;
   final ValueChanged<String> changed;
@@ -705,63 +765,195 @@ class ThemePicker extends StatelessWidget {
     'dark': 'Тёмная',
   };
   @override
+  State<ThemePicker> createState() => _ThemePickerState();
+}
+
+class _ThemePickerState extends State<ThemePicker>
+    with SingleTickerProviderStateMixin, Motion {
+  int get index => ThemePicker.modes.keys.toList().indexOf(widget.value);
+  late final slide = Spring(index.toDouble());
+  final squeeze = Spring(0);
+  bool dragging = false;
+  @override
+  bool tick(double dt) => slide.step(dt, 390, .71) | squeeze.step(dt, 410, .7);
+  @override
+  void didUpdateWidget(ThemePicker old) {
+    super.didUpdateWidget(old);
+    if (!dragging && widget.value != old.value) {
+      slide.target = index.toDouble();
+      start();
+    }
+  }
+
+  void follow(double x, double width) {
+    dragging = true;
+    final pos = (x / width * 3 - .5).clamp(0.0, 2.0);
+    slide.x = slide.target = pos;
+    slide.v = 0;
+    squeeze.target = 1;
+    if (pos.round() != index) {
+      HapticFeedback.selectionClick();
+      widget.changed(ThemePicker.modes.keys.elementAt(pos.round()));
+    }
+    start();
+  }
+
+  void end() {
+    dragging = false;
+    slide.target = slide.x.roundToDouble();
+    squeeze.target = 0;
+    start();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final index = modes.keys.toList().indexOf(value);
-    final duration = Duration(
-      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 230,
-    );
+    final reduced = MediaQuery.disableAnimationsOf(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: ink.withValues(alpha: .07),
-        borderRadius: BorderRadius.circular(20),
+        color: ink.withValues(alpha: .075),
+        borderRadius: BorderRadius.circular(26),
       ),
       child: Padding(
         padding: const EdgeInsets.all(3),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: AnimatedAlign(
-                alignment: Alignment(index - 1.0, 0),
-                curve: ease,
-                duration: duration,
-                child: FractionallySizedBox(
-                  widthFactor: 1 / 3,
-                  heightFactor: 1,
-                  child: DecoratedBox(decoration: glass(17)),
-                ),
-              ),
-            ),
-            Row(
+        child: LayoutBuilder(
+          builder: (c, b) => GestureDetector(
+            key: const Key('theme-track'),
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: (d) =>
+                follow(d.localPosition.dx, b.maxWidth),
+            onHorizontalDragUpdate: (d) =>
+                follow(d.localPosition.dx, b.maxWidth),
+            onHorizontalDragEnd: (_) => end(),
+            onHorizontalDragCancel: end,
+            child: Stack(
+              clipBehavior: Clip.none,
               children: [
-                for (final e in modes.entries)
-                  Expanded(
-                    child: Semantics(
-                      selected: value == e.key,
-                      child: Press(
-                        () => changed(e.key),
-                        Center(
-                          child: AnimatedDefaultTextStyle(
-                            duration: duration,
-                            style: TextStyle(
-                              fontFamily: 'Inter',
-                              fontWeight: value == e.key
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: value == e.key ? blue : muted,
-                              fontSize: 13,
-                              letterSpacing: -.3,
-                            ),
-                            child: Text(e.value, textAlign: TextAlign.center),
-                          ),
-                        ),
+                Positioned.fill(
+                  child: Align(
+                    alignment: Alignment(
+                      (reduced ? index.toDouble() : slide.x) - 1,
+                      0,
+                    ),
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / 3,
+                      heightFactor: 1,
+                      child: Transform.scale(
+                        scale: reduced ? 1 : 1 + .08 * squeeze.x,
+                        child: DecoratedBox(decoration: glass(23)),
                       ),
                     ),
                   ),
+                ),
+                Row(
+                  children: [
+                    for (final e in ThemePicker.modes.entries)
+                      Expanded(
+                        child: Semantics(
+                          selected: e.key == widget.value,
+                          child: Press(
+                            () => widget.changed(e.key),
+                            Container(
+                              alignment: Alignment.center,
+                              height: 46,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(
+                                  width: .5,
+                                  color: Colors.white.withValues(
+                                    alpha: e.key == widget.value ? .44 : .07,
+                                  ),
+                                ),
+                              ),
+                              child: AnimatedDefaultTextStyle(
+                                duration: const Duration(milliseconds: 180),
+                                style: TextStyle(
+                                  fontFamily: 'SFPro',
+                                  fontWeight: e.key == widget.value
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: e.key == widget.value ? blue : muted,
+                                  fontSize: 13,
+                                  letterSpacing: -.3,
+                                ),
+                                child: Text(
+                                  e.value,
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+class PromptPreview extends StatefulWidget {
+  const PromptPreview(this.text, {super.key});
+  final String text;
+  @override
+  State<PromptPreview> createState() => _PromptPreviewState();
+}
+
+class _PromptPreviewState extends State<PromptPreview> {
+  bool open = false;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(13, 0, 13, 12),
+      decoration: BoxDecoration(
+        color: blue.withValues(alpha: .075),
+        borderRadius: BorderRadius.circular(17),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Press(
+            () => setState(() => open = !open),
+            Row(
+              children: [
+                Icon(I.text_quote, color: blue, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Системный промт',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: blue,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                AnimatedRotation(
+                  turns: open ? .5 : 0,
+                  duration: const Duration(milliseconds: 380),
+                  curve: bounce,
+                  child: Icon(I.chevron_down, color: blue, size: 16),
+                ),
+              ],
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 340),
+            alignment: Alignment.topLeft,
+            curve: ease,
+            child: Text(
+              widget.text,
+              maxLines: open ? null : 3,
+              overflow: open ? TextOverflow.visible : TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 14, color: ink, height: 1.45),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
