@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'lens.dart';
+import 'memory.dart';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoActivityIndicator;
 
@@ -35,7 +36,20 @@ void main() async {
     key = await vault.read(key: 'openrouter') ?? '';
     saved = await vault.read(key: 'chat') ?? '[]';
   } catch (_) {}
-  runApp(Jarvis(assist: assist, saved: saved, keyValue: key, prefs: prefs));
+  Memory? memory;
+  try {
+    final stored = await vault.read(key: 'memory.v1');
+    memory = stored == null ? const Memory() : Memory.decode(stored);
+  } catch (_) {}
+  runApp(
+    Jarvis(
+      memory: memory,
+      assist: assist,
+      saved: saved,
+      keyValue: key,
+      prefs: prefs,
+    ),
+  );
 }
 
 class Jarvis extends StatelessWidget {
@@ -43,7 +57,9 @@ class Jarvis extends StatelessWidget {
   final SharedPreferences prefs;
   final bool assist;
   final String saved;
+  final Memory? memory;
   const Jarvis({
+    this.memory = const Memory(),
     this.assist = false,
     this.saved = "[]",
     super.key,
@@ -81,7 +97,7 @@ class Jarvis extends StatelessWidget {
           ),
         ),
       ),
-      home: Home(keyValue, prefs, saved, assist),
+      home: Home(keyValue, prefs, saved, assist, memory),
     ),
   );
 }
@@ -91,7 +107,15 @@ class Home extends StatefulWidget {
   final SharedPreferences prefs;
   final bool assist;
   final String saved;
-  const Home(this.initial, this.prefs, this.saved, this.assist, {super.key});
+  final Memory? memory;
+  const Home(
+    this.initial,
+    this.prefs,
+    this.saved,
+    this.assist,
+    this.memory, {
+    super.key,
+  });
   @override
   State<Home> createState() => _HomeState();
 }
@@ -524,7 +548,41 @@ class _HomeState extends State<Home>
   }
 
   late double volume = widget.prefs.getDouble('volume') ?? .85;
+  late Memory? memory = widget.memory;
+  bool editing = false;
+  Future<void>? pendingMemory;
+  Future<void> saveMemory(Memory next) async {
+    try {
+      await (pendingMemory = writeMemory(next));
+    } finally {
+      pendingMemory = null;
+    }
+  }
+
+  Future<void> writeMemory(Memory next) async {
+    await vault.write(key: 'memory.v1', value: next.encode());
+    memory = next;
+  }
+
   Future<void> settings() async {
+    if (editing) return;
+    editing = true;
+    try {
+      try {
+        await pendingMemory;
+      } catch (_) {}
+      if (mounted) await editPreferences();
+    } finally {
+      editing = false;
+    }
+  }
+
+  Future<void> editPreferences() async {
+    final original = memory;
+    var enabled = original?.enabled ?? false, learn = original?.learn ?? false;
+    final entries = <Key, String>{
+      for (final fact in original?.facts ?? <String>[]) UniqueKey(): fact,
+    };
     var secret = keyValue,
         v = voice,
         l = lightning,
@@ -814,6 +872,145 @@ class _HomeState extends State<Home>
                                     ),
                                   ]),
                                   SizedBox(height: 16),
+                                  if (memory != null) ...[
+                                    group([
+                                      toggle(
+                                        'Память',
+                                        'Учитывать факты в новых чатах',
+                                        enabled,
+                                        (x) => update(() => enabled = x),
+                                      ),
+                                      if (enabled) ...[
+                                        Divider(height: 1),
+                                        toggle(
+                                          'Автозапоминание',
+                                          levels['remember']!
+                                              ? 'Сначала спрашивать разрешение'
+                                              : 'Сохранять без подтверждения',
+                                          learn,
+                                          (x) => update(() => learn = x),
+                                        ),
+                                      ],
+                                      Divider(height: 1),
+                                      Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: 12,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                'Мои факты',
+                                                style: TextStyle(
+                                                  fontSize: 17,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                            Text(
+                                              '${entries.length} / ${Memory.limit}',
+                                              style: TextStyle(color: muted),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        enabled
+                                            ? 'Факты хранятся отдельно от чата и отправляются в OpenRouter с каждым запросом к ИИ. Не добавляйте секреты.'
+                                            : 'Факты остаются на телефоне. Jarvis не добавляет их к запросам и не записывает новые из чата.',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: muted,
+                                        ),
+                                      ),
+                                      for (final id in entries.keys)
+                                        Row(
+                                          key: id,
+                                          children: [
+                                            Expanded(
+                                              child: TextFormField(
+                                                initialValue: entries[id],
+                                                minLines: 1,
+                                                maxLines: 4,
+                                                maxLength: Memory.length,
+                                                inputFormatters: [
+                                                  TextInputFormatter.withFunction(
+                                                    (old, next) =>
+                                                        next.text.length <=
+                                                            Memory.length
+                                                        ? next
+                                                        : old,
+                                                  ),
+                                                ],
+                                                onChanged: (v) =>
+                                                    entries[id] = v,
+                                                decoration: InputDecoration(
+                                                  hintText:
+                                                      'Например, я люблю джаз',
+                                                  border: InputBorder.none,
+                                                  counterText: '',
+                                                  hintStyle: TextStyle(
+                                                    color: muted,
+                                                    fontSize: 15,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            Press(
+                                              () => update(
+                                                () => entries.remove(id),
+                                              ),
+                                              SizedBox(
+                                                width: 44,
+                                                height: 48,
+                                                child: Icon(
+                                                  I.trash,
+                                                  size: 20,
+                                                  color: Colors.redAccent,
+                                                ),
+                                              ),
+                                              tip: 'Удалить факт',
+                                            ),
+                                          ],
+                                        ),
+                                      if (entries.length < Memory.limit)
+                                        Press(
+                                          () => update(
+                                            () => entries[UniqueKey()] = '',
+                                          ),
+                                          SizedBox(
+                                            height: 52,
+                                            child: Center(
+                                              child: Text(
+                                                '＋ Добавить факт',
+                                                style: TextStyle(
+                                                  color: blue,
+                                                  fontWeight: FontWeight.w600,
+                                                  fontSize: 16,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (entries.isNotEmpty)
+                                        Padding(
+                                          padding: EdgeInsets.only(bottom: 12),
+                                          child: Text(
+                                            'Изменения сохранятся по кнопке «Готово».',
+                                            style: TextStyle(
+                                              color: muted,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                        ),
+                                    ]),
+                                    SizedBox(height: 16),
+                                  ] else
+                                    group([
+                                      Text(
+                                        'Память недоступна. Перезапустите приложение.',
+                                      ),
+                                    ]),
                                   group([
                                     PromptPreview(basePrompt),
                                     Padding(
@@ -985,6 +1182,16 @@ class _HomeState extends State<Home>
       await player?.setVolume(volume);
       return;
     }
+    if (original != null) {
+      final next = Memory.fromDraft(enabled, learn, entries.values);
+      if (next.encode() != original.encode()) {
+        try {
+          await saveMemory(next);
+        } catch (_) {
+          notify('Не удалось записать память');
+        }
+      }
+    }
     await widget.prefs.setDouble('volume', level);
     await widget.prefs.setString('appearance', mode);
     await widget.prefs.setBool('autoSend', auto);
@@ -1079,7 +1286,7 @@ class _HomeState extends State<Home>
     bottom();
   }
 
-  Future<String> run(String name, Json a) async {
+  Future<String> run(String name, Json a, String question) async {
     if (!mounted) return 'Отменено';
     final detail = switch (name) {
       'set_volume' => "Мультимедиа · ${a['percent']}%",
@@ -1107,6 +1314,13 @@ class _HomeState extends State<Home>
     }
 
     try {
+      if (name == 'remember') {
+        if (memory == null || editing) {
+          return finish('Память сейчас недоступна');
+        }
+        final reason = memory!.check(a['fact'], question);
+        if (reason != null) return finish(reason);
+      }
       if (access[name] ?? true) {
         bool? decision;
         if (WidgetsBinding.instance.lifecycleState ==
@@ -1128,6 +1342,16 @@ class _HomeState extends State<Home>
               'Разрешить',
             );
         if (yes != true || !mounted) return finish('Отменено пользователем');
+      }
+      if (name == 'remember') {
+        final book = memory!;
+        if (editing) return finish('Открыты настройки, запись отменена');
+        final reason = book.check(a['fact'], question);
+        if (reason != null) return finish(reason);
+        await saveMemory(
+          Memory.fromDraft(true, true, [...book.facts, a['fact']]),
+        );
+        return finish('Сохранено в памяти');
       }
       if (name == 'random_number') {
         final int low = a['min'], high = a['max'];
@@ -1176,10 +1400,16 @@ class _HomeState extends State<Home>
             ],
     };
     try {
-      final answer = await Router(
-        keyValue,
-        prompt,
-      ).ask([...history, current], lightning && image == null, run);
+      final answer =
+          await Router(
+            keyValue,
+            prompt,
+            memory ?? const Memory(enabled: false),
+          ).ask(
+            [...history, current],
+            lightning && image == null,
+            (name, args) => run(name, args, question),
+          );
       if (!mounted) return;
       history.addAll([
         {'role': 'user', 'content': question},
@@ -1346,7 +1576,7 @@ class _HomeState extends State<Home>
         await confirm(
               context,
               'Начать новый чат?',
-              'Переписка будет удалена с телефона.',
+              'Переписка будет удалена с телефона. Сохранённые факты останутся в памяти.',
               'Очистить',
             ) !=
             true) {

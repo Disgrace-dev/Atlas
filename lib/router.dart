@@ -1,3 +1,5 @@
+import 'memory.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -9,6 +11,7 @@ const vl = 'nvidia/nemotron-3.5-super-vl:free',
     fast = 'nvidia/nemotron-3.5-lightning:free',
     fish = 'fish-audio/s2.1-pro-free:free';
 const labels = {
+  'remember': 'Запись в память',
   'open_app': 'Запуск приложения',
   'sms_draft': 'Черновик SMS',
   'share_text': 'Поделиться текстом',
@@ -39,6 +42,7 @@ const bound = {
   'maximum': 1000000000,
 };
 const specs = <String, Json>{
+  'remember': {'fact': shortText},
   'open_app': {'app': shortText},
   'sms_draft': {
     'number': {
@@ -99,6 +103,7 @@ const specs = <String, Json>{
   },
 };
 const descriptions = {
+  'remember': 'Запомнить один важный факт о пользователе для будущих чатов. fact — дословный фрагмент последнего сообщения пользователя, до 180 символов.',
   'open_app': 'Открыть установленное приложение по названию на значке, например Telegram. Не передавай URL или имя пакета.',
   'sms_draft': 'Подготовить SMS только на указанный пользователем номер. Отправляет сам пользователь.',
   'share_text': 'Открыть меню Android «Поделиться» с текстом. Получателя выбирает пользователь.',
@@ -182,7 +187,13 @@ String calc(Json args) {
 class Router {
   final String key;
   final String extra;
-  Router(this.key, [this.extra = '']);
+  final Memory memory;
+  Router(this.key, [this.extra = '', this.memory = const Memory()]);
+  List get activeTools => memory.writable
+      ? functions
+      : functions
+            .where((f) => (f['function'] as Map)['name'] != 'remember')
+            .toList();
   Future<Uint8List> post(String path, Json body) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
@@ -233,7 +244,7 @@ class Router {
           'messages': messages,
           'max_tokens': 3000,
           if (tools) ...{
-            'tools': functions,
+            'tools': activeTools,
             'tool_choice': 'auto',
             'provider': {'require_parameters': true},
           },
@@ -253,7 +264,7 @@ class Router {
       {
         'role': 'system',
         'content':
-            '$basePrompt Дополнительные предпочтения пользователя: $extra. Местное время ${DateTime.now()}.',
+            '$basePrompt Дополнительные предпочтения пользователя: $extra. Местное время ${DateTime.now()}. ${memory.context}',
       },
       ...history,
     ];
@@ -289,7 +300,7 @@ class Router {
         String result = 'Ошибка параметров. Уточни запрос.';
         try {
           final args = jsonDecode(f['arguments']) as Json;
-          if (valid(name, args)) {
+          if (valid(name, args) && (name != 'remember' || memory.writable)) {
             final id = jsonEncode([
               name,
               for (final k in specs[name]!.keys) args[k],
@@ -311,4 +322,3 @@ class Router {
     throw 'Достигнут лимит вызовов.';
   }
 }
-
