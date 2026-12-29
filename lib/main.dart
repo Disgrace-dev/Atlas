@@ -1,6 +1,6 @@
 import 'plans.dart';
 import 'quick.dart';
-import 'system_links.dart';
+import 'message_text.dart';
 import 'personal.dart';
 import 'sources.dart';
 import 'setup.dart';
@@ -591,7 +591,7 @@ class _HomeState extends State<Home>
     builder: (_, text, _) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: text.isNotEmpty
-          ? Text(
+          ? messageText(
               text,
               style: TextStyle(
                 fontSize: const [15.0, 17.0, 20.0][fontChoice],
@@ -918,7 +918,7 @@ class _HomeState extends State<Home>
     return op == 'memory_delete' ? 'Забыл запись.' : 'Запись обновлена.';
   }
 
-  Future<void> openDesk([int page = 0]) async {
+  Future<void> openDesk() async {
     if (editing || busy || listening || picking) return;
     if (menuOpen) changeMenu(false);
     String? scenario;
@@ -929,7 +929,7 @@ class _HomeState extends State<Home>
         keyValue,
         memory?.firstName ?? '',
         (v) => scenario = v,
-        page: page,
+
         mini: overlay,
       );
     } finally {
@@ -1782,14 +1782,7 @@ class _HomeState extends State<Home>
                                     ], live: true),
                                     SizedBox(height: 18),
                                     Press(
-                                      () => plans(
-                                        context,
-                                        keyValue,
-                                        memory?.firstName ?? '',
-                                        (_) {},
-                                        page: 2,
-                                        mini: overlay,
-                                      ),
+                                      () => accessSheet(context, mini: overlay),
                                       Container(
                                         decoration: surfaceStyle(20),
                                         padding: const EdgeInsets.all(16),
@@ -1806,7 +1799,7 @@ class _HomeState extends State<Home>
                                             const SizedBox(width: 12),
                                             Expanded(
                                               child: Text(
-                                                'Доступы и сообщения',
+                                                'Доступы',
                                                 style: TextStyle(
                                                   color: ink,
                                                   fontWeight: FontWeight.w600,
@@ -1822,7 +1815,7 @@ class _HomeState extends State<Home>
                                         ),
                                       ),
                                     ),
-                                    SystemLinks(),
+
                                     group([
                                       Press(
                                         () async {
@@ -2142,7 +2135,7 @@ class _HomeState extends State<Home>
       final api = audioRequest = Router(keyValue);
       final interruption = interrupted = Completer<void>();
       player ??= AudioPlayer();
-      var rest = rows[index]['text'] as String;
+      var rest = spokenText(rows[index]['text'] as String);
       while (rest.isNotEmpty && audioId == id) {
         var end = min(rest.length, 900);
         if (rest.length > end) {
@@ -3354,8 +3347,9 @@ class _HomeState extends State<Home>
                   ],
                 ),
               if (row['image'] != null) ChatPhoto(row['image']),
-              SelectableText(
+              messageText(
                 text,
+                selectable: true,
                 style: AtlasType.body.copyWith(color: Colors.white),
               ),
             ],
@@ -3401,7 +3395,7 @@ class _HomeState extends State<Home>
             !MediaQuery.accessibleNavigationOf(context))
           WordAnswer(text, AtlasType.message, onStep: followAnswer)
         else
-          SelectableText(text, style: AtlasType.message),
+          messageText(text, selectable: true, style: AtlasType.message),
       ],
     );
   }
@@ -3451,7 +3445,7 @@ class _HomeState extends State<Home>
               pageBuilder: (_, a, b) => Setup(
                 connected: keyValue.isNotEmpty,
                 configure: connect,
-                permissions: () => openDesk(2),
+                permissions: () => accessSheet(context),
                 look: activeLook,
               ),
               transitionsBuilder: (_, a, b, child) => FadeTransition(
@@ -3517,6 +3511,7 @@ class _HomeState extends State<Home>
             child: AtlasIntro(
               onFinish: startAtlas,
               look: activeLook,
+              onSpark: () => unawaited(cue('spark')),
               onStart: () {
                 pendingTone = null;
                 unawaited(cue('start'));

@@ -5,7 +5,7 @@
 
 **Голосовой помощник для Android с памятью и 83 командами**
 
-[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v3.0.0/Atlas-3.0.0.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
+[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v3.1.0/Atlas-3.1.0.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
 
 <img src="docs/screens/Welcome.png" alt="Приветствие" width="30%"> &nbsp; <img src="docs/screens/Chat.png" alt="Команды в чате" width="30%"> &nbsp; <img src="docs/screens/Dialogue.png" alt="Голосовой диалог" width="30%">
 </div>
@@ -18,7 +18,7 @@
 
 **☰ → Планы → Сообщения**. Включите тихие сообщения и нажмите «Отправить пробное сообщение». Разверните уведомление и ответьте, не открывая Атлас. Можно отложить дело или отметить его готовым без сети. Свободные ответы через OpenRouter включаются отдельно.
 
-<img src="docs/screens/Silent.png" width="31%" alt="Тихий диалог"> <img src="docs/screens/Tasks.png" width="31%" alt="Списки"> <img src="docs/screens/Grants.png" width="31%" alt="Доступы">
+<img src="docs/screens/Silent.png" width="31%" alt="Тихий диалог"> <img src="docs/screens/Lists.png" width="31%" alt="Списки"> <img src="docs/screens/Grants.png" width="31%" alt="Доступы">
 
 Атлас может сам спросить о незавершённых делах и событиях. Вы задаёте часы, частоту и темы. [Как это работает и что получает модель](docs/guide.md#тихий-диалог).
 
@@ -44,7 +44,7 @@
 
 ## Установка
 
-1. Скачайте [Атлас 3.0.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v3.0.0) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
+1. Скачайте [Атлас 3.1.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v3.1.0) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
 2. После приветствия нажмите «Настроить» → «Подключить OpenRouter». Вставьте [ключ OpenRouter](https://openrouter.ai/keys) и нажмите «Сохранить ключ». Этот шаг можно отложить.
 3. Коснитесь сферы для диктовки или напишите сообщение. Чтобы вызывать Атлас поверх приложений, выберите его в Android как цифрового помощника по умолчанию. Жест зависит от устройства.
 
@@ -60,7 +60,7 @@
 
 Изначально я делал Jarvis для себя и долго решал, стоит ли выкладывать приложение. Поэтому первые версии я опубликовал на GitHub в один день, хотя разрабатывал их последовательно. С версии 2.1 помощник называется Атлас.
 
-[Все 20 выпусков и изменения](CHANGELOG.md) · [Исходники и инструкция по сборке](docs/guide.md#сборка)
+[Все выпуски и изменения](CHANGELOG.md) · [Исходники и инструкция по сборке](docs/guide.md#сборка)
 
 ---
 

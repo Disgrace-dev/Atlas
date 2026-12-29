@@ -15,9 +15,10 @@ class AtlasIntro extends StatefulWidget {
     super.key,
     required this.onFinish,
     this.onStart,
+    this.onSpark,
     this.look = const OrbLook(),
   });
-  final VoidCallback? onStart;
+  final VoidCallback? onStart, onSpark;
   final OrbLook look;
   final Future<void> Function() onFinish;
   @override
@@ -39,7 +40,12 @@ class _AtlasIntroState extends State<AtlasIntro> with TickerProviderStateMixin {
   );
   bool? reduced;
   bool leaving = false;
+  bool spark = false;
   void tick() {
+    if (!spark && !leaving && reduced == false && entrance.value >= .55) {
+      spark = true;
+      widget.onSpark?.call();
+    }
     if (entrance.value > .32 && !fired && reduced == false) {
       fired = true;
       HapticFeedback.lightImpact();

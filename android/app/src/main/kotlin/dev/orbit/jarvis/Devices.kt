@@ -116,6 +116,14 @@ object Devices {
                     "clear"->{Desk.clear(c,s);s.remove("topic");s.remove("name")}
                     "reset"->{Desk.clear(c,s);for(k in listOf("key","name","topic","follow","agenda","proactive","from","until","gap","summary"))s.remove(k);s.put("active",false)}
                     "add"-> Desk.create(s,str("kind"),str("text"),call.argument<Number>("due")?.toLong()?:0L,call.argument<Boolean>("daily")==true)
+                    "edit"->{
+                        val row=Desk.items(s).single{it.getString("id")==str("id")}
+                        require(row.getString("kind")==str("kind") && str("text").length in 1..500)
+                        val due=call.argument<Number>("due")?.toLong()?:0L
+                        row.put("text",str("text")).put("due",due).put("daily",call.argument<Boolean>("daily")==true)
+                        if(due>0)row.put("done",false)
+                        Desk.forgetRow(c,s,row.getString("id"))
+                    }
                     "delete","toggle"->{
                         val i=Desk.items(s).indexOfFirst{it.optString("id")==str("id")}
                         require(i>=0)

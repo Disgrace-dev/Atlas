@@ -1,3 +1,6 @@
+import 'system_links.dart';
+import 'quick.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dart:convert';
@@ -48,36 +51,42 @@ const grants = {
   'mic': ('Микрофон', 'Диктовка и голосовой диалог'),
   'torch': ('Камера', 'Фонарик и съёмка'),
 };
+Future<void> accessSheet(BuildContext context, {bool mini = false}) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _Desk('', '', (_) {}, true, mini),
+    );
 Future<void> plans(
   BuildContext context,
   String key,
   String name,
   ValueChanged<String> run, {
-  int page = 0,
   bool mini = false,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   backgroundColor: Colors.transparent,
-  builder: (_) => _Desk(key, name, run, page, mini),
+  builder: (_) => _Desk(key, name, run, false, mini),
 );
 
 class _Desk extends StatefulWidget {
-  const _Desk(this.token, this.name, this.run, this.page, this.mini);
+  const _Desk(this.token, this.name, this.run, this.accessOnly, this.mini);
   final String token, name;
   final ValueChanged<String> run;
-  final int page;
+  final bool accessOnly;
   final bool mini;
   @override
   State<_Desk> createState() => _DeskState();
 }
 
 class _DeskState extends State<_Desk> with WidgetsBindingObserver {
-  late int tab = widget.page;
+  int tab = 0;
   DeskMap data = {};
   String? notice;
   final text = TextEditingController();
-  int kind = 0, minutes = 15;
+
   bool granting = false;
   int revision = 0;
   @override
@@ -90,6 +99,10 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    for (final c in steps) {
+      c.dispose();
+    }
+    list.dispose();
     text.dispose();
     super.dispose();
   }
@@ -246,14 +259,14 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     block([
       toggle(
         'Тихие сообщения',
-        'Атлас пишет в шторку. Можно ответить, не открывая приложение. Без озвучки.',
+        'Получайте напоминания без звука и отвечайте прямо в уведомлении.',
         'active',
       ),
       if (data['active'] == true) ...[
         const Divider(),
         line(
           'Ответы ИИ',
-          widget.token.isEmpty ? 'Подключите OpenRouter в настройках.' : 'Для свободного разговора в уведомлении. «Готово» и «Через 15 минут» работают без сети.',
+          widget.token.isEmpty ? 'Подключите OpenRouter в настройках.' : 'Атлас ответит на ваш вопрос в той же шторке. «Готово» и «Через 15 минут» работают и без ИИ.',
           IgnorePointer(
             ignoring: widget.token.isEmpty,
             child: Liquid(
@@ -269,25 +282,25 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         }, main: true),
 
         toggle(
-          'Писать первым',
-          'По незавершённым делам, привычкам, покупкам и при низком заряде.',
+          'Атлас пишет первым',
+          'Атлас спросит, как идут дела из списков, или напомнит о зарядке при 15% и ниже.',
           'proactive',
           fallback: true,
         ),
         if (data['proactive'] != false) ...[
           toggle(
             'Спросить, как прошло',
-            'По фразам «Завтра у меня экзамен» или «Сегодня у меня встреча» в чате. Только при включённой памяти.',
+            'Напишите в чате «Завтра у меня экзамен». Завтра вечером Атлас спросит, как всё прошло. Включите автозапоминание в памяти.',
             'follow',
           ),
           toggle(
             'Утром и вечером',
-            'До трёх открытых дел в начале и конце выбранного периода.',
+            'В первый и последний час выбранного периода Атлас пришлёт до трёх незавершённых дел.',
             'summary',
           ),
           toggle(
             'Ближайшие встречи',
-            'По календарю, если разрешён доступ.',
+            'Атлас предупредит о встрече из календаря, если она начнётся в течение часа.',
             'agenda',
           ),
           OptionStrip(
@@ -297,13 +310,13 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
             (i) => refresh('config', {'from': 8 + i, 'until': 20 + i}),
           ),
           OptionStrip(
-            'Не чаще раза в',
+            'Минимальный перерыв',
             ['2 часа', '4 часа', '8 часов'],
             [2, 4, 8].indexOf(data['gap'] ?? 4),
             (i) => config('gap', [2, 4, 8][i]),
           ),
           Text(
-            'Заданные вручную напоминания приходят и в тихие часы. Android может задерживать доставку.',
+            'Эти ограничения действуют только на сообщения по инициативе Атласа. Ваши напоминания могут приходить в любое время.',
             style: TextStyle(color: muted, fontSize: 13),
           ),
         ],
@@ -344,9 +357,11 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         }, toggle: true),
       ),
     ]),
+    const SizedBox(height: 14),
+    const SystemLinks(),
     block([
       Text(
-        'Возможности Атласа',
+        'Разрешения Android',
         style: TextStyle(color: ink, fontWeight: FontWeight.w600, fontSize: 18),
       ),
       const SizedBox(height: 6),
@@ -394,124 +409,500 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       button('Управлять в Android', () => special('settings')),
     ]),
   ];
+  static const titles = [
+    'Задачи',
+    'Покупки',
+    'Заметки',
+    'Напоминания',
+    'Привычки',
+    'Сценарии',
+  ];
+  static const icons = [I.checklist, I.basket, I.note, I.bell, I.habit, I.bolt];
+  static const hues = [
+    0xff3886ed,
+    0xffdb7734,
+    0xffb98a18,
+    0xffe25168,
+    0xff1397a8,
+    0xff607798,
+  ];
+  static const hints = [
+    'Что нужно сделать?',
+    'Что купить?',
+    'Текст заметки',
+    'О чём напомнить?',
+    'Например, читать по 15 минут',
+    'Название сценария',
+  ];
+  static const help = [
+    'Нажмите на кружок, когда справитесь с делом.',
+    'Отмечайте покупки прямо в магазине.',
+    'Сохраняйте мысли, адреса и короткие записи.',
+    'Атлас напишет в шторку в выбранное время.',
+    'Атлас может спросить о привычке раз в день, если включено «Писать первым».',
+    'Введите по одной команде в каждой строке. Нажмите на молнию у сохранённого сценария, чтобы запустить его.',
+  ];
+  final steps = <TextEditingController>[];
+  void retire(TextEditingController c) {
+    Future<void>.delayed(const Duration(milliseconds: 350), c.dispose);
+  }
+
+  int kind = -1;
+  bool daily = false, saving = false;
+  String? editId;
+  DateTime? due;
+  List<DeskMap> rows(int i) => (data['rows'] as List? ?? [])
+      .where((r) => r['kind'] == groups[i])
+      .cast<DeskMap>()
+      .toList()
+      .reversed
+      .toList();
+  void resetForm() {
+    text.clear();
+    for (final c in steps) {
+      retire(c);
+    }
+    steps.clear();
+    daily = false;
+    due = null;
+    editId = null;
+    notice = null;
+  }
+
+  void select(int i) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      resetForm();
+      kind = i;
+      if (i == 5) steps.add(TextEditingController());
+    });
+  }
+
+  final list = ScrollController();
+  void edit(DeskMap row) {
+    setState(() {
+      resetForm();
+      editId = row['id'];
+      final raw = row['text'] as String;
+      text.text = kind == 5 ? raw.split('=').first.trim() : raw;
+      if (kind == 5) {
+        for (final v in raw.split('=').skip(1).join('=').split(';')) {
+          steps.add(TextEditingController(text: v.trim()));
+        }
+      }
+      if (kind == 3) {
+        daily = row['daily'] == true;
+        if ((row['due'] ?? 0) > 0) {
+          due = DateTime.fromMillisecondsSinceEpoch(row['due']);
+        }
+      }
+    });
+    if (list.hasClients) {
+      list.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: ease,
+      );
+    }
+  }
+
   Future<void> add() async {
-    final v = text.text.trim();
-    if (v.isEmpty) return;
-    if (kind == 5 && !v.contains('=')) {
-      info('Пример: Вечер = Включи фонарик; Громкость на 30%');
+    if (saving) return;
+    var v = text.text.trim();
+    if (v.isEmpty) {
+      info('Сначала заполните поле.');
+      return;
+    }
+    if (kind == 5) {
+      final commands = steps
+          .map((e) => e.text.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (v.contains('=') ||
+          commands.isEmpty ||
+          commands.any((e) => e.contains(';') || quickCommand(e) == null)) {
+        info(
+          'Используйте быстрые команды, например «Пауза» и «Громкость на 20%».',
+        );
+        return;
+      }
+      v = '$v = ${commands.join('; ')}';
+    }
+    if (v.length > 500) {
+      info('Сократите запись до 500 символов.');
       return;
     }
     if (kind == 3 && (data['active'] != true || data['allowed'] != true)) {
-      info('Сначала включите тихие сообщения.');
+      info('Включите «Тихие сообщения» на вкладке «Сообщения».');
       return;
     }
-    if (await refresh('add', {
+    if (kind == 3 && (due == null || !due!.isAfter(DateTime.now()))) {
+      info('Выберите время в будущем.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    saving = true;
+    final ok = await refresh(editId == null ? 'add' : 'edit', {
       'kind': groups[kind],
       'text': v,
-      'due': kind == 3
-          ? DateTime.now()
-                .add(Duration(minutes: minutes == 1439 ? 1440 : minutes))
-                .millisecondsSinceEpoch
-          : 0,
-      'daily': minutes == 1440 && kind == 3,
-    })) {
-      text.clear();
+      'due': due?.millisecondsSinceEpoch ?? 0,
+      'daily': daily,
+      if (editId != null) 'id': editId,
+    });
+    saving = false;
+    if (ok && mounted) select(kind);
+  }
+
+  String stamp(DateTime d) {
+    String pad(int n) => n.toString().padLeft(2, '0');
+    return '${pad(d.day)}.${pad(d.month)}.${d.year} · ${pad(d.hour)}:${pad(d.minute)}';
+  }
+
+  Future<void> chooseTime() async {
+    final now = DateTime.now(),
+        initial = due?.isAfter(DateTime.now()) == true
+            ? due!
+            : DateTime.now().add(const Duration(hours: 1));
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: now,
+      lastDate: DateTime(now.year + 5),
+    );
+    if (!mounted || date == null) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+    );
+    if (time != null && mounted) {
+      setState(
+        () => due = DateTime(
+          date.year,
+          date.month,
+          date.day,
+          time.hour,
+          time.minute,
+        ),
+      );
     }
   }
 
-  String date(int? n) {
-    if (n == null || n == 0) return '';
-    final d = DateTime.fromMillisecondsSinceEpoch(n);
-    return ' · ${d.day}.${d.month} в ${d.hour}:${d.minute.toString().padLeft(2, '0')}';
-  }
-
-  List<Widget> get tasks => [
-    block([
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (int i = 0; i < groups.length; i++)
-            button(groups[i], () => setState(() => kind = i), main: i == kind),
-        ],
+  Widget glyph(int i) => Container(
+    width: 38,
+    height: 38,
+    decoration: BoxDecoration(
+      color: Color(hues[i]).withValues(alpha: .16),
+      borderRadius: BorderRadius.circular(13),
+    ),
+    child: Center(
+      child: MotionIcon(
+        icons[i],
+        size: 21,
+        color: Color.lerp(Color(hues[i]), ink, dark.value ? .33 : .15)!,
       ),
-      TextField(
-        controller: text,
-        minLines: 1,
-        maxLines: 4,
-        maxLength: 480,
-        decoration: InputDecoration(
-          counterText: '',
-          hintText: kind == 5
-              ? 'Вечер = Пауза; Громкость на 20%'
-              : 'Что добавить?',
-          border: InputBorder.none,
-        ),
-      ),
-      if (kind == 3)
-        OptionStrip(
-          'Напомнить через',
-          ['15 мин', '1 ч', 'Завтра', 'Каждый день'],
-          minutes == 1440 ? 3 : [15, 60, 1439].indexOf(minutes),
-          (i) => setState(() => minutes = [15, 60, 1439, 1440][i]),
-        ),
-      button('Добавить', add, main: true),
-    ]),
-    for (final r in (data['rows'] as List? ?? []).reversed.where(
-      (r) => r['kind'] == groups[kind],
-    ))
-      block([
-        line(
-          r['text'],
-          (r['done'] == true ? 'Выполнено' : r['kind']) + date(r['due']),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+    ),
+  );
+  Widget category(int i) {
+    final all = rows(i);
+    final open = all.where((r) => r['done'] != true).toList();
+    final count = i == 2 ? all.length : open.length;
+    return Expanded(
+      child: Press(
+        () => select(i),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: surfaceStyle(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Press(
-                () {
-                  if (kind == 5) {
-                    widget.run(r['text']);
-                    Navigator.pop(context);
-                  } else {
-                    refresh('toggle', {'id': r['id']});
-                  }
-                },
-                SizedBox.square(
-                  dimension: 42,
-                  child: MotionIcon(
-                    kind == 5
-                        ? I.bolt
-                        : r['done'] == true
-                        ? I.done
-                        : I.ring,
-                    size: 22,
-                    color: blue,
+              Row(
+                children: [
+                  glyph(i),
+                  const Spacer(),
+                  Text(
+                    '$count',
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 23,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                titles[i],
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 16,
+                  letterSpacing: -.35,
                 ),
               ),
-              Press(
-                () async {
-                  if (await confirm(
-                            context,
-                            'Удалить запись?',
-                            r['text'],
-                            'Удалить',
-                          ) ==
-                          true &&
-                      mounted) {
-                    await refresh('delete', {'id': r['id']});
-                  }
-                },
-                SizedBox.square(
-                  dimension: 42,
-                  child: MotionIcon(I.trash, size: 20, color: muted),
-                ),
+              const SizedBox(height: 3),
+              Text(
+                open.isEmpty
+                    ? (all.isEmpty
+                          ? const [
+                              'Дела на день',
+                              'Что купить',
+                              'Идеи и записи',
+                              'По времени',
+                              'На каждый день',
+                              'Цепочки команд',
+                            ][i]
+                          : 'Всё готово')
+                    : open.first['text'].toString().split('=').first,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: muted),
               ),
             ],
           ),
         ),
-      ]),
-  ];
+      ),
+    );
+  }
+
+  Widget action(
+    String label,
+    String icon,
+    VoidCallback onTap, {
+    Color? color,
+  }) => Semantics(
+    label: label,
+    button: true,
+    child: Press(
+      onTap,
+      SizedBox.square(
+        dimension: 44,
+        child: Center(child: MotionIcon(icon, size: 20, color: color ?? blue)),
+      ),
+    ),
+  );
+  Widget inputBox(
+    TextEditingController c,
+    String hint, {
+    int lines = 1,
+    int max = 480,
+  }) => TextField(
+    controller: c,
+    minLines: 1,
+    maxLines: lines,
+    maxLength: max,
+    style: TextStyle(color: ink, fontSize: 16),
+    decoration: InputDecoration(
+      counterText: '',
+      filled: true,
+      fillColor: paper,
+      hintText: hint,
+      hintStyle: TextStyle(color: muted, fontSize: 15),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
+      ),
+    ),
+  );
+  Widget form() => block([
+    inputBox(
+      text,
+      hints[kind],
+      lines: kind == 2 ? 7 : 2,
+      max: kind == 5 ? 50 : 480,
+    ),
+    if (kind == 5) ...[
+      for (int i = 0; i < steps.length; i++)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: inputBox(
+                  steps[i],
+                  i == 0 ? '1. Например, Пауза' : '${i + 1}. Громкость на 20%',
+                  max: 180,
+                ),
+              ),
+              if (steps.length > 1)
+                action(
+                  'Убрать шаг',
+                  I.close,
+                  () => setState(() => retire(steps.removeAt(i))),
+                  color: muted,
+                ),
+            ],
+          ),
+        ),
+      if (steps.length < 8)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: button(
+            'Добавить шаг',
+            () => setState(() => steps.add(TextEditingController())),
+          ),
+        ),
+    ],
+    if (kind == 3) ...[
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          for (final n in [15, 60, 1440])
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: button(
+                  n == 15
+                      ? '+15 мин'
+                      : n == 60
+                      ? '+1 ч'
+                      : 'Завтра',
+                  () => setState(
+                    () => due = DateTime.now().add(Duration(minutes: n)),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      Press(
+        chooseTime,
+        line(
+          due == null ? 'Дата и время' : stamp(due!),
+          '',
+          MotionIcon(I.calendar, size: 21, color: blue),
+        ),
+      ),
+      line(
+        'Каждый день',
+        '',
+        Liquid(
+          daily ? 1 : 0,
+          (v) => setState(() => daily = v > .5),
+          toggle: true,
+        ),
+      ),
+    ],
+    const SizedBox(height: 12),
+    Row(
+      children: [
+        if (editId != null) ...[
+          button('Отмена', () => select(kind)),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: button(
+            editId == null ? 'Добавить' : 'Сохранить',
+            saving ? null : add,
+            main: true,
+          ),
+        ),
+      ],
+    ),
+  ]);
+  Widget item(DeskMap r) {
+    final done = r['done'] == true;
+    final raw = r['text'] as String;
+    final hint = kind == 5
+        ? raw.split('=').skip(1).join('=').trim().replaceAll('; ', ' → ')
+        : kind == 3 && (r['due'] ?? 0) > 0
+        ? stamp(DateTime.fromMillisecondsSinceEpoch(r['due'])) +
+              (r['daily'] == true ? ' · ежедневно' : '')
+        : '';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          if (kind == 5)
+            action('Запустить', I.bolt, () {
+              widget.run(raw);
+              Navigator.pop(context);
+            })
+          else if (kind != 2)
+            action(
+              done ? 'Вернуть' : 'Выполнено',
+              done ? I.verified : I.ring,
+              () => refresh('toggle', {'id': r['id']}),
+              color: done ? blue : muted,
+            ),
+          Expanded(
+            child: Press(
+              () => edit(r),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      kind == 5 ? raw.split('=').first.trim() : raw,
+                      style: TextStyle(
+                        color: done ? muted : ink,
+                        fontSize: 16,
+                        decoration: done ? TextDecoration.lineThrough : null,
+                      ),
+                    ),
+                    if (hint.isNotEmpty)
+                      Text(hint, style: TextStyle(color: muted, fontSize: 13)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          action('Удалить', I.trash, () async {
+            if (await confirm(context, 'Удалить запись?', raw, 'Удалить') ==
+                    true &&
+                mounted) {
+              if (editId == r['id']) select(kind);
+              await refresh('delete', {'id': r['id']});
+            }
+          }, color: muted),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> get tasks {
+    if (kind < 0) {
+      return [
+        for (int i = 0; i < titles.length; i += 2)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                category(i),
+                const SizedBox(width: 12),
+                category(i + 1),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Text(
+            'Откройте список, чтобы добавить запись или изменить её.',
+            style: TextStyle(color: muted, fontSize: 14),
+          ),
+        ),
+      ];
+    }
+    final all = rows(kind);
+    return [
+      const SizedBox(height: 12),
+      Text(
+        help[kind],
+        style: TextStyle(fontSize: 14, color: muted, height: 1.35),
+      ),
+      form(),
+      if (all.isNotEmpty)
+        block([
+          for (final r in all) ...[
+            if (r != all.first) const Divider(height: 1),
+            item(r),
+          ],
+        ]),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedPadding(
     duration: const Duration(milliseconds: 220),
@@ -537,27 +928,74 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
                 ),
               ),
               const SizedBox(height: 14),
-              OptionStrip(
-                'Планы',
-                ['Сообщения', 'Списки', 'Доступы'],
-                tab,
-                (i) => setState(() {
-                  tab = i;
-                  notice = null;
-                }),
-              ),
+              if (widget.accessOnly)
+                Text(
+                  'Доступы',
+                  style: TextStyle(
+                    color: ink,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 21,
+                  ),
+                )
+              else if (tab == 1 && kind >= 0)
+                Row(
+                  children: [
+                    Press(
+                      () => select(-1),
+                      Row(
+                        children: [
+                          RotatedBox(
+                            quarterTurns: 1,
+                            child: MotionIcon(
+                              I.chevron_down,
+                              size: 18,
+                              color: blue,
+                            ),
+                          ),
+                          Text(
+                            'Списки',
+                            style: TextStyle(color: blue, fontSize: 16),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        titles[kind],
+                        style: TextStyle(
+                          color: ink,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 21,
+                        ),
+                      ),
+                    ),
+                    glyph(kind),
+                  ],
+                )
+              else
+                OptionStrip(
+                  'Планы',
+                  ['Сообщения', 'Списки'],
+                  tab,
+                  (i) => setState(() {
+                    tab = i;
+                    notice = null;
+                  }),
+                ),
               if (notice != null) Text(notice!, style: TextStyle(color: blue)),
               Expanded(
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 220),
                   child: ListView(
-                    key: ValueKey(tab),
+                    controller: kind >= 0 ? list : null,
+                    key: ValueKey((tab, kind)),
                     padding: const EdgeInsets.only(bottom: 28),
-                    children: tab == 0
+                    children: widget.accessOnly
+                        ? permissions
+                        : tab == 0
                         ? alerts
-                        : tab == 1
-                        ? tasks
-                        : permissions,
+                        : tasks,
                   ),
                 ),
               ),

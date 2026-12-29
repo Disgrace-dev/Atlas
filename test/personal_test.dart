@@ -161,7 +161,7 @@ void main() {
     await tap(find.text('Океан'));
     await move(find.text('Чат'), .05);
     await snap('Style');
-    await move(find.text('Настройки Android'), .25);
+    await move(find.text('Доступы'), .25);
     await snap('AndroidLinks');
     await tap(find.bySemanticsLabel('Сохранить'));
     final v = Personal(prefs.getString(Personal.key));

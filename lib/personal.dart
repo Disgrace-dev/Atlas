@@ -11,6 +11,7 @@ import 'suggestions.dart';
 
 const soundNames = {
   'arrival': 'Появление сферы в интро',
+  'spark': 'Сияние звезды в интро',
   'start': 'Переход из интро',
   'summon': 'Вызов помощника',
   'send': 'Отправка сообщения',

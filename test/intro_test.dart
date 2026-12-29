@@ -108,6 +108,14 @@ void main() {
     await t.pump();
     expect(find.text('Пропустить'), findsOneWidget);
     if (const bool.fromEnvironment('INTRO')) await snap('setup', 2);
+    await t.pump(const Duration(milliseconds: 800));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Доступы'), findsWidgets);
+    expect(find.text('Списки'), findsNothing);
+    expect(find.text('Слушать «Атлас»'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
     await t.tap(find.text('Помощник по умолчанию'));
     await t.pump();
     expect(launches, 1);

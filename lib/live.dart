@@ -1,3 +1,5 @@
+import 'message_text.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -225,7 +227,7 @@ class _WordAnswerState extends State<WordAnswer> {
 
   @override
   Widget build(BuildContext context) => end >= widget.text.length
-      ? SelectableText(widget.text, style: widget.style)
+      ? messageText(widget.text, selectable: true, style: widget.style)
       : GestureDetector(
           onTap: () {
             timer?.cancel();
@@ -233,7 +235,10 @@ class _WordAnswerState extends State<WordAnswer> {
             widget.onStep();
             widget.done?.call();
           },
-          child: Text(widget.text.substring(0, end), style: widget.style),
+          child: messageText(
+            widget.text.substring(0, end),
+            style: widget.style,
+          ),
         );
 }
 

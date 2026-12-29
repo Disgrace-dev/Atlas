@@ -59,7 +59,12 @@ void main() {
       if (call.method != 'desk') return null;
       final args = call.arguments as Map;
       calls.add(args['op']);
-      if (args['op'] == 'add') data['rows'].add(args);
+      if (args['op'] == 'add') {
+        data['rows'].add({...args, 'id': 'r1'});
+      }
+      if (args['op'] == 'edit') {
+        data['rows'][0] = args;
+      }
       return jsonEncode(data);
     });
     final font = FontLoader('Inter')
@@ -107,13 +112,53 @@ void main() {
     await snap('Silent');
     await tap('Отправить пробное сообщение');
     expect(calls, contains('sample'));
+    expect(find.text('Доступы'), findsNothing);
     await tap('Списки');
+    await snap('Lists');
+    await tap('Задачи');
     await t.enterText(find.byType(EditableText).last, 'Проверить почту');
     await tap('Добавить');
     expect(find.text('Проверить почту'), findsOneWidget);
     await snap('Tasks');
+    await tap('Проверить почту');
+    await t.enterText(find.byType(EditableText).last, 'Ответить на письмо');
+    await tap('Сохранить');
+    expect(find.text('Ответить на письмо'), findsOneWidget);
+    expect(find.text('Проверить почту'), findsNothing);
+    await tap('Списки');
+    await tap('Напоминания');
+    await tap('+15 мин');
+    await snap('Reminder');
+    await tap('Списки');
+    await tap('Сценарии');
+    await tap('Добавить шаг');
+    await snap('Scenario');
+    await t.binding.handlePopRoute();
+    await settle();
+    await t.tap(find.bySemanticsLabel('Настройки'));
+    await settle();
     await tap('Доступы');
     await snap('Grants');
-    expect(find.text('Настроить всё'), findsOneWidget);
+    expect(find.text('Разрешения Android'), findsOneWidget);
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: Atlas(
+          key: UniqueKey(),
+          keyValue: 'test',
+          prefs: prefs,
+          saved: jsonEncode([
+            {'role': 'user', 'text': 'Какая погода в *Брянске*?'},
+            {
+              'role': 'assistant',
+              'text': '**Сегодня**\nТемпература −1…0 °C. Ветер до 12 км/ч.\n\n_На дорогах возможна гололедица._',
+            },
+            {'role': 'user', 'text': 'Выйду ~в восемь~ в *девять*.'},
+          ]),
+        ),
+      ),
+    );
+    await settle();
+    await snap('Formatting');
   });
 }

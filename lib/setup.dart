@@ -268,6 +268,25 @@ class Setup extends StatefulWidget {
 class _SetupState extends State<Setup> with WidgetsBindingObserver {
   late bool connected = widget.connected;
   bool chosen = false;
+  bool shown=false;
+  bool accessOpened=false;
+  @override
+  void didChangeDependencies(){
+    super.didChangeDependencies();
+    if(shown || widget.permissions==null)return;
+    shown=true;
+    final route=ModalRoute.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if(!mounted)return;
+      await Future<void>.delayed(const Duration(milliseconds:700));
+      if(mounted && route?.isCurrent==true && !accessOpened)openAccess();
+    });
+  }
+  void openAccess() {
+    accessOpened = true;
+    widget.permissions?.call();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -406,10 +425,10 @@ class _SetupState extends State<Setup> with WidgetsBindingObserver {
                   if (widget.permissions != null) ...[
                     const SizedBox(height: 12),
                     row(
-                      I.calendar,
-                      'Планы и доступы',
-                      'Подключи нужные функции и тихие сообщения.',
-                      widget.permissions,
+                      I.lock,
+                      'Доступы',
+                      'Выбери, к чему у Атласа будет доступ на телефоне.',
+                      openAccess,
                     ),
                   ],
                   const SizedBox(height: 26),
