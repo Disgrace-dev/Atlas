@@ -156,6 +156,8 @@ void main() {
     await snap('Deck');
     await tap(find.text('Чат'));
     await tap(find.text('Подробно'));
+    await move(find.text('Системный промт'), .13);
+    await snap('Length');
     await tap(find.text('Океан'));
     await move(find.text('Чат'), .05);
     await snap('Style');

@@ -9,7 +9,7 @@ class Probe extends Router {
   final models = <String>[];
   @override
   Future<Json> chat(String model, List<Json> messages, bool tools) async {
-    expect(tools, isTrue);
+    expect(tools, messages.last['content'] != 'Объясни, почему небо голубое');
     models.add(model);
     if (model == fast) {
       throw 'busy';

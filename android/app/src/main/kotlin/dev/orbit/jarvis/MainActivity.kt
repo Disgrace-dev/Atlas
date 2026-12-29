@@ -154,8 +154,65 @@ class MainActivity : FlutterActivity() {
         if(localSpeech.active || recognizer!=null){endSpeech();bridge.invokeMethod("failure","Запись остановлена")}
         super.onStop()
     }
+    private var afterGrant: (() -> Unit)? = null
+
+    private fun withGrant(permissions: Array<String>, reply: MethodChannel.Result, action: () -> String) {
+        if (afterGrant != null) {
+            reply.success("Уже ожидается ответ на запрос Android.")
+            return
+        }
+        val finish = {
+            val granted = permissions.all { checkSelfPermission(it) == 0 }
+            val message = if (!granted) "Нет разрешения Android. Действие отменено."
+                else try { action() } catch (_: Exception) { "Не удалось выполнить действие на телефоне." }
+            reply.success(message)
+        }
+        if (permissions.all { checkSelfPermission(it) == 0 }) finish()
+        else {
+            afterGrant = finish
+            try { requestPermissions(permissions, 754) }
+            catch (e: Exception) { afterGrant = null; throw e }
+        }
+    }
+
+    private fun addEvent(call: io.flutter.plugin.common.MethodCall): String {
+        val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.US)
+        format.isLenient = false
+        val start = format.parse(call.argument<String>("start")!!)!!.time
+        val end = start + call.argument<Int>("minutes")!! * 60000L
+        val title = call.argument<String>("title")!!
+        val writable = mutableListOf<Long>()
+        contentResolver.query(CalendarContract.Calendars.CONTENT_URI,
+            arrayOf(CalendarContract.Calendars._ID),
+            "${CalendarContract.Calendars.VISIBLE}=1 AND ${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL}>=?", arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString()), null)?.use {
+            while (it.moveToNext()) writable.add(it.getLong(0))
+        }
+        if (writable.size != 1) {
+            startActivity(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                .putExtra(CalendarContract.Events.TITLE, title)
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end))
+            return "Выберите календарь и сохраните событие в открытом окне."
+        }
+        val values = android.content.ContentValues().apply {
+            put(CalendarContract.Events.CALENDAR_ID, writable.single())
+            put(CalendarContract.Events.TITLE, title)
+            put(CalendarContract.Events.DTSTART, start)
+            put(CalendarContract.Events.DTEND, end)
+            put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().id)
+        }
+        return if (contentResolver.insert(CalendarContract.Events.CONTENT_URI, values) != null)
+            "Событие добавлено в календарь." else "Не удалось сохранить событие."
+    }
+
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray){
         super.onRequestPermissionsResult(code,permissions,results)
+        if (code == 754) {
+            val finish = afterGrant
+            afterGrant = null
+            finish?.invoke()
+            return
+        }
         if(code==742 && pending){
             pending=false
             if(results.firstOrNull()==0) beginSpeech() else bridge.invokeMethod("failure","Разрешите доступ к микрофону")
@@ -216,6 +273,20 @@ class MainActivity : FlutterActivity() {
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "dial" -> {
+                        val number = call.argument<String>("number").orEmpty()
+                        if (!number.matches(Regex("[+]?[0-9]{3,15}"))) {
+                            result.success("Некорректный номер. Вызов отменён.")
+                        } else if (android.telephony.PhoneNumberUtils.isEmergencyNumber(number)) {
+                            startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+                            result.success("Экстренный вызов нужно подтвердить в приложении телефона.")
+                        } else withGrant(arrayOf(android.Manifest.permission.CALL_PHONE), result) {
+                            startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+                            "Вызов на номер $number передан телефону."
+                        }
+                    }
+                    "create_event" -> withGrant(arrayOf(android.Manifest.permission.READ_CALENDAR,
+                        android.Manifest.permission.WRITE_CALENDAR), result) { addEvent(call) }
                     "source" -> {
                         val url=call.arguments as String
                         require(Regex("https://ru[.]wikipedia[.]org/[?]curid=[0-9]+").matches(url))
@@ -382,25 +453,15 @@ class MainActivity : FlutterActivity() {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, call.argument<String>("text")!!)
                             }, "Поделиться")
-                            "create_event" -> {
-                                val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.US)
-                                format.isLenient = false
-                                val start = format.parse(call.argument<String>("start")!!)!!.time
-                                val minutes = call.argument<Int>("minutes")!!
-                                Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                                    .putExtra(CalendarContract.Events.TITLE,call.argument<String>("title")!!)
-                                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,start)
-                                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME,start + minutes * 60000L)
-                            }
                             "timer" -> Intent(AlarmClock.ACTION_SET_TIMER)
                                 .putExtra(AlarmClock.EXTRA_LENGTH,call.argument<Int>("seconds")!!)
-                                .putExtra(AlarmClock.EXTRA_SKIP_UI,false)
+                                .putExtra(AlarmClock.EXTRA_SKIP_UI,true)
                             "alarm" -> Intent(AlarmClock.ACTION_SET_ALARM)
                                 .putExtra(AlarmClock.EXTRA_HOUR,call.argument<Int>("hour")!!)
                                 .putExtra(AlarmClock.EXTRA_MINUTES,call.argument<Int>("minute")!!)
-                                .putExtra(AlarmClock.EXTRA_SKIP_UI,false)
+                                .putExtra(AlarmClock.EXTRA_SKIP_UI,true)
                             "maps" -> Intent(Intent.ACTION_VIEW,Uri.parse("geo:0,0?q="+Uri.encode(call.argument<String>("place")!!)))
-                            "dial" -> Intent(Intent.ACTION_DIAL, Uri.fromParts("tel",call.argument<String>("number")!!,null))
+
                             "camera" -> Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
                             "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
                             "calendar" -> Intent(Intent.ACTION_VIEW,Uri.parse("content://com.android.calendar/time/"+System.currentTimeMillis()))
@@ -411,7 +472,8 @@ class MainActivity : FlutterActivity() {
                         startActivity(i)
                         result.success(when (call.method) {
                             "email_draft", "sms_draft", "share_text" -> "Открыто окно Android. Пользователь сам отправляет текст."
-                            "create_event" -> "Открыт черновик. Для сохранения нужно подтвердить событие в календаре."
+                            "alarm" -> "Команда установки будильника передана в Часы."
+                            "timer" -> "Команда запуска таймера передана в Часы."
                             else -> "Запрос передан Android. Завершение действия не проверено."
                         })
                     }

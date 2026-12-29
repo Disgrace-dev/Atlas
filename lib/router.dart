@@ -1,3 +1,4 @@
+import 'stream_reply.dart';
 import 'sources.dart';
 import 'actions.dart';
 
@@ -60,7 +61,7 @@ const labels = {
   'alarm': 'Будильник',
   'maps': 'Поиск на карте',
   'wifi': 'Настройки Wi-Fi',
-  'dial': 'Набор номера',
+  'dial': 'Телефонный звонок',
   'calculate': 'Калькулятор',
 };
 const shortText = {'type': 'string', 'maxLength': 180};
@@ -137,7 +138,7 @@ const descriptions = {
   'open_app': 'Открыть установленное приложение по названию на значке, например Telegram. Не передавай URL или имя пакета.',
   'sms_draft': 'Подготовить SMS только на указанный пользователем номер. Отправляет сам пользователь.',
   'share_text': 'Открыть меню Android «Поделиться» с текстом. Получателя выбирает пользователь.',
-  'create_event': 'Открыть черновик встречи в календаре, сохраняет пользователь. Пересчитай относительную дату по местному времени. Без указанной длительности используй 60 минут.',
+  'create_event': 'Добавить событие в календарь телефона. Пересчитай относительную дату по местному времени. Без указанной длительности используй 60 минут.',
   'get_volume': 'Узнать текущую громкость мультимедиа телефона в процентах',
   'set_volume': 'Установить громкость мультимедиа телефона в процентах. Не меняет громкость звонка или настройки Атласа.',
   'storage': 'Узнать доступное место во внутреннем хранилище телефона',
@@ -152,10 +153,11 @@ const descriptions = {
   'clock': 'Текущая дата и время на телефоне',
   'battery': 'Узнать процент заряда и статус зарядки телефона',
   'wifi': 'Открыть настройки Wi-Fi, без переключения',
-  'timer': 'Передать длительность таймера в секундах в Часы',
-  'alarm': 'Запросить будильник в Часах, местное время, 24 часа',
+  'timer': 'Запустить таймер с длительностью в секундах',
+  'alarm': 'Установить будильник, местное время, 24 часа',
   'maps': 'Открыть поиск места или адреса в картах',
-  'dial': 'Открыть номер в звонилке без звонка. Только явно указанный номер',
+  'dial':
+      'Позвонить по прямо указанному пользователем номеру. Не угадывай номер',
   'calculate': 'Выполнить арифметическую операцию a op b',
 };
 final functions = [
@@ -227,6 +229,7 @@ class Router {
 
   Router(this.key, [this.extra = '', this.memory = const Memory()]);
   bool semantic = false;
+  void Function(String)? onPartial;
   Future<String> recallContext(String query) async {
     final entries = memory.conversations;
     final fallback = memory.recall(query);
@@ -242,7 +245,7 @@ class Router {
         'model': 'nvidia/nemotron-3.5-embed-8b:free',
         'input': [query, ...entries],
         'encoding_format': 'float',
-      }).timeout(const Duration(seconds: 5));
+      }).timeout(const Duration(milliseconds: 1250));
       final data =
           (jsonDecode(utf8.decode(bytes))['data'] as List).cast<Map>().toList()
             ..sort((a, b) => (a['index'] as int).compareTo(b['index'] as int));
@@ -388,7 +391,7 @@ class Router {
 
   Future<Uint8List> post(String path, Json body) async {
     final client = _active = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
+      ..connectionTimeout = const Duration(seconds: 10);
     try {
       final req = await client.postUrl(
         Uri.https('openrouter.ai', '/api/v1/$path'),
@@ -397,13 +400,16 @@ class Router {
       req.headers.set('Authorization', 'Bearer $key');
       req.headers.contentType = ContentType.json;
       req.add(utf8.encode(jsonEncode(safeBody(body))));
-      final res = await req.close().timeout(const Duration(seconds: 90));
+      final res = await req.close().timeout(
+        Duration(seconds: body['model'] == fast ? 10 : 60),
+      );
       if (res.statusCode != 200) {
         throw switch (res.statusCode) {
-          400 ||
-          413 ||
-          415 ||
-          422 when !body.containsKey('tools') && path == 'chat/completions' => 'Модель отклонила запрос с вложением. Попробуйте файл меньшего размера.',
+          400 || 413 || 415 || 422
+              when !body.containsKey('tools') &&
+                  path == 'chat/completions' &&
+                  (body['messages'] as List).last['content'] is List =>
+            'Модель отклонила запрос с вложением. Попробуйте файл меньшего размера.',
           503 || 502 => 'Сервис модели временно недоступен. Повторите позже.',
           401 => 'Проверьте API-ключ в настройках.',
           429 => 'Лимит бесплатной модели. Повторите позже.',
@@ -417,6 +423,22 @@ class Router {
           res.headers.contentType?.mimeType == 'application/json') {
         throw 'Нет аудио от Fish Audio.';
       }
+      if (body['stream'] == true &&
+          res.headers.contentType?.mimeType == 'text/event-stream') {
+        final message = await readReply(
+          res.timeout(const Duration(seconds: 30)),
+          (v) => onPartial?.call(redact(v)),
+        );
+        return Uint8List.fromList(
+          utf8.encode(
+            jsonEncode({
+              'choices': [
+                {'message': message},
+              ],
+            }),
+          ),
+        );
+      }
       final bytes = BytesBuilder(copy: false);
       await for (final b in res.timeout(const Duration(seconds: 40))) {
         bytes.add(b);
@@ -424,7 +446,7 @@ class Router {
       return bytes.takeBytes();
     } finally {
       client.close(force: true);
-      _active = null;
+      if (identical(_active, client)) _active = null;
     }
   }
 
@@ -440,7 +462,8 @@ class Router {
         await post('chat/completions', {
           'model': model,
           'messages': messages,
-          'max_tokens': 3000,
+          'max_tokens': model == fast ? 768 : 3000,
+          if (onPartial != null && model != fast) 'stream': true,
           if (tools) ...{
             'tools': activeTools,
             'tool_choice': 'auto',
@@ -475,20 +498,31 @@ class Router {
       },
       ...history,
     ];
-    // VL still receives the full tool list when the local hint misses an action.
+
     final request =
         history.lastOrNull?['content']?.toString().toLowerCase() ?? '';
     final actionHint = RegExp(
       r'(открой|запусти|запомни|сохрани|поставь|установи|включи|выключи|найди|поищи|покажи|позвони|набери|напиши смс|отправь|добавь|поделись|построй|рассчитай|посчитай|таймер|будильник|заряд|батаре|громкост|маршрут|сколько времени|который час|время и заряд|яркост|вайфай|блютуз)',
     ).hasMatch(request);
+    final plain =
+        !actionHint &&
+        RegExp(
+          r'^(?:привет[!. ]*$|расскажи,? |объясни,? |обьясни,? |сочини |напиши (?:стих|текст|рассказ|сочинение)|почему |что такое |кто такой |переведи текст )',
+        ).hasMatch(request);
     final seen = <String>{};
     for (int i = 0; i <= 3; i++) {
       var route = lightning && actionHint && i == 0;
       Json msg;
       try {
-        msg = await chat(route ? fast : vl, messages, i < 3);
-      } catch (_) {
-        if (!route) rethrow;
+        msg = await chat(route ? fast : vl, messages, !plain && i < 3);
+      } catch (error) {
+        if (!route ||
+            [
+              'Проверьте API-ключ в настройках.',
+              'Лимит бесплатной модели. Повторите позже.',
+            ].contains(error)) {
+          rethrow;
+        }
         route = false;
         msg = await chat(vl, messages, true);
       }
@@ -501,7 +535,7 @@ class Router {
         }
         return redact(answer);
       }
-      if (i == 3) break;
+      if (i == 3 || plain) break;
       messages.add({
         'role': 'assistant',
         'content': msg['content'],

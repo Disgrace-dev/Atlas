@@ -111,7 +111,8 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Отправить'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('API-ключ OpenRouter'), findsOneWidget);
+    expect(find.text('API-ключ OpenRouter'), findsNothing);
+    expect(find.text('Разрешить'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

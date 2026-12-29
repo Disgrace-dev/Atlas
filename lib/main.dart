@@ -1,3 +1,4 @@
+import 'quick.dart';
 import 'system_links.dart';
 import 'personal.dart';
 import 'sources.dart';
@@ -543,6 +544,73 @@ class _HomeState extends State<Home>
   final rows = <Json>[], history = <Json>[];
   Uint8List? photo;
   bool busy = false;
+  final partial = ValueNotifier<String>('');
+  Timer? pulseTimer;
+  String incoming = '';
+  void streamText(String value) {
+    if (!mounted) return;
+    incoming = value;
+    if (!value.startsWith(partial.value) || value.isEmpty) partial.value = '';
+    if (pulseTimer != null || value.isEmpty) return;
+    void tick() {
+      final rest = incoming.substring(partial.value.length);
+      if (rest.isEmpty) {
+        pulseTimer?.cancel();
+        pulseTimer = null;
+        return;
+      }
+      final units = typing == 2
+          ? RegExp(r'\s*\S+|\s+$').allMatches(rest).map((m) => m[0]!)
+          : rest.characters;
+      final step = typing == 2
+          ? (rest.length / 30).ceil()
+          : (rest.length / 8).ceil();
+      partial.value += units.take(step).join();
+      followAnswer();
+    }
+
+    tick();
+    pulseTimer = Timer.periodic(
+      Duration(milliseconds: personal.interval(typing == 2)),
+      (_) => tick(),
+    );
+  }
+
+  void finishStream() {
+    pulseTimer?.cancel();
+    pulseTimer = null;
+    incoming = '';
+    partial.value = '';
+  }
+
+  Widget pendingAnswer() => ValueListenableBuilder<String>(
+    valueListenable: partial,
+    builder: (_, text, _) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: text.isNotEmpty
+          ? Text(
+              text,
+              style: TextStyle(
+                fontSize: const [15.0, 17.0, 20.0][fontChoice],
+                height: 1.45,
+                letterSpacing: -.22,
+              ),
+            )
+          : Row(
+              children: [
+                const CupertinoActivityIndicator(),
+                Text(
+                  vision == null
+                      ? '   Думаю…'
+                      : rows.last['file'] != null
+                      ? '   Читаю файл…'
+                      : '   Рассматриваю фото…',
+                  style: TextStyle(color: muted),
+                ),
+              ],
+            ),
+    ),
+  );
   Router? vision;
   OrbLook get activeLook => personal.lookWith(accentIndex.value);
   late Personal personal = Personal(widget.prefs.getString(Personal.key));
@@ -600,6 +668,8 @@ class _HomeState extends State<Home>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    pulseTimer?.cancel();
+    partial.dispose();
     forgetCopies();
     vision?.cancel();
     offer?.cancel();
@@ -1443,6 +1513,19 @@ class _HomeState extends State<Home>
                                     SizedBox(height: 16),
                                     group([
                                       PromptPreview(basePrompt),
+                                      const SizedBox(height: 16),
+                                      OptionStrip(
+                                        'Длина ответов ИИ',
+                                        const [
+                                          'Кратко',
+                                          'По задаче',
+                                          'Подробно',
+                                        ],
+                                        draftStyle.index('length', 1),
+                                        (v) => update(
+                                          () => draftStyle.data['length'] = v,
+                                        ),
+                                      ),
                                       Padding(
                                         padding: EdgeInsets.only(
                                           top: 16,
@@ -1955,6 +2038,7 @@ class _HomeState extends State<Home>
       a = {...a, 'fact': Memory.contextualFact(a['fact'], question)};
     }
     final detail = switch (name) {
+      'dial' => "Позвонить на ${a['number']}?",
       'set_volume' => "Мультимедиа · ${a['percent']}%",
       'sms_draft' => "${a['number']}\n${a['text']}",
       'create_event' =>
@@ -1987,6 +2071,12 @@ class _HomeState extends State<Home>
         }
         final reason = memory!.check(a['fact'], question);
         if (reason != null) return finish(reason);
+      }
+      if (name == 'dial' &&
+          quickCommand(question)?.$2['number'] != a['number']) {
+        return finish(
+          'Для звонка скажите «Позвони» и укажите номер полностью.',
+        );
       }
       if (access[name] ?? true) {
         unawaited(cue('confirm'));
@@ -2075,7 +2165,10 @@ class _HomeState extends State<Home>
     final explicitName = image == null && document == null
         ? Memory.requestedName(question)
         : null;
-    if (keyValue.isEmpty && explicitName == null) {
+    final direct = image == null && document == null
+        ? quickCommand(question)
+        : null;
+    if (keyValue.isEmpty && explicitName == null && direct == null) {
       await connect(context);
       if (keyValue.isEmpty || !mounted) return;
     }
@@ -2102,7 +2195,13 @@ class _HomeState extends State<Home>
       );
       api.semantic = widget.prefs.getBool('semantic') ?? false;
       if (image != null || document != null) vision = api;
-      final answer = explicitName != null
+      partial.value = '';
+      if (vision == null && typing != 0) {
+        api.onPartial = streamText;
+      }
+      final answer = direct != null
+          ? await run(direct.$1, direct.$2, question)
+          : explicitName != null
           ? await run('remember', {'fact': explicitName}, question)
           : vision == null
           ? await api.ask(
@@ -2127,6 +2226,8 @@ class _HomeState extends State<Home>
       ]);
       if (history.length > 16) history.removeRange(0, 2);
       add({'role': 'assistant', 'text': answer});
+      if (partial.value.isNotEmpty) latest = null;
+      finishStream();
       if (api.semantic &&
           image == null &&
           document == null &&
@@ -2166,7 +2267,10 @@ class _HomeState extends State<Home>
       });
     } finally {
       vision = null;
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        finishStream();
+        setState(() => busy = false);
+      }
     }
   }
 
@@ -3182,29 +3286,7 @@ class _HomeState extends State<Home>
                                                                 (busy ? 1 : 0),
                                                             itemBuilder: (_, i) =>
                                                                 i == rows.length
-                                                                ? Padding(
-                                                                    padding:
-                                                                        EdgeInsets.symmetric(
-                                                                          vertical:
-                                                                              16,
-                                                                        ),
-                                                                    child: Row(
-                                                                      children: [
-                                                                        CupertinoActivityIndicator(),
-                                                                        Text(
-                                                                          vision == null
-                                                                              ? '   Думаю…'
-                                                                              : rows.last['file'] != null
-                                                                              ? '   Читаю файл…'
-                                                                              : '   Рассматриваю фото…',
-                                                                          style: TextStyle(
-                                                                            color:
-                                                                                muted,
-                                                                          ),
-                                                                        ),
-                                                                      ],
-                                                                    ),
-                                                                  )
+                                                                ? pendingAnswer()
                                                                 : PopIn(
                                                                     key: ObjectKey(
                                                                       rows[i],

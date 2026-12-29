@@ -104,66 +104,243 @@ class Personal {
   );
 }
 
-class AccentPicker extends StatelessWidget {
+class AccentPicker extends StatefulWidget {
   const AccentPicker(this.index, this.onSelect, {super.key});
   final int index;
   final ValueChanged<int> onSelect;
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        'Акцент',
-        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: ink),
+  State<AccentPicker> createState() => _AccentPickerState();
+}
+
+class _AccentPickerState extends State<AccentPicker>
+    with SingleTickerProviderStateMixin {
+  static const names = ['Синий', 'Лазурный', 'Янтарный', 'Розовый', 'Серебро'];
+  int? hover;
+  OverlayEntry? curtain;
+  late final motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 175),
+    reverseDuration: const Duration(milliseconds: 270),
+  );
+  @override
+  void dispose() {
+    curtain?.remove();
+    motion.dispose();
+    super.dispose();
+  }
+
+  Future<void> choose(int i) async {
+    if (curtain != null) return;
+    setState(() => hover = null);
+    if (i == widget.index) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      widget.onSelect(i);
+      return;
+    }
+    final box = context.findRenderObject() as RenderBox;
+    final center = box.localToGlobal(
+      Offset(box.size.width * (i + .5) / names.length, box.size.height * .58),
+    );
+    final color = Color.lerp(
+      dark.value ? const Color(0xff101923) : Colors.white,
+      OrbLook.swatches[i],
+      .19,
+    )!;
+    final entry = OverlayEntry(
+      builder: (_) => Positioned.fill(
+        child: AbsorbPointer(
+          child: AnimatedBuilder(
+            animation: motion,
+            builder: (_, _) => ClipPath(
+              clipper: _Reveal(
+                center,
+                Curves.easeInOutCubic.transform(motion.value),
+              ),
+              child: ColoredBox(color: color),
+            ),
+          ),
+        ),
       ),
-      const SizedBox(height: 6),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          for (int i = 0; i < 5; i++)
-            Semantics(
-              button: true,
-              selected: index == i,
-              label: const [
-                'Синий',
-                'Лазурный',
-                'Янтарный',
-                'Розовый',
-                'Серебро',
-              ][i],
-              child: Press(
-                () => onSelect(i),
-                SizedBox.square(
-                  dimension: 44,
-                  child: Center(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color.lerp(OrbLook.swatches[i], Colors.white, .53)!,
-                            OrbLook.swatches[i],
-                          ],
-                        ),
-                      ),
-                      child: index == i
-                          ? const Mark(I.done, color: Colors.white, size: 20)
-                          : null,
-                    ),
-                  ),
+    );
+    curtain = entry;
+    Overlay.of(context, rootOverlay: true).insert(entry);
+    try {
+      await motion.forward(from: 0).orCancel;
+      if (!mounted) return;
+      widget.onSelect(i);
+      await motion.reverse().orCancel;
+    } on TickerCanceled {
+      return;
+    } finally {
+      if (mounted) {
+        entry.remove();
+        curtain = null;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = hover ?? widget.index;
+    final duration = Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 200,
+    );
+    return Column(
+      children: [
+        Row(
+          children: [
+            Text(
+              'Акцент',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: ink,
+              ),
+            ),
+            const Spacer(),
+            AnimatedSwitcher(
+              duration: duration,
+              child: Text(
+                names[current],
+                key: ValueKey(current),
+                style: TextStyle(
+                  fontSize: 14,
+                  color: dark.value
+                      ? accentLights[current]
+                      : accentFills[current],
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-        ],
+          ],
+        ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (_, c) {
+            final step = c.maxWidth / names.length;
+            int at(double x) => (x / step).floor().clamp(0, names.length - 1);
+            void preview(double x) {
+              final i = at(x);
+              if (i != hover) setState(() => hover = i);
+            }
+
+            void cancel() => setState(() => hover = null);
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTapUp: (d) => choose(at(d.localPosition.dx)),
+              onHorizontalDragStart: (d) => preview(d.localPosition.dx),
+              onHorizontalDragUpdate: (d) => preview(d.localPosition.dx),
+              onHorizontalDragCancel: cancel,
+              onHorizontalDragEnd: (_) => choose(hover ?? widget.index),
+              child: Container(
+                height: 56,
+                decoration: BoxDecoration(
+                  color: ink.withValues(alpha: .055),
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedPositioned(
+                      duration: duration,
+                      curve: Curves.easeOutBack,
+                      left: (current + .5) * step - 22,
+                      top: 6,
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            width: 2,
+                            color: dark.value
+                                ? accentLights[current]
+                                : accentFills[current],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        for (int i = 0; i < names.length; i++)
+                          Expanded(
+                            child: Semantics(
+                              button: true,
+                              selected: i == current,
+                              label: names[i],
+                              onTap: () => choose(i),
+                              child: SizedBox(
+                                height: 56,
+                                child: Center(
+                                  child: AnimatedScale(
+                                    duration: duration,
+                                    curve: Curves.easeOutBack,
+                                    scale: i == current ? 1.12 : 1,
+                                    child: Container(
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            Color.lerp(
+                                              OrbLook.swatches[i],
+                                              Colors.white,
+                                              .53,
+                                            )!,
+                                            OrbLook.swatches[i],
+                                          ],
+                                        ),
+                                      ),
+                                      child: AnimatedOpacity(
+                                        duration: duration,
+                                        opacity: i == current ? 1 : 0,
+                                        child: const Center(
+                                          child: Mark(
+                                            I.done,
+                                            color: Colors.white,
+                                            size: 19,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+}
+
+class _Reveal extends CustomClipper<Path> {
+  const _Reveal(this.center, this.progress);
+  final Offset center;
+  final double progress;
+  @override
+  Path getClip(Size size) => Path()
+    ..addOval(
+      Rect.fromCircle(
+        center: center,
+        radius: size.longestSide * 1.42 * progress,
       ),
-      const SizedBox(height: 12),
-    ],
-  );
+    );
+  @override
+  bool shouldReclip(_Reveal old) =>
+      old.progress != progress || old.center != center;
 }
 
 class PersonalPanel extends StatefulWidget {
@@ -480,14 +657,6 @@ class _PersonalPanelState extends State<PersonalPanel> {
         strip('pace', 'Скорость печати', ['Плавно', 'Обычно', 'Быстро'], 1),
         if (widget.typing == 0)
           caption('Скорость применяется в режимах «По буквам» и «По словам».'),
-        strip('length', 'Длина ответов ИИ', [
-          'Кратко',
-          'По задаче',
-          'Подробно',
-        ], 1),
-        caption(
-          'Это пожелание для модели. Размер шрифта задаётся в «Оформлении».',
-        ),
       ],
     );
   }
