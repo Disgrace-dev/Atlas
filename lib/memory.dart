@@ -103,11 +103,61 @@ class Memory {
     );
   }
 
+  static String? slot(String text) {
+    final v = normalize(text);
+    if (v.startsWith('меня зовут ')) return 'name';
+    if (RegExp(
+      r'^(?:я )?(?:живу|проживаю) в |^(?:мой )?город(?: проживания)?[: —-]+',
+    ).hasMatch(v)) {
+      return 'city';
+    }
+    if (RegExp(r'^м(?:ой|оя|оё) любим(?:ый|ая|ое) ').hasMatch(v)) {
+      return v.split(' ').take(3).join(' ');
+    }
+    return null;
+  }
+
+  String get firstName {
+    if (!enabled) return '';
+    for (final f in facts.reversed) {
+      if (slot(f) == 'name') return f.split(' ').skip(2).first;
+    }
+    return '';
+  }
+
+  String? statement(String message, {bool cityContext = false}) {
+    if (!enabled || !learn) return null;
+    final text = message.trim().replaceFirst(RegExp(r'[.!]$'), '');
+    final m = RegExp(
+      r'^(?:запомни[, ]+(?:что )?)?((?:я )?(?:живу|проживаю) в (?:городе )?([а-яёa-z-]+(?: [а-яёa-z-]+)?))$',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (m != null &&
+        !RegExp(
+          'сейчас|временно|неделю|отеле|гостях|командировке|отпуске|квартире',
+          caseSensitive: false,
+        ).hasMatch(text)) {
+      return m[1]!;
+    }
+    if (!facts.any((s) => slot(s) == 'city')) return null;
+    final fix = RegExp(
+      r'^(?:ой[, ]+)?(?:я )?(?:перепутал[а]?|ошиб(?:ся|лась)|точнее|исправь)[, ]+(?:я живу )?(?:в |на )?(?:городе? )?([а-яёa-z-]+(?: [а-яёa-z-]+)?)$',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (fix == null || (!cityContext && !normalize(text).contains('город'))) {
+      return null;
+    }
+    final city = fix[1]!;
+    return 'Я живу в городе ${city[0].toUpperCase()}${city.substring(1)}';
+  }
+
+  bool replaces(String fact) =>
+      slot(fact) != null && facts.any((s) => slot(s) == slot(fact));
   Memory remember(String fact) {
-    bool name(String text) => normalize(text).startsWith('меня зовут ');
+    final key = slot(fact);
     return withFacts([
       for (final old in facts)
-        if (!name(fact) || !name(old)) old,
+        if (key == null || key != slot(old)) old,
       fact,
     ]);
   }
@@ -117,7 +167,8 @@ class Memory {
     final value = normalize(fact);
     if (value.isEmpty ||
         fact.length > length ||
-        !normalize(message).contains(value)) {
+        (!normalize(message).contains(value) &&
+            statement(message, cityContext: true) != fact)) {
       return 'Нужна точная цитата из текущего сообщения';
     }
     if (RegExp(
@@ -127,7 +178,7 @@ class Memory {
       return 'Запись пропущена для приватности';
     }
     if (facts.any((s) => normalize(s) == value)) return 'Уже есть в памяти';
-    if (!writable) {
+    if (!writable && !replaces(fact)) {
       return 'Память заполнена. Удалите лишние записи в разделе «Память»';
     }
     return null;

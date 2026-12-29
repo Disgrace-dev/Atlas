@@ -365,8 +365,20 @@ class _PersonalPanelState extends State<PersonalPanel> {
 
   String? warning;
   AudioPlayer? sample;
+  String? audition;
+  StreamSubscription<void>? completed;
+  Timer? release;
+  void endSample() {
+    release?.cancel();
+    release = Timer(const Duration(milliseconds: 260), () {
+      if (mounted) setState(() => audition = null);
+    });
+  }
+
   @override
   void dispose() {
+    completed?.cancel();
+    release?.cancel();
     sample?.dispose();
     super.dispose();
   }
@@ -376,6 +388,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
     super.didUpdateWidget(old);
     if (!widget.allowSounds && old.allowSounds) {
       sample?.stop();
+      audition = null;
     }
   }
 
@@ -390,9 +403,18 @@ class _PersonalPanelState extends State<PersonalPanel> {
     if (!widget.allowSounds) return;
     try {
       sample ??= AudioPlayer();
+      completed ??= sample!.onPlayerComplete.listen((_) => endSample());
+      release?.cancel();
+      if (audition == id) {
+        await sample!.stop();
+        endSample();
+        return;
+      }
+      setState(() => audition = id);
       await p.play(sample!, id);
       if (mounted && warning != null) setState(() => warning = null);
     } catch (_) {
+      endSample();
       if (mounted) setState(() => warning = 'Не удалось воспроизвести звук');
     }
   }
@@ -437,7 +459,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
           tap,
           SizedBox.square(
             dimension: 44,
-            child: Mark(glyph, color: color ?? blue, size: 21),
+            child: MotionIcon(glyph, color: color ?? blue, size: 21),
           ),
         ),
       );
@@ -490,7 +512,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
             ),
             icon(
               'Прослушать · ${soundNames[id]}',
-              I.speaker_2,
+              audition == id ? I.waveform : I.speaker_2,
               () => preview(id),
               color: widget.allowSounds ? blue : muted,
             ),

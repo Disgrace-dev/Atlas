@@ -1,0 +1,326 @@
+package dev.orbit.jarvis
+
+import android.app.*
+import android.app.job.*
+import android.content.*
+import android.os.*
+import android.security.keystore.*
+import android.util.Base64
+import org.json.*
+import java.net.*
+import java.security.KeyStore
+import java.util.*
+import javax.crypto.*
+import javax.crypto.spec.GCMParameterSpec
+import java.util.concurrent.Executors
+
+// All mutations (including RemoteInput and reboot) run on the same queue.
+object Desk {
+    val queue = Executors.newSingleThreadExecutor()
+    const val CHECK = 807
+    const val SEND = 808
+    const val CHANNEL = "atlas.quiet.v1"
+    private const val alias = "atlas.desk.v1"
+    private fun cipherKey(): SecretKey {
+        val ks=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(alias,null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance("AES","AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            generateKey()
+        }
+    }
+    fun load(c: Context): JSONObject {
+        val stored=c.getSharedPreferences(alias,0).getString("box",null) ?: return JSONObject()
+        val bytes=Base64.decode(stored,Base64.NO_WRAP)
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,cipherKey(),GCMParameterSpec(128,bytes,0,12))
+        return JSONObject(String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8))
+    }
+    fun save(c: Context,s: JSONObject) {
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,cipherKey())
+        val bytes=cipher.iv+cipher.doFinal(s.toString().toByteArray())
+        check(c.getSharedPreferences(alias,0).edit().putString("box",Base64.encodeToString(bytes,Base64.NO_WRAP)).commit())
+    }
+    fun rows(s: JSONObject): JSONArray = s.optJSONArray("rows") ?: JSONArray().also{s.put("rows",it)}
+    fun items(s:JSONObject)=rows(s).let { a -> List(a.length()){a.getJSONObject(it)} }
+    private fun jobs(c: Context)=c.getSystemService(JobScheduler::class.java)
+    fun schedule(c:Context,s:JSONObject){
+        val scheduler=jobs(c)
+        val alarm=c.getSystemService(AlarmManager::class.java)
+        val wake=PendingIntent.getBroadcast(c,0,Intent(c,DeskReceiver::class.java).setAction("due"),PendingIntent.FLAG_IMMUTABLE)
+        alarm.cancel(wake)
+        if(!s.optBoolean("active")){
+            scheduler.cancel(CHECK)
+            scheduler.cancel(SEND)
+            return
+        }
+        if(scheduler.getPendingJob(CHECK)==null) scheduler.schedule(JobInfo.Builder(CHECK,ComponentName(c,DeskJob::class.java))
+            .setPeriodic(15*60000L).build())
+        if(!enabled(c))return
+        val next=items(s).filter{!it.optBoolean("done")}.map{it.optLong("due")}.filter{it>0}.minOrNull()
+        if(next!=null)alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,maxOf(next,System.currentTimeMillis()+2000),wake)
+    }
+    private fun number(id:String)=10000+(id.hashCode() and 0x3fffffff)
+    private fun action(c:Context,id:String,kind:String,title:String):Notification.Action {
+        val intent=Intent(c,DeskReceiver::class.java).setAction(kind).putExtra("id",id)
+        val flags=if(kind!="reply") PendingIntent.FLAG_IMMUTABLE else if(Build.VERSION.SDK_INT>=31) PendingIntent.FLAG_MUTABLE else 0
+        val pi=PendingIntent.getBroadcast(c,number(id),intent,PendingIntent.FLAG_UPDATE_CURRENT or flags)
+        val b=Notification.Action.Builder(null as android.graphics.drawable.Icon?,title,pi)
+        if(kind=="reply") b.addRemoteInput(RemoteInput.Builder("text").setLabel("Ответить Атласу").build())
+        if(Build.VERSION.SDK_INT>=31)b.setAuthenticationRequired(true)
+        return b.build()
+    }
+    fun enabled(c:Context):Boolean {
+        val mgr=c.getSystemService(NotificationManager::class.java)
+        return mgr.areNotificationsEnabled() && (Build.VERSION.SDK_INT<26 || mgr.getNotificationChannel(CHANNEL)?.importance!=NotificationManager.IMPORTANCE_NONE)
+    }
+    @Suppress("DEPRECATION")
+    fun show(c:Context,t:JSONObject){
+        if(!enabled(c))return
+        val nm=c.getSystemService(NotificationManager::class.java)
+        val id=t.getString("id")
+        val b=if(Build.VERSION.SDK_INT>=26){
+            nm.createNotificationChannel(NotificationChannel(CHANNEL,"Тихие сообщения Атласа",NotificationManager.IMPORTANCE_LOW).apply{
+                setSound(null,null);enableVibration(false);setShowBadge(false)
+            })
+            Notification.Builder(c,CHANNEL)
+        }else Notification.Builder(c).setPriority(Notification.PRIORITY_LOW).setDefaults(0)
+        val style=Notification.MessagingStyle("Вы")
+        val a=t.getJSONArray("messages")
+        for(i in 0 until a.length()){
+            val m=a.getJSONObject(i)
+            val who:CharSequence?=if(m.getString("role")=="user")null else "Атлас"
+            style.addMessage(m.getString("content"),m.getLong("time"),who)
+        }
+        b.setStyle(style).setSmallIcon(android.R.drawable.ic_dialog_email).setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_MESSAGE)
+            .setDeleteIntent(PendingIntent.getBroadcast(c,number(id),Intent(c,DeskReceiver::class.java).setAction("dismiss").putExtra("id",id),PendingIntent.FLAG_IMMUTABLE))
+        if(!t.has("pending"))b.addAction(action(c,id,"reply","Ответить"))
+        if(t.has("row") && !t.optBoolean("closed")){
+            b.addAction(action(c,id,"done","Готово"))
+            b.addAction(action(c,id,"later","+15 минут"))
+        }
+        nm.notify(number(id),b.build())
+    }
+    fun add(t:JSONObject,role:String,text:String){
+        val a=t.getJSONArray("messages")
+        a.put(JSONObject().put("role",role).put("content",text.take(1000)).put("time",System.currentTimeMillis()))
+        while(a.length()>10)a.remove(0)
+    }
+    fun threads(s:JSONObject):JSONObject=s.optJSONObject("threads")?:JSONObject().also{s.put("threads",it)}
+    fun send(c:Context,s:JSONObject,text:String,row:JSONObject?=null){
+        val id=UUID.randomUUID().toString()
+        val t=JSONObject().put("id",id).put("messages",JSONArray())
+        if(row!=null)t.put("row",row.getString("id"))
+        add(t,"assistant",text)
+        val threads=threads(s)
+        if(threads.length()>=25){
+            val old=threads.keys().asSequence().firstOrNull{!threads.getJSONObject(it).has("pending")}?:return
+            threads.remove(old)
+            c.getSystemService(NotificationManager::class.java).cancel(number(old))
+        }
+        threads.put(id,t)
+        save(c,s)
+        show(c,t)
+    }
+    fun forgetRow(c:Context,s:JSONObject,row:String){
+        val table=threads(s)
+        val ids=table.keys().asSequence().filter{table.getJSONObject(it).optString("row")==row}.toList()
+        for(id in ids){
+            table.remove(id)
+            c.getSystemService(NotificationManager::class.java).cancel(number(id))
+        }
+    }
+    fun clear(c:Context,s:JSONObject){
+        threads(s).keys().forEach{c.getSystemService(NotificationManager::class.java).cancel(number(it))}
+        s.remove("threads")
+        jobs(c).cancel(SEND)
+    }
+    fun tick(c:Context,s:JSONObject){
+        if(!s.optBoolean("active")||!enabled(c))return
+        val now=System.currentTimeMillis()
+        val cal=Calendar.getInstance()
+        val hour=cal.get(Calendar.HOUR_OF_DAY)
+        val day=cal.get(Calendar.YEAR)*1000+cal.get(Calendar.DAY_OF_YEAR)
+        val open=items(s).filter{!it.optBoolean("done")}
+        val due=open.filter{it.optLong("due") in 1..now}
+        for(r in due){
+            val daily=r.optBoolean("daily")
+            if(daily){
+                val time=Calendar.getInstance().apply{timeInMillis=r.getLong("due")}
+                do{time.add(Calendar.DAY_OF_YEAR,1)}while(time.timeInMillis<=now)
+                r.put("due",time.timeInMillis)
+            }else r.put("due",0).put("done",true)
+            send(c,s,"Напоминаю: "+r.getString("text")+". Получилось сделать?",r)
+        }
+        schedule(c,s)
+        val start=s.optInt("from",9)
+        val end=s.optInt("until",21)
+        if(!s.optBoolean("proactive",true))return
+        if(due.isNotEmpty()){s.put("last",now);save(c,s);return}
+        if(!PromptPolicy.canAsk(hour,start,end,now,s.optLong("last"),s.optInt("gap",4)))return
+        val battery=c.getSystemService(BatteryManager::class.java)
+        val charge=battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val task=open.firstOrNull{it.getString("kind") in listOf("Задача","Покупка","Привычка") && it.optInt("asked")!=day && it.optLong("due")==0L}
+        val event=if(s.optBoolean("agenda")) Devices.nextEvent(c,now) else null
+        val name=s.optString("name").takeIf{it.isNotBlank()}?.let{it+", "} ?: ""
+        val todo=open.filter{it.optString("kind") in listOf("Покупка","Привычка","Задача")}
+        val summaryKey=if(hour==start)"morning" else "evening"
+        when{
+            s.has("topic") && now>=s.optLong("when") && s.optBoolean("follow")->{
+                val topic=s.remove("topic").toString()
+                if(now-s.optLong("when")>86400000L){save(c,s);return}
+                val verb=when(topic){"экзамен"->"прошёл";"встреча","тренировка","презентация","поездка"->"прошла";else->"прошло"}
+                send(c,s,name+"как "+verb+" "+topic+"?")
+            }
+            s.optBoolean("summary") && (hour==start || hour==end-1) && s.optInt(summaryKey)!=day && todo.isNotEmpty()->{
+                s.put(summaryKey,day)
+                val greeting=if(hour==start)"Доброе утро! С чего начнём?" else "Как прошёл день? Остались дела."
+                send(c,s,greeting+" "+todo.take(3).joinToString(" · "){it.getString("text").take(70)})
+            }
+            event!=null && s.optString("event")!=event -> {
+                s.put("event",event)
+                send(c,s,name+"скоро "+event+". Напомнить ещё раз через 15 минут?")
+            }
+            charge in 1..15 && !battery.isCharging && s.optInt("low")!=day -> {
+                s.put("low",day)
+                send(c,s,"Осталось "+charge+"% заряда. Напомнить про зарядку через 15 минут?")
+            }
+            task!=null -> {
+                task.put("asked",day)
+                val label=when(task.getString("kind")){"Покупка"->"уже удалось купить";"Привычка"->"сегодня получилось";else->"как продвигается задача"}
+                send(c,s,name+label+" «"+task.getString("text")+"»?",task)
+            }
+            else -> return
+        }
+        s.put("last",now)
+        save(c,s)
+    }
+    fun create(s:JSONObject,kind:String,text:String,due:Long=0,daily:Boolean=false):JSONObject{
+        require(text.isNotBlank() && rows(s).length()<300)
+        val r=JSONObject().put("id",UUID.randomUUID().toString()).put("kind",kind).put("text",text.take(500)).put("due",due).put("daily",daily)
+        rows(s).put(r)
+        return r
+    }
+    fun receive(c:Context,intent:Intent){
+        val s=load(c)
+        if(intent.action==Intent.ACTION_BOOT_COMPLETED||intent.action=="due"){schedule(c,s);tick(c,s);return}
+        if(!s.optBoolean("active"))return
+        val id=intent.getStringExtra("id")?:return
+        val t=threads(s).optJSONObject(id)?:return
+        if(intent.action=="dismiss"){threads(s).remove(id);save(c,s);return}
+        if(c.getSystemService(KeyguardManager::class.java).isDeviceLocked)return
+        val input=when(intent.action){
+            "done"->"Готово"
+            "later"->"Через 15 минут"
+            "reply"->RemoteInput.getResultsFromIntent(intent)?.getCharSequence("text")?.toString()?.trim()?.take(600)?:return
+            else->return
+        }
+        if(input.isEmpty()||t.has("pending"))return
+        val q=input.lowercase().trimEnd('.','!')
+        val first=t.getJSONArray("messages").getJSONObject(0).getString("content")
+        val item=items(s).find{it.getString("id")==t.optString("row")}
+        val match=PromptPolicy.delay(q)
+        val yes=q in listOf("да","давай","ага","конечно") && t.getJSONArray("messages").length()==1
+        add(t,"user",input)
+        val reply=when {
+            q in listOf("стоп","не пиши","не пиши мне","отключи сообщения")->{
+                s.put("proactive",false)
+                "Отключил инициативные сообщения. Заданные напоминания остаются."
+            }
+            match!=null || (yes && first.endsWith("15 минут?")) -> {
+                val delay=match?.first?:900000L
+                val due=System.currentTimeMillis()+delay
+                if(delay<1)"Укажите время больше нуля."
+                else{
+                    val text=match?.second.orEmpty().ifBlank{item?.getString("text")?:first.substringBefore(". Напомнить")}
+                    if(item!=null && !item.optBoolean("daily") && !t.optBoolean("closed") && match?.second.isNullOrBlank()){
+                        item.put("due",due).put("done",false)
+                    }else create(s,"Напоминание",text,due)
+                    t.put("closed",true)
+                    "Хорошо, напомню "+java.text.SimpleDateFormat("dd.MM в HH:mm",Locale.getDefault()).format(Date(due))+"."
+                }
+            }
+            item!=null && !t.optBoolean("closed") && PromptPolicy.complete(q,first.endsWith("?")&&!first.contains("как продвигается")) ->{
+                if(!item.optBoolean("daily") && item.optString("kind")!="Привычка")item.put("done",true).put("due",0)
+                t.put("closed",true)
+                "Отлично, отметил выполнение."
+            }
+            q in listOf("нет","не сейчас","позже","пока нет")->"Хорошо. Чтобы отложить, напишите, например, «через 20 минут»."
+            s.optString("key").isEmpty()->"Могу отметить «Готово» или напомнить позже. Для свободного диалога включите ответы ИИ в разделе «Планы»."
+            else->null
+        }
+        if(reply!=null)add(t,"assistant",reply) else t.put("pending",UUID.randomUUID().toString())
+        save(c,s);schedule(c,s);show(c,t)
+        if(reply==null){
+            jobs(c).schedule(JobInfo.Builder(SEND,ComponentName(c,DeskJob::class.java))
+                .setMinimumLatency(0).setOverrideDeadline(1000).build())
+        }
+    }
+    fun answer(key:String,t:JSONObject):String{
+        val messages=JSONArray().put(JSONObject().put("role","system").put("content",
+            "Ты Атлас. Тихий диалог в уведомлении. Отвечай кратко на русском, 1–3 предложения. У тебя нет инструментов. Не утверждай, что изменил или отправил что-то. Можно подсказать ответы «Готово» или «через 15 минут»."))
+        val a=t.getJSONArray("messages")
+        for(i in 0 until a.length()){
+            val m=a.getJSONObject(i)
+            messages.put(JSONObject().put("role",m.getString("role")).put("content",m.getString("content").replace(key,"[скрыто]")))
+        }
+        val url=URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection
+        try{
+            url.instanceFollowRedirects=false
+            url.connectTimeout=10000;url.readTimeout=45000
+            url.requestMethod="POST";url.doOutput=true
+            url.setRequestProperty("Authorization","Bearer "+key)
+            url.setRequestProperty("Content-Type","application/json")
+            val body=JSONObject().put("model","nvidia/nemotron-3.5-super-vl:free").put("messages",messages).put("max_tokens",900)
+            url.outputStream.use{it.write(body.toString().toByteArray())}
+            val data=JSONObject(url.inputStream.bufferedReader().use{it.readText()})
+            return data.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
+                .replace(key,"[скрыто]").take(900).ifEmpty{ "Не получил ответ. Попробуем ещё раз?" }
+        }finally{url.disconnect()}
+    }
+    val network=Executors.newSingleThreadExecutor()
+    fun drain(c:Context,finished:()->Unit){
+        val s=load(c)
+        val table=threads(s)
+        val t=table.keys().asSequence().map{table.getJSONObject(it)}.firstOrNull{it.has("pending")}
+        val key=s.optString("key")
+        if(t==null||key.isBlank()||!s.optBoolean("active")){finished();return}
+        network.execute{
+            val response=try{answer(key,t)}catch(_:Exception){"Не удалось получить ответ. Напишите ещё раз, когда будет связь."}
+            queue.execute{
+                try{
+                    val fresh=load(c)
+                    val current=threads(fresh).optJSONObject(t.getString("id"))
+                    if(current!=null && current.optString("pending")==t.getString("pending") && fresh.optString("key")==key){
+                        current.remove("pending");add(current,"assistant",response)
+                        save(c,fresh);show(c,current)
+                    }
+                    drain(c,finished)
+                }catch(_:Exception){finished()}
+            }
+        }
+    }
+}
+
+class DeskReceiver:BroadcastReceiver(){
+    override fun onReceive(context:Context,intent:Intent){
+        val ticket=goAsync()
+        Desk.queue.execute{try{Desk.receive(context,intent)}catch(_:Exception){}finally{ticket.finish()}}
+    }
+}
+class DeskJob:JobService(){
+    override fun onStartJob(p:JobParameters):Boolean{
+        val finish={Handler(Looper.getMainLooper()).post{jobFinished(p,false)};Unit}
+        Desk.queue.execute{
+            try{
+                if(p.jobId==Desk.SEND)Desk.drain(this,finish)
+                else{Desk.tick(this,Desk.load(this));Desk.drain(this,finish)}
+            }catch(_:Exception){finish()}
+        }
+        return true
+    }
+    override fun onStopJob(p:JobParameters)=p.jobId==Desk.SEND
+}

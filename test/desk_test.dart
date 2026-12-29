@@ -1,0 +1,119 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jarvis/main.dart' show Atlas;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jarvis/memory.dart';
+import 'package:jarvis/quick.dart';
+
+void main() {
+  test('Corrections replace home city without changing other facts', () {
+    const book = Memory(facts: ['Меня зовут Андрей', 'Я люблю чай']);
+    final one = book.remember(book.statement('Я живу в городе Брянцеве')!);
+    const fix = 'Ой, перепутал, в городе Брянск';
+    final fact = one.statement(fix)!;
+    expect(one.check(fact, fix), isNull);
+    final changed = one.remember(fact);
+    expect(changed.facts, [
+      'Меня зовут Андрей',
+      'Я люблю чай',
+      'Я живу в городе Брянск',
+    ]);
+    expect(changed.statement('Я сейчас в Москве'), isNull);
+    expect(changed.statement('ой перепутал, в Самаре'), isNull);
+    expect(
+      changed.statement('ой перепутал, в Самаре', cityContext: true),
+      isNotNull,
+    );
+    expect(changed.firstName, 'Андрей');
+  });
+  test('Quick contact, weather and reminder intents', () {
+    expect(quickCommand('Позвони маме')?.$2, {'name': 'маме'});
+    expect(
+      quickCommand('Напомни через 2 часа проверить почту')?.$2['minutes'],
+      120,
+    );
+    expect(quickCommand('Что мне написали?')?.$1, 'notifications');
+    expect(quickCommand('Не включи фонарик'), isNull);
+  });
+  testWidgets('Desk controls, test notification and list entry', (t) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    final key = GlobalKey();
+    final data = <String, dynamic>{
+      'active': true,
+      'allowed': true,
+      'ai': true,
+      'rows': <dynamic>[],
+    };
+    final calls = <String>[];
+    const phone = MethodChannel('jarvis/actions');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, (
+      call,
+    ) async {
+      if (call.method != 'desk') return null;
+      final args = call.arguments as Map;
+      calls.add(args['op']);
+      if (args['op'] == 'add') data['rows'].add(args);
+      return jsonEncode(data);
+    });
+    final font = FontLoader('Inter')
+      ..addFont(rootBundle.load('assets/Inter.ttf'));
+    await t.runAsync(font.load);
+    SharedPreferences.setMockInitialValues({'muted': true});
+    final prefs = await SharedPreferences.getInstance();
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: Atlas(keyValue: 'test', prefs: prefs),
+      ),
+    );
+    Future<void> settle() async {
+      for (int i = 0; i < 16; i++) {
+        await t.pump(const Duration(milliseconds: 45));
+      }
+    }
+
+    Future<void> tap(String label) async {
+      final f = find.text(label);
+      await t.ensureVisible(f);
+      await settle();
+      await t.tap(f);
+      await settle();
+    }
+
+    Future<void> snap(String name) async {
+      if (!const bool.fromEnvironment('PREVIEW')) return;
+      await t.runAsync(() async {
+        final img =
+            await (key.currentContext!.findRenderObject()
+                    as RenderRepaintBoundary)
+                .toImage(pixelRatio: 2);
+        final bytes = await img.toByteData(format: ImageByteFormat.png);
+        await File('build/$name.png').writeAsBytes(bytes!.buffer.asUint8List());
+        img.dispose();
+      });
+    }
+
+    await settle();
+    await t.tap(find.bySemanticsLabel('Меню чата'));
+    await settle();
+    await tap('Планы');
+    await snap('Silent');
+    await tap('Отправить пробное сообщение');
+    expect(calls, contains('sample'));
+    await tap('Списки');
+    await t.enterText(find.byType(EditableText).last, 'Проверить почту');
+    await tap('Добавить');
+    expect(find.text('Проверить почту'), findsOneWidget);
+    await snap('Tasks');
+    await tap('Доступы');
+    await snap('Grants');
+    expect(find.text('Настроить всё'), findsOneWidget);
+  });
+}

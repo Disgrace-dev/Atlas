@@ -273,6 +273,37 @@ class MainActivity : FlutterActivity() {
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "grant" -> withGrant(Devices.permissions(call.arguments as String),result){"ok"}
+                    "special" -> {
+                        val page=when(call.arguments){
+                            "write"->Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,Uri.parse("package:"+packageName))
+                            "policy"->Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                            "listener"->Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                            else->Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName))
+                        }
+                        startActivity(page)
+                        result.success(null)
+                    }
+                    "qr" -> {
+                        val content=call.argument<String>("text")!!
+                        require(content.length in 1..180)
+                        val matrix=com.google.zxing.qrcode.QRCodeWriter().encode(content,com.google.zxing.BarcodeFormat.QR_CODE,650,650,mapOf(com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8"))
+                        val pixels=IntArray(650*650){if(matrix[it%650,it/650])android.graphics.Color.BLACK else android.graphics.Color.WHITE}
+                        val bitmap=android.graphics.Bitmap.createBitmap(pixels,650,650,android.graphics.Bitmap.Config.ARGB_8888)
+                        val buf=java.io.ByteArrayOutputStream()
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,buf)
+                        bitmap.recycle()
+                        result.success(buf.toByteArray())
+                    }
+                    "exchange","track","files","apps","recent_calls","find_phone","new_contact","edit_contact","chat_contact","dismiss_alarm","desk","lookup","save_item","remind","list_items","next_event","city","ip_city","forecast","torch","media","dnd","set_brightness","channel_volume","device_context","notifications","reply_message" -> {
+                        val executor=if(call.method in listOf("forecast","city","ip_city","exchange"))Desk.network else Desk.queue
+                        executor.execute{
+                            val answer=runCatching{Devices.process(applicationContext,call)}
+                            runOnUiThread{
+                                answer.fold({result.success(it)},{result.error("device","Действие недоступно. Проверьте разрешения и подключение.",null)})
+                            }
+                        }
+                    }
                     "dial" -> {
                         val number = call.argument<String>("number").orEmpty()
                         if (!number.matches(Regex("[+]?[0-9]{3,15}"))) {
@@ -353,6 +384,12 @@ class MainActivity : FlutterActivity() {
                             getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT)==true
                         else Settings.Secure.getString(contentResolver,"assistant")?.substringBefore('/')==packageName
                         result.success(held)
+                    }
+                    "wake"->{
+                        require(Devices.has(this,"mic"))
+                        offline=true
+                        beginSpeech()
+                        result.success(null)
                     }
                     "dictate" -> {
                         offline=call.arguments!=false

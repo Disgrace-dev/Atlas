@@ -7,6 +7,74 @@ import 'router.dart' show Json, valid;
       .trim()
       .replaceFirst(RegExp(r'^(?:атлас[, ]+)?(?:пожалуйста[, ]+)?'), '')
       .replaceFirst(RegExp(r'[.!]$'), '');
+  final actions = <String, (String, Json)>{
+    'найди телефон': ('find_phone', {}),
+    'что играет': ('track', {}),
+    'пропущенные звонки': ('recent_calls', {}),
+    'мои приложения': ('apps', {}),
+    'отключи следующий будильник': ('dismiss_alarm', {}),
+    'включи фонарик': ('torch', {'state': 'on'}),
+    'выключи фонарик': ('torch', {'state': 'off'}),
+    'где я': ('city', {}),
+    'в каком я городе': ('city', {}),
+    'город по ip': ('ip_city', {}),
+    'следующий трек': ('media', {'operation': 'next'}),
+    'предыдущий трек': ('media', {'operation': 'previous'}),
+    'пауза': ('media', {'operation': 'pause'}),
+    'включи музыку': ('media', {'operation': 'play'}),
+    'что мне написали': ('notifications', {}),
+    'включи не беспокоить': ('dnd', {'state': 'on'}),
+    'выключи не беспокоить': ('dnd', {'state': 'off'}),
+    'отмени изменение памяти': ('memory_undo', {}),
+    'мой список покупок': ('list_items', {'kind': 'Покупка'}),
+    'покажи задачи': ('list_items', {'kind': 'Задача'}),
+  };
+  final normalized = q.replaceFirst(RegExp(r'\?$'), '');
+  if (actions.containsKey(normalized)) return actions[normalized];
+  if (q.startsWith('создай qr ') && q.length > 10 && q.length <= 190) {
+    return ('qr', {'text': raw.trim().substring(10)});
+  }
+  final contact = RegExp(
+    r'^позвони (?:контакту )?([а-яёa-z-]+(?: [а-яёa-z-]+){0,2})$',
+  ).firstMatch(q);
+  if (contact != null && !contact[1]!.contains(' и ')) {
+    return ('call_contact', {'name': contact[1]!});
+  }
+  final reminder = RegExp(
+    r'^напомни (?:мне )?через (\d{1,4}) (минут[уы]?|мин|час|часа|часов) (.{1,180})$',
+  ).firstMatch(q);
+  if (reminder != null) {
+    final mins =
+        int.parse(reminder[1]!) * (reminder[2]!.startsWith('час') ? 60 : 1);
+    if (mins > 0 && mins <= 525600) {
+      return (
+        'remind',
+        {'minutes': mins, 'text': reminder[3]!, 'repeat': 'once'},
+      );
+    }
+  }
+  for (final entry in {
+    'добавь в список покупок ': 'Покупка',
+    'добавь задачу ': 'Задача',
+    'запиши заметку ': 'Заметка',
+    'добавь привычку ': 'Привычка',
+  }.entries) {
+    if (q.startsWith(entry.key) &&
+        q.length > entry.key.length &&
+        q.length <= 180) {
+      return (
+        'save_item',
+        {'text': q.substring(entry.key.length), 'kind': entry.value},
+      );
+    }
+  }
+  final brightness = RegExp(
+    r'^(?:установи |поставь )?яркость (?:на )?(\d{1,3})%$',
+  ).firstMatch(q);
+  if (brightness != null) {
+    final n = int.parse(brightness[1]!);
+    if (n > 0 && n <= 100) return ('set_brightness', {'percent': n});
+  }
   final phone = RegExp(
     r'^(?:позвони|набери|вызови)(?: (?:по номеру|на номер|номер))? (\+?[\d(][\d ()-]*\d)$',
   ).firstMatch(q);

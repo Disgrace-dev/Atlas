@@ -1,3 +1,4 @@
+import 'plans.dart';
 import 'quick.dart';
 import 'system_links.dart';
 import 'personal.dart';
@@ -35,6 +36,7 @@ void main() async {
 
   final prefs = await SharedPreferences.getInstance();
   accentIndex.value = Personal(prefs.getString(Personal.key)).look.tint;
+  wakeEnabled.value = prefs.getBool('wake') ?? false;
   final mode = prefs.getString('appearance') ?? 'system';
   dark.value = mode == 'system'
       ? WidgetsBinding.instance.platformDispatcher.platformBrightness ==
@@ -468,6 +470,7 @@ class _HomeState extends State<Home>
                         ],
                       ] else ...[
                         entry(I.memory, 'Память', () => openPanel(true), ink),
+                        entry(I.calendar, 'Планы', () => openDesk(), ink),
                         Divider(
                           height: 1,
                           indent: 14,
@@ -668,6 +671,8 @@ class _HomeState extends State<Home>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    wakeEnabled.removeListener(armWake);
+    wakeLoop?.cancel();
     pulseTimer?.cancel();
     partial.dispose();
     forgetCopies();
@@ -852,7 +857,119 @@ class _HomeState extends State<Home>
 
   Future<void> writeMemory(Memory next) async {
     await vault.write(key: 'memory.v1', value: next.encode());
+    if (memory?.facts.join('\n') != next.facts.join('\n')) {
+      previousFacts = memory?.facts;
+    }
     memory = next;
+    if (!next.enabled) {
+      unawaited(syncDesk('', '', 'forgetTopic'));
+    }
+    unawaited(syncDesk(keyValue, next.firstName));
+  }
+
+  List<String>? previousFacts;
+  Future<String> editFact(String op, Json args, String question) async {
+    final book = memory;
+    if (book == null || !book.enabled || editing) return 'Память недоступна';
+    final facts = book.facts.toList();
+    String arg(String key) => args[key].toString().trim();
+    int index(String key) => facts.indexWhere(
+      (v) => Memory.normalize(v) == Memory.normalize(arg(key)),
+    );
+    if (op == 'memory_search') {
+      final found = facts
+          .where(
+            (v) => Memory.normalize(v).contains(Memory.normalize(arg('query'))),
+          )
+          .join('\n');
+      return found.isEmpty ? 'Нет совпадений' : found;
+    }
+    if (op == 'memory_undo') {
+      if (previousFacts == null) return 'Нет изменений для отмены.';
+      await saveMemory(book.withFacts(previousFacts!));
+      previousFacts = null;
+      return 'Предыдущая версия памяти восстановлена.';
+    }
+    final pos = index(
+      op == 'memory_update'
+          ? 'old'
+          : op == 'memory_merge'
+          ? 'first'
+          : 'fact',
+    );
+    if (pos < 0) return 'Не нашёл запись в памяти.';
+    if (op == 'memory_delete') {
+      facts.removeAt(pos);
+    } else if (op == 'memory_merge') {
+      final j = index('second');
+      if (j < 0 || j == pos) return 'Нужны две разные записи.';
+      final joined = '${facts[pos]}. ${facts[j]}';
+      if (joined.length > Memory.length) return 'Записи слишком длинные.';
+      facts[pos] = joined;
+      facts.removeAt(j);
+    } else {
+      final reason = book
+          .withFacts([...facts]..removeAt(pos))
+          .check(arg('fact'), question);
+      if (reason != null) return reason;
+      facts[pos] = arg('fact');
+    }
+    await saveMemory(book.withFacts(facts));
+    return op == 'memory_delete' ? 'Забыл запись.' : 'Запись обновлена.';
+  }
+
+  Future<void> openDesk([int page = 0]) async {
+    if (editing || busy || listening || picking) return;
+    if (menuOpen) changeMenu(false);
+    String? scenario;
+    editing = true;
+    try {
+      await plans(
+        context,
+        keyValue,
+        memory?.firstName ?? '',
+        (v) => scenario = v,
+        page: page,
+        mini: overlay,
+      );
+    } finally {
+      editing = false;
+    }
+    if (!mounted || scenario == null) return;
+    final steps = scenario!
+        .split('=')
+        .skip(1)
+        .join('=')
+        .split(';')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (steps.isEmpty ||
+        steps.length > 8 ||
+        steps.any((v) => quickCommand(v) == null)) {
+      notify('Укажите до 8 быстрых команд через точку с запятой');
+      return;
+    }
+    if (await confirm(
+              context,
+              'Запустить сценарий?',
+              steps.join('\n'),
+              'Запустить',
+            ) !=
+            true ||
+        !mounted) {
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      for (final step in steps) {
+        final cmd = quickCommand(step)!;
+        final status = await run(cmd.$1, cmd.$2, step);
+        if (!mounted || status.contains('Отменено')) break;
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> settings() => openPanel(false);
@@ -1664,6 +1781,47 @@ class _HomeState extends State<Home>
                                       ),
                                     ], live: true),
                                     SizedBox(height: 18),
+                                    Press(
+                                      () => plans(
+                                        context,
+                                        keyValue,
+                                        memory?.firstName ?? '',
+                                        (_) {},
+                                        page: 2,
+                                        mini: overlay,
+                                      ),
+                                      Container(
+                                        decoration: surfaceStyle(20),
+                                        padding: const EdgeInsets.all(16),
+                                        margin: const EdgeInsets.only(
+                                          bottom: 16,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            MotionIcon(
+                                              I.lock,
+                                              color: blue,
+                                              size: 20,
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Text(
+                                                'Доступы и сообщения',
+                                                style: TextStyle(
+                                                  color: ink,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                            MotionIcon(
+                                              I.chevron_down,
+                                              color: muted,
+                                              size: 16,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                                     SystemLinks(),
                                     group([
                                       Press(
@@ -1849,6 +2007,9 @@ class _HomeState extends State<Home>
     }
 
     if (reset) {
+      wakeEnabled.value = false;
+      await widget.prefs.remove("wake");
+      unawaited(syncDesk(keyValue, "", "reset"));
       await stop();
       for (final key in [
         Personal.key,
@@ -1940,6 +2101,7 @@ class _HomeState extends State<Home>
       } else if (secret != keyValue) {
         await vault.write(key: 'openrouter', value: secret);
       }
+      unawaited(syncDesk(secret, memory?.firstName ?? ''));
       await widget.prefs.setString('voice', v);
       if (secret != keyValue) await stop();
       if (mounted) {
@@ -2035,9 +2197,33 @@ class _HomeState extends State<Home>
   Future<String> run(String name, Json a, String question) async {
     if (!mounted) return 'Отменено';
     if (name == 'remember') {
-      a = {...a, 'fact': Memory.contextualFact(a['fact'], question)};
+      a = {
+        ...a,
+        'fact':
+            memory?.statement(
+              question,
+              cityContext: history.reversed
+                  .where((h) => h['role'] == 'user')
+                  .take(1)
+                  .any(
+                    (h) => RegExp(
+                      'живу|город',
+                      caseSensitive: false,
+                    ).hasMatch(h['content'].toString()),
+                  ),
+            ) ??
+            Memory.contextualFact(a['fact'], question),
+      };
     }
     final detail = switch (name) {
+      'notifications' =>
+        quickCommand(question)?.$1 == 'notifications'
+            ? 'Показать входящие сообщения на этом телефоне'
+            : 'Передать выдержки входящих сообщений в OpenRouter для сводки?',
+      'ip_city' => 'Приблизительно через ipwho.is',
+      'remind' =>
+        "Через ${a['minutes']} мин · ${a['text']}${a['repeat'] == 'daily' ? ' · каждый день' : ''}",
+      'set_brightness' => "${a['percent']}% · отключить автояркость",
       'dial' => "Позвонить на ${a['number']}?",
       'set_volume' => "Мультимедиа · ${a['percent']}%",
       'sms_draft' => "${a['number']}\n${a['text']}",
@@ -2078,7 +2264,16 @@ class _HomeState extends State<Home>
           'Для звонка скажите «Позвони» и укажите номер полностью.',
         );
       }
-      if (access[name] ?? true) {
+      if (name == 'reply_message' &&
+          (!question.toLowerCase().contains(
+                a['text'].toString().toLowerCase(),
+              ) ||
+              !question.toLowerCase().contains(
+                a['sender'].toString().toLowerCase(),
+              ))) {
+        return finish('Укажите получателя и точный текст ответа.');
+      }
+      if (name != 'call_contact' && (access[name] ?? true)) {
         unawaited(cue('confirm'));
         bool? decision;
         if (WidgetsBinding.instance.lifecycleState ==
@@ -2101,6 +2296,37 @@ class _HomeState extends State<Home>
             );
         if (yes != true || !mounted) return finish('Отменено пользователем');
       }
+      if (name.startsWith('memory_')) {
+        return finish(await editFact(name, a, question));
+      }
+      if (name == 'call_contact') {
+        final target = a['name'].toString().toLowerCase();
+        if (!question.toLowerCase().contains(target) ||
+            !RegExp(
+              'позвони|набери|вызови',
+              caseSensitive: false,
+            ).hasMatch(question)) {
+          return finish('Назовите контакт в команде.');
+        }
+        final number =
+            await phone.invokeMethod<String>('lookup', {'name': target}) ?? '';
+        if (!valid('dial', {'number': number})) return finish(number);
+        if (!mounted) return finish('Отменено');
+        if ((access['call_contact'] ?? true) &&
+            await confirm(
+                  context,
+                  'Позвонить?',
+                  '$target · $number',
+                  'Позвонить',
+                ) !=
+                true) {
+          return finish('Отменено');
+        }
+        final status = await phone.invokeMethod<String>('dial', {
+          'number': number,
+        });
+        return finish(status?.replaceAll(number, target) ?? 'Вызов отменён.');
+      }
       if (name == 'remember') {
         final book = memory!;
         if (editing) return finish('Открыты настройки, запись отменена');
@@ -2108,7 +2334,19 @@ class _HomeState extends State<Home>
         if (reason != null) return finish(reason);
         await saveMemory(book.remember(a['fact']));
         unawaited(cue('saved'));
-        return finish('Сохранено в памяти');
+        return finish(
+          book.replaces(a['fact'])
+              ? 'Обновлено в памяти'
+              : 'Сохранено в памяти',
+        );
+      }
+      if (name == 'qr') {
+        final bytes = await phone.invokeMethod<Uint8List>('qr', a);
+        if (bytes != null && mounted) {
+          setState(() => row['image'] = bytes);
+          return finish('QR-код готов. Нажмите, чтобы увеличить.');
+        }
+        return finish('Не удалось создать QR-код.');
       }
       if (name == 'reference_search') {
         final query = a['query'] as String;
@@ -2162,8 +2400,52 @@ class _HomeState extends State<Home>
         ? 'Что на фото?'
         : '';
     if (question.isEmpty) return;
+    if (image == null &&
+        document == null &&
+        RegExp(
+          r'^с(?:оздай|генерируй) (?:над[её]жный )?пароль[.!]?$',
+          caseSensitive: false,
+        ).hasMatch(question)) {
+      const symbols =
+          'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#%+-_';
+      final rng = Random.secure();
+      final password = List.generate(
+        24,
+        (_) => symbols[rng.nextInt(symbols.length)],
+      ).join();
+      input.clear();
+      if (await confirm(context, 'Локальный пароль', password, 'Скопировать') ==
+          true) {
+        await Clipboard.setData(ClipboardData(text: password));
+      }
+      return;
+    }
+    if (image == null &&
+        document == null &&
+        memory?.enabled == true &&
+        memory?.learn == true) {
+      final match = RegExp(
+        r'^(сегодня|завтра) у меня (экзамен|встреча|собеседование|тренировка|презентация|поездка|выступление|соревнование)(?:[.!]| |\n)',
+        caseSensitive: false,
+      ).firstMatch('$question ');
+      if (match != null && !question.toLowerCase().contains('не запоминай')) {
+        unawaited(followUp(match[1]!.toLowerCase(), match[2]!.toLowerCase()));
+      }
+    }
     final explicitName = image == null && document == null
-        ? Memory.requestedName(question)
+        ? Memory.requestedName(question) ??
+              memory?.statement(
+                question,
+                cityContext: history.reversed
+                    .where((h) => h['role'] == 'user')
+                    .take(1)
+                    .any(
+                      (h) => RegExp(
+                        'живу|город',
+                        caseSensitive: false,
+                      ).hasMatch(h['content'].toString()),
+                    ),
+              )
         : null;
     final direct = image == null && document == null
         ? quickCommand(question)
@@ -2246,7 +2528,8 @@ class _HomeState extends State<Home>
         }
       }
       if (!mounted) return;
-      final playback = speak && keyValue.isNotEmpty
+      final playback =
+          speak && keyValue.isNotEmpty && direct?.$1 != "notifications"
           ? read(rows.length - 1)
           : null;
       if (dialogue) unawaited(nextTurn(session, playback));
@@ -2330,11 +2613,15 @@ class _HomeState extends State<Home>
     }
     if (busy || listening || editing || picking) return;
     if (input.text.trim().isNotEmpty) {
+      if (file != null || photo != null) {
+        await dictate();
+        return;
+      }
       notify('Отправь черновик перед началом диалога');
       return;
     }
     if (photo != null || file != null) {
-      notify('Сначала отправь вложение или убери его');
+      await dictate();
       return;
     }
     if (keyValue.isEmpty) {
@@ -2405,6 +2692,8 @@ class _HomeState extends State<Home>
       _ =>
         dialogue
             ? 'В диалоге'
+            : wakeEnabled.value && !overlay
+            ? 'Скажите «Атлас»'
             : compact || MediaQuery.sizeOf(context).width < 370
             ? 'Nemotron VL'
             : 'Nemotron 3.5 Super VL',
@@ -2605,6 +2894,8 @@ class _HomeState extends State<Home>
       scheduleTone();
     }
     queueSetup();
+    wakeEnabled.addListener(armWake);
+    if (wakeEnabled.value) armWake();
     if (overlay) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -2635,6 +2926,15 @@ class _HomeState extends State<Home>
         bottom();
         return;
       }
+      if (wakeListening && !listening) {
+        if (call.method == 'failure' || call.method == 'final') {
+          wakeListening = false;
+          if (call.method == 'final') {
+            await heardWake(call.arguments.toString());
+          }
+        }
+        return;
+      }
       if (!listening) return;
       switch (call.method) {
         case 'ready':
@@ -2656,7 +2956,12 @@ class _HomeState extends State<Home>
           }
           if (call.method == 'final') {
             setState(() => listening = false);
-            if ((dialogue || (autoSend && !reviewFrame)) && text.isNotEmpty) {
+            if ((dialogue ||
+                    (autoSend &&
+                        !reviewFrame &&
+                        file == null &&
+                        photo == null)) &&
+                text.isNotEmpty) {
               send();
             } else if (dialogue) {
               setState(endDialogue);
@@ -2680,8 +2985,83 @@ class _HomeState extends State<Home>
     await phone.invokeMethod('cancel');
   }
 
+  Timer? wakeLoop;
+  bool wakeListening = false;
+  void armWake() {
+    wakeLoop?.cancel();
+    if (wakeListening) {
+      wakeListening = false;
+      unawaited(phone.invokeMethod('cancel'));
+    }
+    if (wakeEnabled.value) {
+      wakeLoop = Timer.periodic(const Duration(milliseconds: 800), (_) async {
+        final can =
+            mounted &&
+            foreground &&
+            !overlay &&
+            !introPending &&
+            !offering &&
+            !editing &&
+            !dialogue &&
+            !busy &&
+            !listening &&
+            !picking &&
+            !clearing &&
+            input.text.isEmpty &&
+            file == null &&
+            photo == null &&
+            ModalRoute.of(context)?.isCurrent == true;
+        if (!can) {
+          if (wakeListening) {
+            wakeListening = false;
+            await phone.invokeMethod('cancel');
+          }
+          return;
+        }
+        if (wakeListening) return;
+        wakeListening = true;
+        try {
+          await phone.invokeMethod('wake');
+        } catch (_) {
+          wakeListening = false;
+          wakeEnabled.value = false;
+        }
+      });
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> heardWake(String phrase) async {
+    if (!foreground ||
+        dialogue ||
+        listening ||
+        editing ||
+        busy ||
+        overlay ||
+        input.text.isNotEmpty ||
+        file != null ||
+        photo != null ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final text = phrase.toLowerCase().trim();
+    if (!text.startsWith(RegExp(r'^атлас(?: |$)'))) return;
+    if (playing != null) {
+      await stop();
+      return;
+    }
+    final command = text.substring(5).trim();
+    if (command.isEmpty) {
+      await dictate();
+      return;
+    }
+    input.text = command;
+    await send();
+  }
+
   Future<void> dictate() async {
     if (listening || busy || picking || clearing || editing) return;
+    wakeListening = false;
     session++;
     await stop();
     if (!mounted) return;
@@ -2829,6 +3209,8 @@ class _HomeState extends State<Home>
           continuity: book?.continuity ?? true,
         ),
       );
+      previousFacts = null;
+      unawaited(syncDesk(keyValue, '', 'clear'));
       await vault.delete(key: 'chat');
       if (!mounted) return;
       forgetCopies();
@@ -2981,6 +3363,9 @@ class _HomeState extends State<Home>
         ),
       );
     }
+    if (row['role'] == 'tool' && row['image'] != null) {
+      return Column(children: [toolRow(row, text), ChatPhoto(row['image'])]);
+    }
     if (row['role'] == 'tool') return toolRow(row, text);
     if (row['role'] == 'error') {
       return Text(text, style: TextStyle(color: Color(0xffac3930)));
@@ -3066,6 +3451,7 @@ class _HomeState extends State<Home>
               pageBuilder: (_, a, b) => Setup(
                 connected: keyValue.isNotEmpty,
                 configure: connect,
+                permissions: () => openDesk(2),
                 look: activeLook,
               ),
               transitionsBuilder: (_, a, b, child) => FadeTransition(
@@ -3088,6 +3474,7 @@ class _HomeState extends State<Home>
     try {
       return await keySheet(owner, keyValue.isNotEmpty, (value) async {
         await vault.write(key: 'openrouter', value: value);
+        unawaited(syncDesk(value, memory?.firstName ?? ''));
         if (mounted) {
           setState(() => keyValue = value);
         }

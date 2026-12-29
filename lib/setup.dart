@@ -256,7 +256,9 @@ class Setup extends StatefulWidget {
     this.look = const OrbLook(),
     required this.connected,
     required this.configure,
+    this.permissions,
   });
+  final VoidCallback? permissions;
   final bool connected;
   final Future<bool> Function(BuildContext) configure;
   @override
@@ -401,6 +403,15 @@ class _SetupState extends State<Setup> with WidgetsBindingObserver {
                         : 'Открой «Цифровой помощник» и выбери Атлас.',
                     () => openAssistantSettings(context),
                   ),
+                  if (widget.permissions != null) ...[
+                    const SizedBox(height: 12),
+                    row(
+                      I.calendar,
+                      'Планы и доступы',
+                      'Подключи нужные функции и тихие сообщения.',
+                      widget.permissions,
+                    ),
+                  ],
                   const SizedBox(height: 26),
                   _button(
                     connected || chosen ? 'Готово' : 'Пропустить',
