@@ -6,10 +6,10 @@ import 'orb.dart';
 const setupDone = 'atlas.setup.completed';
 const _sphereTag = 'atlas.setup.sphere';
 
-Widget sharedOrb(Widget child) => Hero(
+Widget sharedOrb(Widget child, [OrbLook look = const OrbLook()]) => Hero(
   tag: _sphereTag,
   createRectTween: (begin, end) => RectTween(begin: begin, end: end),
-  flightShuttleBuilder: (_, animation, direction, from, to) => const Orb(),
+  flightShuttleBuilder: (_, animation, direction, from, to) => Orb(look: look),
   child: child,
 );
 
@@ -250,7 +250,13 @@ Future<bool> keySheet(
 }
 
 class Setup extends StatefulWidget {
-  const Setup({super.key, required this.connected, required this.configure});
+  final OrbLook look;
+  const Setup({
+    super.key,
+    this.look = const OrbLook(),
+    required this.connected,
+    required this.configure,
+  });
   final bool connected;
   final Future<bool> Function(BuildContext) configure;
   @override
@@ -348,7 +354,7 @@ class _SetupState extends State<Setup> with WidgetsBindingObserver {
                   Center(
                     child: SizedBox.square(
                       dimension: 116,
-                      child: sharedOrb(const Orb()),
+                      child: sharedOrb(Orb(look: widget.look), widget.look),
                     ),
                   ),
                   Text(

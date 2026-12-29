@@ -1,3 +1,4 @@
+import 'personal.dart';
 import 'sources.dart';
 import 'setup.dart';
 import 'live.dart';
@@ -82,6 +83,7 @@ class Atlas extends StatelessWidget {
     builder: (_, night, child) => MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Атлас',
+      themeAnimationDuration: Duration.zero,
       locale: Locale('ru'),
       supportedLocales: const [Locale('ru')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -229,6 +231,7 @@ class _HomeState extends State<Home>
   Future<void> mute() async {
     setState(() => speak = !speak);
     if (!speak) {
+      await cues?.stop();
       if (dialogue && playing != null) endDialogue();
       await stop();
     }
@@ -242,6 +245,7 @@ class _HomeState extends State<Home>
     }
     if (attaching) showTray(false);
     if (menuOpen) changeMenu(false);
+    if (assist && !overlay) unawaited(cue('summon'));
     setState(() => overlay = assist);
     if (!assist) queueSetup();
     if (assist) sheet.value = 0;
@@ -534,7 +538,9 @@ class _HomeState extends State<Home>
   Uint8List? photo;
   bool busy = false;
   Router? vision;
+  late Personal personal = Personal(widget.prefs.getString(Personal.key));
   AudioPlayer? player, cues;
+  DateTime? lastCue;
   late bool offline = widget.prefs.getBool('offline') ?? true;
   late bool effects = widget.prefs.getBool('effects') ?? true;
   late int typing = widget.prefs.getInt('typing') ?? 1;
@@ -543,6 +549,8 @@ class _HomeState extends State<Home>
     if (!mounted ||
         !foreground ||
         !effects ||
+        !personal.enabled(name) ||
+        personal.volume <= 0 ||
         !speak ||
         listening ||
         dialogue ||
@@ -550,8 +558,16 @@ class _HomeState extends State<Home>
       return;
     }
     try {
+      final now = DateTime.now();
+      if (lastCue != null &&
+          now.difference(lastCue!).inMilliseconds < 350 &&
+          name != 'confirm' &&
+          name != 'error') {
+        return;
+      }
+      lastCue = now;
       cues ??= AudioPlayer();
-      await cues!.play(AssetSource('$name.wav'), volume: .65);
+      await personal.play(cues!, name);
     } catch (_) {
       /* Optional feedback must never interrupt a command. */
     }
@@ -769,6 +785,7 @@ class _HomeState extends State<Home>
   }
 
   Future<void> editPreferences(bool factsOnly) async {
+    final draftStyle = Personal(personal.encode());
     final original = memory;
     var semantic = widget.prefs.getBool('semantic') ?? false;
     var continuity = original?.continuity ?? true;
@@ -1341,7 +1358,7 @@ class _HomeState extends State<Home>
                                       Divider(height: 1),
                                       toggle(
                                         'Звуки действий',
-                                        'Запрос разрешения и запись в память',
+                                        'Настрой события в «Персонализации»',
                                         sounds,
                                         (a) => update(() => sounds = a),
                                       ),
@@ -1383,6 +1400,15 @@ class _HomeState extends State<Home>
                                         (n) => update(() => sizeIndex = n),
                                       ),
                                     ]),
+                                    SizedBox(height: 16),
+                                    group([
+                                      PersonalPanel(
+                                        draftStyle,
+                                        allowSounds: sounds && speak,
+                                        typing: speed,
+                                        font: sizeIndex,
+                                      ),
+                                    ], live: true),
                                     SizedBox(height: 16),
                                     group([
                                       Press(
@@ -1714,6 +1740,7 @@ class _HomeState extends State<Home>
       ),
     );
     if (ok != true || !mounted) {
+      await draftStyle.clean(personal.files);
       await player?.setVolume(volume);
       return;
     }
@@ -1730,6 +1757,9 @@ class _HomeState extends State<Home>
         if (next.encode() != original.encode()) {
           try {
             await saveMemory(next);
+            if (next.facts.length > original.facts.length) {
+              unawaited(cue('saved'));
+            }
           } catch (_) {
             notify('Не удалось записать память');
           }
@@ -1745,6 +1775,7 @@ class _HomeState extends State<Home>
     if (reset) {
       await stop();
       for (final key in [
+        Personal.key,
         'appearance',
         'assistantName',
         'semantic',
@@ -1764,6 +1795,9 @@ class _HomeState extends State<Home>
       ]) {
         await widget.prefs.remove(key);
       }
+      await draftStyle.clean({});
+      await personal.clean({});
+      personal = Personal();
       final book = memory;
       if (book != null) {
         await saveMemory(
@@ -1792,6 +1826,14 @@ class _HomeState extends State<Home>
       }
       return;
     }
+    if (!await widget.prefs.setString(Personal.key, draftStyle.encode())) {
+      await draftStyle.clean(personal.files);
+      notify('Не удалось сохранить персонализацию');
+      return;
+    }
+    await personal.clean(draftStyle.files);
+    await draftStyle.clean(draftStyle.files);
+    personal = Personal(draftStyle.encode());
     await widget.prefs.setDouble('volume', level);
     await widget.prefs.setString('appearance', mode);
     await widget.prefs.setBool('autoSend', auto);
@@ -1874,6 +1916,8 @@ class _HomeState extends State<Home>
         }
         final bytes = await api.speech(rest.substring(0, end), voice);
         if (audioId != id) return;
+        await cues?.stop();
+        if (audioId != id) return;
         final done = player!.onPlayerComplete.first;
         await player!.play(
           BytesSource(bytes, mimeType: 'audio/mpeg'),
@@ -1903,7 +1947,12 @@ class _HomeState extends State<Home>
   void add(Json row) {
     if (!mounted) return;
     if (rows.isEmpty) captureOrb();
-    if (row['role'] == 'assistant') latest = row;
+    if (row['role'] == 'user') unawaited(cue('send'));
+    if (row['role'] == 'error') unawaited(cue('error'));
+    if (row['role'] == 'assistant') {
+      latest = row;
+      unawaited(cue('reply'));
+    }
     setState(() => rows.add(row));
     persist();
     bottom();
@@ -1932,7 +1981,8 @@ class _HomeState extends State<Home>
       'status': 'Вызов…',
     };
     add(row);
-    String finish(String s) {
+    String finish(String s, {bool success = false}) {
+      if (success) unawaited(cue('success'));
       if (mounted) setState(() => row['status'] = s);
       persist();
       bottom();
@@ -1984,19 +2034,34 @@ class _HomeState extends State<Home>
         if (query.contains('@') || RegExp(r'\d{7,}|sk-or-').hasMatch(query)) {
           return finish('Запрос содержит личные данные');
         }
-        return finish(await referenceSearch(query));
+        return finish(await referenceSearch(query), success: true);
       }
       final local = runLocal(name, a);
-      if (local != null) return finish(local);
+      if (local != null) return finish(local, success: true);
       if (name == 'random_number') {
         final int low = a['min'], high = a['max'];
-        return finish((low + Random().nextInt(high - low + 1)).toString());
+        return finish(
+          (low + Random().nextInt(high - low + 1)).toString(),
+          success: true,
+        );
       }
-      if (name == 'calculate') return finish(calc(a));
+      if (name == 'calculate') return finish(calc(a), success: true);
       if (name == 'clock') {
-        return finish(DateTime.now().toLocal().toString().split('.').first);
+        return finish(
+          DateTime.now().toLocal().toString().split('.').first,
+          success: true,
+        );
       }
-      return finish(await phone.invokeMethod<String>(name, a) ?? 'Нет данных');
+      final result = await phone.invokeMethod<String>(name, a);
+      return finish(
+        result ?? 'Нет данных',
+        success:
+            result != null &&
+            !RegExp(
+              'не найден|не удалось|недоступ|ошибк|отмен',
+              caseSensitive: false,
+            ).hasMatch(result),
+      );
     } catch (_) {
       return finish('Действие недоступно на телефоне');
     }
@@ -2041,7 +2106,7 @@ class _HomeState extends State<Home>
     try {
       final api = Router(
         keyValue,
-        prompt,
+        '${personal.length} $prompt',
         memory ?? const Memory(enabled: false),
       );
       api.semantic = widget.prefs.getBool('semantic') ?? false;
@@ -2165,6 +2230,7 @@ class _HomeState extends State<Home>
       endDialogue();
       if (listening) await cancelSpeech();
       await stop();
+      unawaited(cue('end'));
       return;
     }
     if (busy || listening || editing || picking) return;
@@ -2262,7 +2328,9 @@ class _HomeState extends State<Home>
                         tapSphere,
                         toggleDialogue,
                         compact: true,
+                        look: personal.look,
                       ),
+                      personal.look,
                     ),
                     builder: (_, child) {
                       final t = Curves.easeOutCubic.transform(flight.value);
@@ -2437,7 +2505,10 @@ class _HomeState extends State<Home>
     queueSetup();
     if (overlay) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) settle(resting);
+        if (mounted) {
+          settle(resting);
+          unawaited(cue('summon'));
+        }
       });
     }
     try {
@@ -2492,6 +2563,7 @@ class _HomeState extends State<Home>
         case 'failure':
           endDialogue();
           setState(() => listening = false);
+          unawaited(cue('error'));
           notify(call.arguments.toString(), voice: true);
           break;
       }
@@ -2521,6 +2593,8 @@ class _HomeState extends State<Home>
       amplitude = 0;
     });
     try {
+      await cues?.stop();
+      if (!mounted || !listening) return;
       await phone.invokeMethod('dictate', offline);
     } catch (_) {
       if (mounted) setState(() => listening = false);
@@ -2656,7 +2730,9 @@ class _HomeState extends State<Home>
       if (!mounted) return;
       forgetCopies();
       setState(() {
-        deck = (deck + 1) % suggestions.length;
+        if (!personal.fixed) {
+          deck = (deck + 1) % suggestions.length;
+        }
         unawaited(widget.prefs.setInt('suggestions', deck));
         latest = null;
         opened.clear();
@@ -2694,7 +2770,14 @@ class _HomeState extends State<Home>
                   key: bigKey,
                   dimension: min(box.maxHeight * .41, 267),
                   child: sharedOrb(
-                    Pulse(phase, amplitude, tapSphere, toggleDialogue),
+                    Pulse(
+                      phase,
+                      amplitude,
+                      tapSphere,
+                      toggleDialogue,
+                      look: personal.look,
+                    ),
+                    personal.look,
                   ),
                 ),
               Text('Чем помочь?', style: AtlasType.display),
@@ -2729,7 +2812,7 @@ class _HomeState extends State<Home>
                     spacing: 12,
                     runSpacing: 12,
                     children: [
-                      for (final (i, entry) in suggestions[deck].indexed)
+                      for (final (i, entry) in personal.home(deck).indexed)
                         SizedBox(
                           width: (b.maxWidth - 12) / 2,
                           child: SuggestionCard(
@@ -2758,17 +2841,13 @@ class _HomeState extends State<Home>
       return Align(
         alignment: Alignment.centerRight,
         child: Container(
-          margin: EdgeInsets.only(left: 35, top: 18, bottom: 15),
-          padding: EdgeInsets.symmetric(horizontal: 17, vertical: 12),
-          decoration: BoxDecoration(
-            color: cobalt,
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(23),
-              topRight: Radius.circular(23),
-              bottomLeft: Radius.circular(23),
-              bottomRight: Radius.circular(7),
-            ),
+          margin: EdgeInsets.only(
+            left: 35,
+            top: personal.gap + 2,
+            bottom: personal.gap,
           ),
+          padding: EdgeInsets.symmetric(horizontal: 17, vertical: 12),
+          decoration: personal.bubble(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -2881,8 +2960,11 @@ class _HomeState extends State<Home>
             PageRouteBuilder<void>(
               transitionDuration: time,
               reverseTransitionDuration: time,
-              pageBuilder: (_, a, b) =>
-                  Setup(connected: keyValue.isNotEmpty, configure: connect),
+              pageBuilder: (_, a, b) => Setup(
+                connected: keyValue.isNotEmpty,
+                configure: connect,
+                look: personal.look,
+              ),
               transitionsBuilder: (_, a, b, child) => FadeTransition(
                 opacity: a.drive(CurveTween(curve: Curves.easeInOutCubic)),
                 child: child,

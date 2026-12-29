@@ -16,7 +16,9 @@ class Pulse extends StatefulWidget {
     this.hold, {
     super.key,
     this.compact = false,
+    this.look = const OrbLook(),
   });
+  final OrbLook look;
   final Phase phase;
   final double level;
   final VoidCallback tap, hold;
@@ -99,11 +101,22 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
                   if (state == Phase.thinking)
                     CustomPaint(painter: _Rings(p, widget.compact)),
                   if (widget.compact && power < .001 && state == Phase.idle)
-                    CustomPaint(
-                      painter: Field(const AlwaysStoppedAnimation(0.0)),
+                    widget.look.apply(
+                      CustomPaint(
+                        painter: Field(
+                          const AlwaysStoppedAnimation(0.0),
+                          shape: widget.look.shape,
+                          intensity: widget.look.intensity,
+                        ),
+                      ),
                     )
                   else
-                    Orb(flow: p, energy: strength, speaking: speaking),
+                    Orb(
+                      look: widget.look,
+                      flow: p,
+                      energy: strength * (.32 + .68 * widget.look.intensity),
+                      speaking: speaking,
+                    ),
                 ],
               );
             },
@@ -146,6 +159,7 @@ class WordAnswer extends StatefulWidget {
     this.style, {
     required this.onStep,
     this.interval = 24,
+    this.budget,
     this.byWord = false,
     this.done,
     super.key,
@@ -154,6 +168,7 @@ class WordAnswer extends StatefulWidget {
   final TextStyle style;
   final VoidCallback onStep;
   final int interval;
+  final int? budget;
   final bool byWord;
   final VoidCallback? done;
   @override
@@ -181,7 +196,13 @@ class _WordAnswerState extends State<WordAnswer> {
     }
     end = stops.first;
     final period = Duration(milliseconds: widget.interval);
-    final ticks = math.min(stops.length - 1, (widget.byWord ? 1600 : 3000) ~/ widget.interval);
+    final ticks = math.min(
+      stops.length - 1,
+      math.max(
+        1,
+        (widget.budget ?? (widget.byWord ? 1600 : 3000)) ~/ widget.interval,
+      ),
+    );
     timer = Timer.periodic(period, (t) {
       final i = math.min(
         stops.length - 1,

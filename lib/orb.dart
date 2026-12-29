@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart' show DragStartBehavior;
+
 import 'typography.dart';
 
 import 'dart:async';
@@ -571,8 +573,54 @@ Widget iconTap(
   tip: label,
 );
 
+class OrbLook {
+  const OrbLook({
+    this.tint = 0,
+    this.shape = 0,
+    this.intensity = .55,
+    this.size = 1,
+  });
+  final int tint, shape;
+  final double intensity, size;
+  static const swatches = [
+    Color(0xff258bff),
+    Color(0xff00b8db),
+    Color(0xffff8844),
+    Color(0xffff557e),
+    Color(0xff98a8bf),
+  ];
+  Widget apply(Widget child) {
+    final c = swatches[tint];
+    // Map the blue channel to the highlight and preserve the white rim.
+    List<double> mix(double channel) => [1 - channel, 0, channel, 0, 0];
+    final paint = tint == 0
+        ? child
+        : ColorFiltered(
+            colorFilter: ColorFilter.matrix([
+              ...mix(c.r),
+              ...mix(c.g),
+              ...mix(c.b),
+              0,
+              0,
+              0,
+              1,
+              0,
+            ]),
+            child: child,
+          );
+    return Transform.scale(scale: size, child: paint);
+  }
+}
+
 class Orb extends StatefulWidget {
-  const Orb({super.key, this.flow = 0, this.energy = 0, this.speaking = false});
+  final OrbLook look;
+  const Orb({
+    super.key,
+    this.look = const OrbLook(),
+    this.flow = 0,
+    this.energy = 0,
+    this.speaking = false,
+  });
   final double flow, energy;
   final bool speaking;
   @override
@@ -601,15 +649,19 @@ class _OrbState extends State<Orb> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(
-      painter: Field(
-        anim,
-        flow: widget.flow,
-        energy: widget.energy,
-        speaking: widget.speaking,
+  Widget build(BuildContext context) => widget.look.apply(
+    RepaintBoundary(
+      child: CustomPaint(
+        painter: Field(
+          anim,
+          shape: widget.look.shape,
+          intensity: widget.look.intensity,
+          flow: widget.flow,
+          energy: widget.energy,
+          speaking: widget.speaking,
+        ),
+        size: const Size.square(250),
       ),
-      size: const Size.square(250),
     ),
   );
 }
@@ -618,8 +670,16 @@ class Field extends CustomPainter {
   final Animation<double> t;
   final double flow, energy;
   final bool speaking;
-  Field(this.t, {this.flow = 0, this.energy = 0, this.speaking = false})
-    : super(repaint: t);
+  final int shape;
+  final double intensity;
+  Field(
+    this.t, {
+    this.shape = 0,
+    this.intensity = .55,
+    this.flow = 0,
+    this.energy = 0,
+    this.speaking = false,
+  }) : super(repaint: t);
   void currents(Canvas canvas, Rect bounds, bool mini) {
     // All motion stays inside the same spherical silhouette.
     final wave = speaking ? -flow : flow;
@@ -654,7 +714,16 @@ class Field extends CustomPainter {
                   cos(x * 7 - wave * 3 + k) * .28
             : sin(x * 5.7 - wave + k * 1.28) * .58 +
                   cos(x * 3.1 + wave * 2) * .34;
-        final y = (k - .5) * 33 * arc + (12 + energy * 39) * f * arc - 13 * x;
+        final y =
+            (k - .5) * 33 * arc +
+            (12 + energy * 39) *
+                (shape == 1
+                    ? sin(x * 9 + wave * 2 + k * 3) * .65
+                    : shape == 2
+                    ? cos(x * 3 + wave + k) * .7
+                    : f) *
+                arc -
+            13 * x;
         if (i == 0) {
           path.moveTo(94 * x, y);
         } else {
@@ -715,7 +784,12 @@ class Field extends CustomPainter {
       canvas.save();
       canvas.rotate(
         [-.56, .42, -.19][layer] +
-            .18 * sin(phase + layer) +
+            (.04 + intensity * .26) * sin(phase + layer) +
+            (shape == 1
+                ? layer * .62
+                : shape == 2
+                ? phase
+                : 0) +
             energy * (speaking ? .67 : .43) * sin(flow + layer * 2),
       );
       final ribbon = Path();
@@ -725,14 +799,23 @@ class Field extends CustomPainter {
         ..color = const Color(0x70ffffff);
       for (int i = 0; i < 32; i++) {
         final k = i / 31;
-        final y = layer * 18 - 33 + 9 * sin(phase + layer) + k * 40;
+        final y =
+            layer * 18 -
+            33 +
+            (2 + intensity * 13) * sin(phase + layer) +
+            k * 40;
+        final bend = shape == 1
+            ? 1.4
+            : shape == 2
+            ? .38
+            : 1.0;
         final path = Path()
           ..moveTo(-110, y - 20)
           ..cubicTo(
             -14,
-            y - 104 + 85 * k + 20 * cos(phase),
+            y + bend * (-104 + 85 * k + (6 + intensity * 25) * cos(phase)),
             -25,
-            y + 122 - 95 * k,
+            y + bend * (122 - 95 * k),
             110,
             y - 25,
           );
@@ -780,6 +863,8 @@ class Field extends CustomPainter {
   @override
   bool shouldRepaint(Field old) =>
       old.t != t ||
+      old.shape != shape ||
+      old.intensity != intensity ||
       old.flow != flow ||
       old.energy != energy ||
       old.speaking != speaking;
@@ -1480,7 +1565,7 @@ class _AccessState extends State<AccessChoice> {
   }
 }
 
-class OptionStrip extends StatelessWidget {
+class OptionStrip extends StatefulWidget {
   const OptionStrip(
     this.title,
     this.choices,
@@ -1493,72 +1578,139 @@ class OptionStrip extends StatelessWidget {
   final int index;
   final ValueChanged<int> select;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 15,
-            color: ink,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 9),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: ink.withValues(alpha: .06),
-            borderRadius: BorderRadius.circular(19),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: Row(
-              children: [
-                for (int i = 0; i < choices.length; i++)
-                  Expanded(
-                    child: Semantics(
-                      selected: index == i,
-                      button: true,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => select(i),
-                        child: AnimatedContainer(
-                          duration: Duration(
-                            milliseconds:
-                                MediaQuery.disableAnimationsOf(context)
-                                ? 0
-                                : 200,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                            horizontal: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            color: index == i ? tile : Colors.transparent,
-                          ),
-                          child: Text(
-                            choices[i],
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: index == i ? blue : muted,
+  State<OptionStrip> createState() => _StripState();
+}
+
+class _StripState extends State<OptionStrip> {
+  double? hover;
+  void track(double x, double width) {
+    final pos = ((x - 3) / (width - 6) * widget.choices.length - .5).clamp(
+      0.0,
+      widget.choices.length - 1.0,
+    );
+    final before = hover?.round() ?? widget.index;
+    setState(() => hover = pos);
+    if (pos.round() != before) widget.select(pos.round());
+  }
+
+  void finish() => setState(() => hover = null);
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.choices.length;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final position = hover ?? widget.index.toDouble();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.title.isNotEmpty) ...[
+            Text(
+              widget.title,
+              style: TextStyle(
+                fontSize: 15,
+                color: ink,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 9),
+          ],
+          LayoutBuilder(
+            builder: (_, box) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              dragStartBehavior: DragStartBehavior.down,
+              onHorizontalDragUpdate: (d) {
+                if (d.delta.dx != 0) {
+                  track(d.localPosition.dx, box.maxWidth);
+                }
+              },
+              onHorizontalDragEnd: (_) => finish(),
+              onHorizontalDragCancel: finish,
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  color: ink.withValues(alpha: .065),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: AnimatedAlign(
+                        duration: Duration(
+                          milliseconds: reduced || hover != null ? 0 : 340,
+                        ),
+                        curve: bounce,
+                        alignment: Alignment(2 * position / (n - 1) - 1, 0),
+                        child: FractionallySizedBox(
+                          widthFactor: 1 / n,
+                          heightFactor: 1,
+                          child: AnimatedScale(
+                            scale: hover == null || reduced ? 1 : 1.04,
+                            duration: Duration(milliseconds: reduced ? 0 : 150),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: tile,
+                                borderRadius: BorderRadius.circular(17),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: .09),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                    Row(
+                      children: [
+                        for (int i = 0; i < n; i++)
+                          Expanded(
+                            child: Semantics(
+                              selected: widget.index == i,
+                              button: true,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => widget.select(i),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                    horizontal: 2,
+                                  ),
+                                  child: AnimatedDefaultTextStyle(
+                                    duration: Duration(
+                                      milliseconds: reduced ? 0 : 125,
+                                    ),
+                                    style: DefaultTextStyle.of(context).style
+                                        .copyWith(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: widget.index == i
+                                              ? blue
+                                              : muted,
+                                        ),
+                                    child: Text(
+                                      widget.choices[i],
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class FilterRow extends StatelessWidget {
