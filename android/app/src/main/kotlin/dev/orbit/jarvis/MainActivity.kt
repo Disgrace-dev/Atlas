@@ -22,50 +22,6 @@ class MainActivity : FlutterActivity() {
     private var captureReply:MethodChannel.Result?=null
     private var picking: MethodChannel.Result? = null
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
-        if(requestCode==787){
-            val reply=picking?:return
-            picking=null
-            val uri=data?.data
-            if(resultCode!=RESULT_OK || uri==null){reply.success(null);return}
-            kotlin.concurrent.thread(name="atlas-effect"){
-                val saved=runCatching {
-                    val column=android.provider.OpenableColumns.DISPLAY_NAME
-                    val name=contentResolver.query(uri,arrayOf(column),null,null,null)?.use {
-                        if(it.moveToFirst())it.getString(0) else null
-                    }?:"Звук"
-                    val ext=name.substringAfterLast('.',"").lowercase()
-                    require(ext in listOf("mp3","ogg","m4a","wav","aac","flac"))
-                    val dir=java.io.File(filesDir,"atlas-effects").apply{mkdirs()}
-                    val copy=java.io.File.createTempFile("cue-",".$ext",dir)
-                    try {
-                        requireNotNull(contentResolver.openInputStream(uri)).use { input ->
-                            copy.outputStream().use { out ->
-                                val block=ByteArray(8192)
-                                var total=0
-                                while(true){
-                                    val n=input.read(block)
-                                    if(n<0)break
-                                    total+=n
-                                    require(total<=1048576)
-                                    out.write(block,0,n)
-                                }
-                            }
-                        }
-                        val meta=android.media.MediaMetadataRetriever()
-                        try{
-                            meta.setDataSource(copy.path)
-                            require(meta.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes")
-                            require((meta.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?:0) in 1L..3000L)
-                        }finally{meta.release()}
-                        mapOf("path" to copy.path,"name" to name.take(90))
-                    }catch(e:Exception){copy.delete();throw e}
-                }
-                runOnUiThread{
-                    saved.fold({reply.success(it)},{reply.error("audio","Выбери звук до 3 секунд и 1 МБ",null)})
-                }
-            }
-            return
-        }
         if(requestCode==786){
             val reply=captureReply?:return
             if(resultCode!=RESULT_OK || data==null){captureReply=null; reply.success(null);return}
@@ -272,22 +228,6 @@ class MainActivity : FlutterActivity() {
                         startActivityForResult(manager.createScreenCaptureIntent(),786)
                         captureReply=result
                     }
-                    "effectFile" -> {
-                        if(picking!=null){result.error("busy","Выбор уже открыт",null);return@setMethodCallHandler}
-                        picking=result
-                        try{
-                            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
-                                addCategory(Intent.CATEGORY_OPENABLE)
-                                type="audio/*"
-                            },787)
-                        }catch(e:Exception){picking=null;throw e}
-                    }
-                    "forgetEffects" -> {
-                        val dir=java.io.File(filesDir,"atlas-effects")
-                        val obsolete=call.arguments as? List<*> ?: emptyList<Any>()
-                        dir.listFiles()?.filter { it.name.startsWith("cue-") && it.path in obsolete }?.forEach { it.delete() }
-                        result.success(null)
-                    }
                     "document" -> {
                         if(picking!=null){result.error("busy","Выбор файла уже открыт",null);return@setMethodCallHandler}
                         picking=result
@@ -314,6 +254,7 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "canDrawOverlays" -> result.success(Settings.canDrawOverlays(this))
                     "overlaySettings" -> {
                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")))
                         result.success(null)

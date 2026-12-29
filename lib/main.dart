@@ -1,3 +1,4 @@
+import 'system_links.dart';
 import 'personal.dart';
 import 'sources.dart';
 import 'setup.dart';
@@ -32,6 +33,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final prefs = await SharedPreferences.getInstance();
+  accentIndex.value = Personal(prefs.getString(Personal.key)).look.tint;
   final mode = prefs.getString('appearance') ?? 'system';
   dark.value = mode == 'system'
       ? WidgetsBinding.instance.platformDispatcher.platformBrightness ==
@@ -78,9 +80,9 @@ class Atlas extends StatelessWidget {
     required this.prefs,
   });
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: dark,
-    builder: (_, night, child) => MaterialApp(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([dark, accentIndex]),
+    builder: (_, child) => MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Атлас',
       themeAnimationDuration: Duration.zero,
@@ -89,7 +91,7 @@ class Atlas extends StatelessWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         useMaterial3: true,
-        brightness: night ? Brightness.dark : Brightness.light,
+        brightness: dark.value ? Brightness.dark : Brightness.light,
         fontFamily: 'Inter',
         textTheme: const TextTheme(
           bodyMedium: TextStyle(letterSpacing: -.26, height: 1.36),
@@ -102,7 +104,7 @@ class Atlas extends StatelessWidget {
         colorScheme:
             ColorScheme.fromSeed(
               seedColor: blue,
-              brightness: night ? Brightness.dark : Brightness.light,
+              brightness: dark.value ? Brightness.dark : Brightness.light,
             ).copyWith(
               primary: blue,
               surface: paper,
@@ -245,7 +247,8 @@ class _HomeState extends State<Home>
     }
     if (attaching) showTray(false);
     if (menuOpen) changeMenu(false);
-    if (assist && !overlay) unawaited(cue('summon'));
+    pendingTone = assist ? 'summon' : null;
+    if (assist) scheduleTone();
     setState(() => overlay = assist);
     if (!assist) queueSetup();
     if (assist) sheet.value = 0;
@@ -254,7 +257,10 @@ class _HomeState extends State<Home>
 
   Future<void> settle(double target) async {
     final shrinking = target == 0;
-    if (shrinking) FocusScope.of(context).unfocus();
+    if (shrinking) {
+      pendingTone = null;
+      FocusScope.of(context).unfocus();
+    }
     try {
       await sheet
           .animateTo(
@@ -538,9 +544,23 @@ class _HomeState extends State<Home>
   Uint8List? photo;
   bool busy = false;
   Router? vision;
+  OrbLook get activeLook => personal.lookWith(accentIndex.value);
   late Personal personal = Personal(widget.prefs.getString(Personal.key));
   AudioPlayer? player, cues;
   DateTime? lastCue;
+  String? pendingTone;
+  void scheduleTone() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !foreground || pendingTone == null) return;
+      final tone = pendingTone!;
+      pendingTone = null;
+      if (tone == 'summon' ? overlay : (introPending && !overlay)) {
+        unawaited(cue(tone));
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
   late bool offline = widget.prefs.getBool('offline') ?? true;
   late bool effects = widget.prefs.getBool('effects') ?? true;
   late int typing = widget.prefs.getInt('typing') ?? 1;
@@ -561,6 +581,8 @@ class _HomeState extends State<Home>
       final now = DateTime.now();
       if (lastCue != null &&
           now.difference(lastCue!).inMilliseconds < 350 &&
+          name != 'summon' &&
+          name != 'start' &&
           name != 'confirm' &&
           name != 'error') {
         return;
@@ -1378,6 +1400,15 @@ class _HomeState extends State<Home>
                                           ),
                                         ),
                                       ),
+                                      AccentPicker(draftStyle.look.tint, (i) {
+                                        update(
+                                          () => draftStyle.data['color'] = i,
+                                        );
+                                        accentIndex.value = i;
+                                        if (mounted) {
+                                          setState(() {});
+                                        }
+                                      }),
                                       ThemePicker(
                                         mode,
                                         (v) => update(() => mode = v),
@@ -1409,21 +1440,6 @@ class _HomeState extends State<Home>
                                         font: sizeIndex,
                                       ),
                                     ], live: true),
-                                    SizedBox(height: 16),
-                                    group([
-                                      Press(
-                                        () => openAssistantSettings(context),
-                                        Center(
-                                          child: Text(
-                                            'Ассистент по умолчанию',
-                                            style: TextStyle(
-                                              color: blue,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ]),
                                     SizedBox(height: 16),
                                     group([
                                       PromptPreview(basePrompt),
@@ -1526,30 +1542,6 @@ class _HomeState extends State<Home>
                                           ),
                                         ),
                                       ),
-                                      Press(
-                                        () async {
-                                          try {
-                                            await phone.invokeMethod(
-                                              'overlaySettings',
-                                            );
-                                          } catch (_) {
-                                            notify(
-                                              'Нет доступа к настройкам Android',
-                                            );
-                                          }
-                                        },
-                                        Center(
-                                          child: Text(
-                                            'Подтверждения поверх приложений',
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                              color: blue,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      Divider(height: 1),
                                       SizedBox(height: 14),
                                       OptionStrip(
                                         'Показать',
@@ -1589,6 +1581,7 @@ class _HomeState extends State<Home>
                                       ),
                                     ], live: true),
                                     SizedBox(height: 18),
+                                    SystemLinks(),
                                     group([
                                       Press(
                                         () async {
@@ -1740,7 +1733,7 @@ class _HomeState extends State<Home>
       ),
     );
     if (ok != true || !mounted) {
-      await draftStyle.clean(personal.files);
+      accentIndex.value = personal.look.tint;
       await player?.setVolume(volume);
       return;
     }
@@ -1795,9 +1788,8 @@ class _HomeState extends State<Home>
       ]) {
         await widget.prefs.remove(key);
       }
-      await draftStyle.clean({});
-      await personal.clean({});
       personal = Personal();
+      accentIndex.value = 0;
       final book = memory;
       if (book != null) {
         await saveMemory(
@@ -1827,13 +1819,12 @@ class _HomeState extends State<Home>
       return;
     }
     if (!await widget.prefs.setString(Personal.key, draftStyle.encode())) {
-      await draftStyle.clean(personal.files);
+      accentIndex.value = personal.look.tint;
       notify('Не удалось сохранить персонализацию');
       return;
     }
-    await personal.clean(draftStyle.files);
-    await draftStyle.clean(draftStyle.files);
     personal = Personal(draftStyle.encode());
+    accentIndex.value = personal.look.tint;
     await widget.prefs.setDouble('volume', level);
     await widget.prefs.setString('appearance', mode);
     await widget.prefs.setBool('autoSend', auto);
@@ -2264,6 +2255,9 @@ class _HomeState extends State<Home>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && pendingTone != null) {
+      scheduleTone();
+    }
     if ((state == AppLifecycleState.paused ||
             state == AppLifecycleState.hidden) &&
         dialogue) {
@@ -2328,9 +2322,9 @@ class _HomeState extends State<Home>
                         tapSphere,
                         toggleDialogue,
                         compact: true,
-                        look: personal.look,
+                        look: activeLook,
                       ),
-                      personal.look,
+                      activeLook,
                     ),
                     builder: (_, child) {
                       final t = Curves.easeOutCubic.transform(flight.value);
@@ -2502,12 +2496,17 @@ class _HomeState extends State<Home>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     overlay = widget.assist;
+    if (!overlay && introPending) {
+      pendingTone = 'arrival';
+      scheduleTone();
+    }
     queueSetup();
     if (overlay) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           settle(resting);
-          unawaited(cue('summon'));
+          pendingTone = 'summon';
+          scheduleTone();
         }
       });
     }
@@ -2775,9 +2774,9 @@ class _HomeState extends State<Home>
                       amplitude,
                       tapSphere,
                       toggleDialogue,
-                      look: personal.look,
+                      look: activeLook,
                     ),
-                    personal.look,
+                    activeLook,
                   ),
                 ),
               Text('Чем помочь?', style: AtlasType.display),
@@ -2963,7 +2962,7 @@ class _HomeState extends State<Home>
               pageBuilder: (_, a, b) => Setup(
                 connected: keyValue.isNotEmpty,
                 configure: connect,
-                look: personal.look,
+                look: activeLook,
               ),
               transitionsBuilder: (_, a, b, child) => FadeTransition(
                 opacity: a.drive(CurveTween(curve: Curves.easeInOutCubic)),
@@ -3024,7 +3023,14 @@ class _HomeState extends State<Home>
         if (welcome)
           DefaultTextStyle(
             style: Theme.of(context).textTheme.bodyMedium!,
-            child: AtlasIntro(onFinish: startAtlas),
+            child: AtlasIntro(
+              onFinish: startAtlas,
+              look: activeLook,
+              onStart: () {
+                pendingTone = null;
+                unawaited(cue('start'));
+              },
+            ),
           ),
       ],
     );
@@ -3082,13 +3088,13 @@ class _HomeState extends State<Home>
                             colors: dark.value
                                 ? [
                                     Color(0xff0c151f),
-                                    Color(0xff173655),
+                                    Color.lerp(paper, accentGlow, .19)!,
                                     paper,
                                     Color(0xff101c2a),
                                   ]
                                 : [
                                     Color(0xfffbfdff),
-                                    Color(0xffe6f1ff),
+                                    Color.lerp(Colors.white, accentGlow, .11)!,
                                     paper,
                                     Color(0xffeef3fa),
                                   ],

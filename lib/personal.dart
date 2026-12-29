@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
+
 import 'package:audioplayers/audioplayers.dart';
 
 import 'orb.dart';
@@ -10,6 +10,8 @@ import 'live.dart';
 import 'suggestions.dart';
 
 const soundNames = {
+  'arrival': 'Появление сферы в интро',
+  'start': 'Переход из интро',
   'summon': 'Вызов помощника',
   'send': 'Отправка сообщения',
   'reply': 'Ответ получен',
@@ -19,7 +21,6 @@ const soundNames = {
   'confirm': 'Запрос разрешения',
   'saved': 'Запись в память',
 };
-const _channel = MethodChannel('jarvis/actions');
 
 class Personal {
   static const key = 'atlas.personal.v1';
@@ -27,7 +28,8 @@ class Personal {
   Personal([String? source]) : data = _decode(source);
   static Map<String, dynamic> _decode(String? source) {
     try {
-      return jsonDecode(source ?? '{}') as Map<String, dynamic>;
+      return (jsonDecode(source ?? '{}') as Map<String, dynamic>)
+        ..removeWhere((k, v) => k.startsWith('file.') || k.startsWith('name.'));
     } catch (_) {
       return {};
     }
@@ -44,33 +46,20 @@ class Personal {
     return f is num ? f.clamp(0, 1).toDouble() : fallback;
   }
 
-  OrbLook get look => OrbLook(
-    tint: index('color', 0, 4),
+  OrbLook get look => lookWith(index('color', 0, 4));
+  OrbLook lookWith(int tint) => OrbLook(
+    tint: tint,
     shape: index('wave'),
     size: [.8, 1.0, 1.16][index('size', 1)],
     intensity: fraction('energy', .55),
   );
   double get volume => fraction('gain', .55);
   bool enabled(String id) => data['on.$id'] != false;
-  String? path(String id) => data['file.$id'] as String?;
-  Set<String> get files =>
-      soundNames.keys.map(path).whereType<String>().toSet();
-  final imported = <String>{};
-  Future<void> clean(Set<String> keep) async {
-    final stale = files.union(imported).difference(keep);
-    if (stale.isNotEmpty) {
-      try {
-        await _channel.invokeMethod('forgetEffects', stale.toList());
-      } catch (_) {}
-    }
-  }
-
   Future<void> play(AudioPlayer audio, String id) async {
-    final file = path(id);
-    final Source source = file == null
-        ? AssetSource('tones/${index('profile')}-$id.wav')
-        : DeviceFileSource(file);
-    await audio.play(source, volume: volume);
+    await audio.play(
+      AssetSource('tones/${index('profile')}-$id.wav'),
+      volume: volume,
+    );
   }
 
   List<int> get cards {
@@ -115,6 +104,68 @@ class Personal {
   );
 }
 
+class AccentPicker extends StatelessWidget {
+  const AccentPicker(this.index, this.onSelect, {super.key});
+  final int index;
+  final ValueChanged<int> onSelect;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        'Акцент',
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: ink),
+      ),
+      const SizedBox(height: 6),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          for (int i = 0; i < 5; i++)
+            Semantics(
+              button: true,
+              selected: index == i,
+              label: const [
+                'Синий',
+                'Лазурный',
+                'Янтарный',
+                'Розовый',
+                'Серебро',
+              ][i],
+              child: Press(
+                () => onSelect(i),
+                SizedBox.square(
+                  dimension: 44,
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color.lerp(OrbLook.swatches[i], Colors.white, .53)!,
+                            OrbLook.swatches[i],
+                          ],
+                        ),
+                      ),
+                      child: index == i
+                          ? const Mark(I.done, color: Colors.white, size: 20)
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+    ],
+  );
+}
+
 class PersonalPanel extends StatefulWidget {
   const PersonalPanel(
     this.style, {
@@ -134,7 +185,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
   Personal get p => widget.style;
   int? section;
   int slot = 0;
-  bool loading = false;
+
   String? warning;
   AudioPlayer? sample;
   @override
@@ -166,35 +217,6 @@ class _PersonalPanelState extends State<PersonalPanel> {
       if (mounted && warning != null) setState(() => warning = null);
     } catch (_) {
       if (mounted) setState(() => warning = 'Не удалось воспроизвести звук');
-    }
-  }
-
-  Future<void> pick(String id) async {
-    if (loading) return;
-    setState(() {
-      loading = true;
-      warning = null;
-    });
-    try {
-      final f = await _channel.invokeMapMethod<String, String>('effectFile');
-      if (f == null) return;
-      if (!mounted) {
-        await _channel.invokeMethod('forgetEffects', [f['path']]);
-        return;
-      }
-      p.imported.add(f['path']!);
-      setState(() {
-        p.data['file.$id'] = f['path'];
-        p.data['name.$id'] = f['name'];
-        p.data['on.$id'] = true;
-      });
-      await preview(id);
-    } catch (_) {
-      if (mounted) {
-        setState(() => warning = 'Выбери аудиофайл до 3 секунд и 1 МБ');
-      }
-    } finally {
-      if (mounted) setState(() => loading = false);
     }
   }
 
@@ -254,51 +276,6 @@ class _PersonalPanelState extends State<PersonalPanel> {
           ),
         ),
       ),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          for (int i = 0; i < 5; i++)
-            Semantics(
-              button: true,
-              selected: p.index('color', 0, 4) == i,
-              label: const [
-                'Синий',
-                'Лазурный',
-                'Янтарный',
-                'Розовый',
-                'Серебро',
-              ][i],
-              child: Press(
-                () => change('color', i),
-                SizedBox.square(
-                  dimension: 44,
-                  child: Center(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color.lerp(OrbLook.swatches[i], Colors.white, .53)!,
-                            OrbLook.swatches[i],
-                          ],
-                        ),
-                      ),
-                      child: p.index('color', 0, 4) == i
-                          ? const Mark(I.done, color: Colors.white, size: 20)
-                          : null,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      const SizedBox(height: 12),
       strip('wave', 'Волны', ['Ленты', 'Прибой', 'Орбиты']),
       strip('size', 'Размер сферы', ['Меньше', 'Обычный', 'Больше'], 1),
       slider('energy', 'Интенсивность движения'),
@@ -311,7 +288,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
       slider('gain', 'Громкость эффектов'),
       caption(
         widget.allowSounds
-            ? 'Динамик — прослушать. Скрепка — свой звук до 3 секунд и 1 МБ. У запуска микрофона нет эффекта.'
+            ? 'Нажми на динамик, чтобы прослушать звук. Переключатель справа включает его для выбранного события.'
             : 'Для прослушивания включи звук в меню чата и «Звуки действий» в настройках.',
       ),
       for (final id in soundNames.keys) ...[
@@ -340,7 +317,6 @@ class _PersonalPanelState extends State<PersonalPanel> {
               () => preview(id),
               color: widget.allowSounds ? blue : muted,
             ),
-            icon('Свой звук · ${soundNames[id]}', I.attach, () => pick(id)),
             Semantics(
               label: soundNames[id],
               child: Liquid(
@@ -351,26 +327,6 @@ class _PersonalPanelState extends State<PersonalPanel> {
             ),
           ],
         ),
-        if (p.path(id) != null)
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  p.data['name.$id'] as String,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: blue, fontSize: 13),
-                ),
-              ),
-              icon(
-                'Вернуть звук набора',
-                I.close,
-                () => setState(() {
-                  p.data.remove('file.$id');
-                  p.data.remove('name.$id');
-                }),
-              ),
-            ],
-          ),
         const Divider(height: 1),
       ],
       if (warning != null) caption(warning!),
@@ -515,7 +471,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
             onStep: () {},
           ),
         const SizedBox(height: 18),
-        strip('bubble', 'Мои сообщения', ['Синие', 'Графит', 'Океан']),
+        strip('bubble', 'Мои сообщения', ['Акцент', 'Графит', 'Океан']),
         strip('spacing', 'Интервал между сообщениями', [
           'Плотный',
           'Обычный',

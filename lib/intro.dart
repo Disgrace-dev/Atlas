@@ -11,7 +11,14 @@ import 'orb.dart';
 const introFlag = 'atlas.intro.completed';
 
 class AtlasIntro extends StatefulWidget {
-  const AtlasIntro({super.key, required this.onFinish});
+  const AtlasIntro({
+    super.key,
+    required this.onFinish,
+    this.onStart,
+    this.look = const OrbLook(),
+  });
+  final VoidCallback? onStart;
+  final OrbLook look;
   final Future<void> Function() onFinish;
   @override
   State<AtlasIntro> createState() => _AtlasIntroState();
@@ -72,6 +79,7 @@ class _AtlasIntroState extends State<AtlasIntro> with TickerProviderStateMixin {
   Future<void> finish() async {
     if (leaving) return;
     leaving = true;
+    widget.onStart?.call();
 
     if (reduced != true) {
       try {
@@ -188,7 +196,7 @@ class _AtlasIntroState extends State<AtlasIntro> with TickerProviderStateMixin {
                                             (1 - out * .15),
                                         child: SizedBox.square(
                                           dimension: size * .72,
-                                          child: const Orb(),
+                                          child: Orb(look: widget.look),
                                         ),
                                       ),
                                       Positioned.fill(
@@ -288,19 +296,21 @@ class _AtlasIntroState extends State<AtlasIntro> with TickerProviderStateMixin {
                                     ),
                                     decoration: BoxDecoration(
                                       borderRadius: BorderRadius.circular(48),
-                                      gradient: const LinearGradient(
+                                      gradient: LinearGradient(
                                         colors: [
-                                          Color(0xff1680ff),
-                                          Color(0xff075de4),
+                                          Color.lerp(cobalt, accentGlow, .22)!,
+                                          cobalt,
                                         ],
                                       ),
                                       border: Border.all(
-                                        color: const Color(0x447fcaff),
+                                        color: accentGlow.withValues(
+                                          alpha: .27,
+                                        ),
                                         width: .8,
                                       ),
-                                      boxShadow: const [
+                                      boxShadow: [
                                         BoxShadow(
-                                          color: Color(0x302078ff),
+                                          color: cobalt.withValues(alpha: .19),
                                           blurRadius: 28,
                                           offset: Offset(0, 9),
                                         ),
@@ -368,7 +378,7 @@ class _Sky extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(extent / 400);
     final angle = time.value * math.pi * 2;
-    final light = night ? const Color(0xffaedfff) : const Color(0xff3277d4);
+    final light = night ? Color.lerp(blue, const Color(0xffffffff), .4)! : blue;
     final p = Paint();
     final phase = Curves.easeOutCubic.transform(
       const Interval(0, .66).transform(progress),
@@ -377,9 +387,9 @@ class _Sky extends CustomPainter {
       const area = Rect.fromLTWH(-280, -280, 560, 560);
       p.shader = RadialGradient(
         colors: [
-          Color(night ? 0xff147aff : 0xff4aabff).withValues(alpha: .44 * phase),
-          Color(night ? 0xff1071ff : 0xff79beff).withValues(alpha: .18 * phase),
-          const Color(0x000970ff),
+          accentGlow.withValues(alpha: .44 * phase),
+          accentGlow.withValues(alpha: .18 * phase),
+          accentGlow.withValues(alpha: 0),
         ],
         stops: const [0, .48, 1],
       ).createShader(area);
@@ -435,7 +445,7 @@ class _Sky extends CustomPainter {
       canvas.scale(star * (1 + .1 * math.sin(angle * 3)));
       p
         ..style = PaintingStyle.fill
-        ..color = const Color(0x99a1dcff)
+        ..color = accentGlow.withValues(alpha: .6)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
       canvas.drawCircle(Offset.zero, 18, p);
       p

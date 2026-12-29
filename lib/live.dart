@@ -141,7 +141,7 @@ class _Rings extends CustomPainter {
       ..strokeWidth = small ? 1.7 : 2
       ..strokeCap = StrokeCap.round;
     for (int i = 0; i < 2; i++) {
-      pen.color = i == 0 ? blue : const Color(0xff53ccff);
+      pen.color = i == 0 ? blue : accentGlow;
       c.drawArc(
         Rect.fromCircle(center: s.center(Offset.zero), radius: r),
         p + math.pi * i,

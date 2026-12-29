@@ -88,9 +88,6 @@ void main() {
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, (
       call,
     ) async {
-      if (call.method == 'effectFile') {
-        return {'path': 'demo.wav', 'name': 'Капля.wav'};
-      }
       return null;
     });
     await t.pumpWidget(
@@ -131,8 +128,11 @@ void main() {
 
     await wait();
     await tap(find.bySemanticsLabel('Настройки'));
-    await tap(find.text('Сфера'));
     await tap(find.bySemanticsLabel('Янтарный'));
+    await move(find.text('Оформление'), .06);
+    await snap('Accent');
+    expect(accentIndex.value, 2);
+    await tap(find.text('Сфера'));
     await tap(find.text('Орбиты'));
     await move(find.text('Сфера'), .04);
     await snap('Sphere');
@@ -140,8 +140,10 @@ void main() {
     await tap(find.text('Glass'));
     await move(find.text('Звуки'), .05);
     await snap('Sounds');
-    await tap(find.bySemanticsLabel('Свой звук · Отправка сообщения'));
-    expect(find.text('Капля.wav'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Свой звук · Отправка сообщения'),
+      findsNothing,
+    );
     await tap(find.text('Карточки'));
     await tap(find.text('Мой набор'));
     await tap(
@@ -157,10 +159,12 @@ void main() {
     await tap(find.text('Океан'));
     await move(find.text('Чат'), .05);
     await snap('Style');
+    await move(find.text('Настройки Android'), .25);
+    await snap('AndroidLinks');
     await tap(find.bySemanticsLabel('Сохранить'));
     final v = Personal(prefs.getString(Personal.key));
     expect(v.index('profile'), 1);
-    expect(v.path('send'), 'demo.wav');
+    expect(v.data.containsKey('file.send'), false);
     expect(v.look.tint, 2);
     expect(v.look.shape, 2);
     expect(v.index('length'), 2);

@@ -35,9 +35,24 @@ Color get paper =>
 Color get ink => dark.value ? const Color(0xfff3f7ff) : const Color(0xff15243b);
 Color get muted =>
     dark.value ? const Color(0xffb0bfd1) : const Color(0xff596b82);
-Color get blue =>
-    dark.value ? const Color(0xff79bcff) : const Color(0xff0669ec);
-const cobalt = Color(0xff0869e7);
+final accentIndex = ValueNotifier<int>(0);
+const accentFills = [
+  Color(0xff0869e7),
+  Color(0xff006e87),
+  Color(0xffab4907),
+  Color(0xffc32956),
+  Color(0xff525f74),
+];
+const accentLights = [
+  Color(0xff79bcff),
+  Color(0xff63dcef),
+  Color(0xffffb169),
+  Color(0xffff93ad),
+  Color(0xffced7e5),
+];
+Color get cobalt => accentFills[accentIndex.value];
+Color get blue => dark.value ? accentLights[accentIndex.value] : cobalt;
+Color get accentGlow => OrbLook.swatches[accentIndex.value];
 const ease = Cubic(.23, 1, .32, 1);
 Color get tile => dark.value ? const Color(0xff202f43) : Colors.white;
 BoxDecoration surfaceStyle([double r = 28, Color? tint]) => BoxDecoration(

@@ -18,6 +18,22 @@ void main() {
       const MethodChannel("atlas/tilt"),
       (call) async => null,
     );
+    final messenger = t.binding.defaultBinaryMessenger;
+    for (final suffix in ['.global', '.global/events', '']) {
+      messenger.setMockMethodCallHandler(
+        MethodChannel('xyz.luan/audioplayers$suffix'),
+        (call) async {
+          if (call.method == 'create') {
+            final id = call.arguments['playerId'];
+            messenger.setMockMethodCallHandler(
+              MethodChannel('xyz.luan/audioplayers/events/$id'),
+              (_) async => null,
+            );
+          }
+          return null;
+        },
+      );
+    }
     t.view.physicalSize = const Size(390, 844);
     t.view.devicePixelRatio = 1;
     SharedPreferences.setMockInitialValues({});
@@ -75,7 +91,9 @@ void main() {
     }
     await t.pump();
     expect(prefs.getBool(introFlag), true);
-    await t.pump(const Duration(milliseconds: 500));
+    if (!movie) {
+      await t.pump(const Duration(milliseconds: 500));
+    }
     expect(find.text('Чем помочь?'), findsOneWidget);
     expect(find.text('Настроить Атлас?'), findsNothing);
     await t.pump(const Duration(seconds: 2));
