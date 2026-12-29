@@ -70,6 +70,9 @@ void main() {
     final font = FontLoader('Inter')
       ..addFont(rootBundle.load('assets/Inter.ttf'));
     await t.runAsync(font.load);
+    final rounded = FontLoader('Nunito')
+      ..addFont(rootBundle.load('assets/Nunito.ttf'));
+    await t.runAsync(rounded.load);
     SharedPreferences.setMockInitialValues({'muted': true});
     final prefs = await SharedPreferences.getInstance();
     await t.pumpWidget(
@@ -151,7 +154,7 @@ void main() {
             {'role': 'user', 'text': 'Какая погода в *Брянске*?'},
             {
               'role': 'assistant',
-              'text': '**Сегодня**\nТемпература −1…0 °C. Ветер до 12 км/ч.\n\n_На дорогах возможна гололедица._',
+              'text': '# Сегодня в Брянске\nТемпература ==−1…0 °C==.\n- Ветер до *12 км/ч*\n- Влажность __85%__\n\n## По дороге\n> На дорогах возможна гололедица.\n\n_Выходи пораньше._',
             },
             {'role': 'user', 'text': 'Выйду ~в восемь~ в *девять*.'},
           ]),
