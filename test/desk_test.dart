@@ -10,6 +10,7 @@ import 'package:jarvis/main.dart' show Atlas;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jarvis/memory.dart';
 import 'package:jarvis/quick.dart';
+import 'package:jarvis/plans.dart' show grants;
 
 void main() {
   test('Corrections replace home city without changing other facts', () {
@@ -56,6 +57,9 @@ void main() {
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, (
       call,
     ) async {
+      if (call.method == 'isAssistant' || call.method == 'canDrawOverlays') {
+        return data['system'] == true;
+      }
       if (call.method != 'desk') return null;
       final args = call.arguments as Map;
       calls.add(args['op']);
@@ -115,10 +119,24 @@ void main() {
     await snap('Silent');
     await tap('Отправить пробное сообщение');
     expect(calls, contains('sample'));
+    expect(find.text('Проверьте шторку уведомлений.'), findsNothing);
     expect(find.text('Доступы'), findsNothing);
+    Future<void> back() async {
+      await t.tap(find.bySemanticsLabel('Назад к спискам'));
+      await settle();
+    }
+
     await tap('Списки');
     await snap('Lists');
-    await tap('Задачи');
+    await t.tap(find.text('Задачи'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 90));
+    final title = find.byWidgetPredicate(
+      (w) => w is Text && w.data == 'Задачи' && w.textAlign == TextAlign.center,
+    );
+    final moving = t.getCenter(title).dx;
+    await settle();
+    expect(moving, greaterThan(t.getCenter(title).dx + 10));
     await t.enterText(find.byType(EditableText).last, 'Проверить почту');
     await tap('Добавить');
     expect(find.text('Проверить почту'), findsOneWidget);
@@ -128,11 +146,11 @@ void main() {
     await tap('Сохранить');
     expect(find.text('Ответить на письмо'), findsOneWidget);
     expect(find.text('Проверить почту'), findsNothing);
-    await tap('Списки');
+    await back();
     await tap('Напоминания');
     await tap('+15 мин');
     await snap('Reminder');
-    await tap('Списки');
+    await back();
     await tap('Сценарии');
     await tap('Добавить шаг');
     await snap('Scenario');
@@ -140,9 +158,31 @@ void main() {
     await settle();
     await t.tap(find.bySemanticsLabel('Настройки'));
     await settle();
+    expect(find.text('Слушать «Атлас»'), findsOneWidget);
+    await Scrollable.ensureVisible(
+      t.element(find.text('Слушать «Атлас»')),
+      alignment: .42,
+    );
+    await settle();
+    await snap('WakeSetting');
     await tap('Доступы');
     await snap('Grants');
     expect(find.text('Разрешения Android'), findsOneWidget);
+    data.addAll({
+      for (final k in grants.keys) 'has_$k': true,
+      'write': true,
+      'policy': true,
+      'listener': true,
+      'system': true,
+    });
+    await t.binding.handlePopRoute();
+    await settle();
+    expect(find.text('Доступы'), findsNothing);
+    data['has_mic'] = false;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle();
+    expect(find.text('Доступы'), findsOneWidget);
     await t.pumpWidget(
       RepaintBoundary(
         key: key,

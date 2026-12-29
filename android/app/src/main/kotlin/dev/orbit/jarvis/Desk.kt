@@ -259,13 +259,45 @@ object Desk {
                 .setMinimumLatency(0).setOverrideDeadline(1000).build())
         }
     }
+    // Never echo provider payloads or credentials on a notification.
+    private class ReplyFailure(val code:Int):Exception()
+    private fun failureText(error:Exception):String = when(error){
+        is ReplyFailure -> when(val code=error.code){
+            401 -> "OpenRouter отклонил API-ключ (401). Проверьте ключ в настройках Атласа."
+            402 -> "OpenRouter не разрешил расход (402). Проверьте баланс и бюджет ключа."
+            403 -> "OpenRouter запретил запрос (403). Проверьте ограничения ключа и модели."
+            404 -> "Модель или её провайдер недоступны в OpenRouter (404)."
+            408,504 -> "OpenRouter не успел ответить ($code). Попробуйте позже."
+            429 -> "Превышен лимит запросов OpenRouter (429). Попробуйте позже."
+            500,502,503 -> "Сбой у OpenRouter или провайдера модели ($code). Попробуйте позже."
+            0 -> "Модель не прислала текст. Попробуйте задать вопрос короче."
+            else -> "Не удалось выполнить запрос к OpenRouter. Код $code."
+        }
+        is SocketTimeoutException -> "Время ожидания ответа OpenRouter истекло. Попробуйте позже."
+        is UnknownHostException,is ConnectException,is NoRouteToHostException -> "Не удалось подключиться к OpenRouter. Проверьте интернет на телефоне."
+        is javax.net.ssl.SSLException -> "Не удалось установить защищённое соединение с OpenRouter."
+        is JSONException -> "OpenRouter прислал ответ в неожиданном формате."
+        is java.io.IOException -> "Соединение с OpenRouter прервалось. Попробуйте ещё раз."
+        else -> "Не удалось обработать ответ в уведомлении. Попробуйте через чат Атласа."
+    }
     fun answer(key:String,t:JSONObject):String{
         val messages=JSONArray().put(JSONObject().put("role","system").put("content",
             "Ты Атлас. Тихий диалог в уведомлении. Отвечай кратко на русском, 1–3 предложения. У тебя нет инструментов. Не утверждай, что изменил или отправил что-то. Можно подсказать ответы «Готово» или «через 15 минут»."))
         val a=t.getJSONArray("messages")
         for(i in 0 until a.length()){
             val m=a.getJSONObject(i)
-            messages.put(JSONObject().put("role",m.getString("role")).put("content",m.getString("content").replace(key,"[скрыто]")))
+            if(m.optBoolean("failed"))continue
+            val role=m.getString("role")
+            val content=m.getString("content").replace(key,"[скрыто]")
+            // Start the conversation with a user turn even when Atlas initiated the notification.
+            if(messages.length()==1 && role=="assistant"){
+                messages.put(JSONObject().put("role","user").put("content","Предыдущее уведомление Атласа: «$content»"))
+            }else{
+                val last=messages.getJSONObject(messages.length()-1)
+                if(last.optString("role")==role){
+                    last.put("content",last.getString("content")+"\n"+content)
+                }else messages.put(JSONObject().put("role",role).put("content",content))
+            }
         }
         val url=URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection
         try{
@@ -274,11 +306,20 @@ object Desk {
             url.requestMethod="POST";url.doOutput=true
             url.setRequestProperty("Authorization","Bearer "+key)
             url.setRequestProperty("Content-Type","application/json")
-            val body=JSONObject().put("model","nvidia/nemotron-3.5-super-vl:free").put("messages",messages).put("max_tokens",900)
+            val body=JSONObject().put("model","nvidia/nemotron-3.5-super-vl:free").put("messages",messages).put("max_tokens",3000)
             url.outputStream.use{it.write(body.toString().toByteArray())}
-            val data=JSONObject(url.inputStream.bufferedReader().use{it.readText()})
-            return data.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
-                .replace(key,"[скрыто]").take(900).ifEmpty{ "Не получил ответ. Попробуем ещё раз?" }
+            val status=url.responseCode
+            if(status !in 200..299){
+                url.errorStream?.close()
+                throw ReplyFailure(status)
+            }
+            val data=JSONObject(url.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})
+            data.optJSONObject("error")?.let{throw ReplyFailure(it.optInt("code",502))}
+            val choice=data.optJSONArray("choices")?.optJSONObject(0)?:throw ReplyFailure(0)
+            choice.optJSONObject("error")?.let{throw ReplyFailure(it.optInt("code",502))}
+            val content=choice.optJSONObject("message")?.opt("content") as? String
+            if(content.isNullOrBlank())throw ReplyFailure(0)
+            return content.trim().replace(key,"[скрыто]").take(900)
         }finally{url.disconnect()}
     }
     val network=Executors.newSingleThreadExecutor()
@@ -289,13 +330,17 @@ object Desk {
         val key=s.optString("key")
         if(t==null||key.isBlank()||!s.optBoolean("active")){finished();return}
         network.execute{
-            val response=try{answer(key,t)}catch(_:Exception){"Не удалось получить ответ. Напишите ещё раз, когда будет связь."}
+            val result=try{answer(key,t) to false}catch(e:Exception){failureText(e) to true}
             queue.execute{
                 try{
                     val fresh=load(c)
                     val current=threads(fresh).optJSONObject(t.getString("id"))
                     if(current!=null && current.optString("pending")==t.getString("pending") && fresh.optString("key")==key){
-                        current.remove("pending");add(current,"assistant",response)
+                        current.remove("pending");add(current,"assistant",result.first)
+                        if(result.second){
+                            val history=current.getJSONArray("messages")
+                            history.getJSONObject(history.length()-1).put("failed",true)
+                        }
                         save(c,fresh);show(c,current)
                     }
                     drain(c,finished)

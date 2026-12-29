@@ -1,8 +1,6 @@
 import 'system_links.dart';
 import 'quick.dart';
 
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -51,6 +49,73 @@ const grants = {
   'mic': ('Микрофон', 'Диктовка и голосовой диалог'),
   'torch': ('Камера', 'Фонарик и съёмка'),
 };
+Future<bool> requestWakeMic() async {
+  try {
+    if ((await desk('state'))['has_mic'] != true) {
+      await _phone.invokeMethod('grant', 'mic');
+    }
+    return (await desk('state'))['has_mic'] == true;
+  } catch (_) {
+    return false;
+  }
+}
+
+class AccessEntry extends StatefulWidget {
+  const AccessEntry({super.key, required this.mini, required this.child});
+  final bool mini;
+  final Widget child;
+  @override
+  State<AccessEntry> createState() => _AccessEntryState();
+}
+
+class _AccessEntryState extends State<AccessEntry> with WidgetsBindingObserver {
+  int revision = 0;
+  bool visible = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) refresh();
+  }
+
+  Future<void> refresh() async {
+    final id = ++revision;
+    try {
+      final data = await desk('state');
+      final missing =
+          grants.keys.any((k) => data['has_$k'] != true) ||
+          ['write', 'policy', 'listener'].any((k) => data[k] != true) ||
+          await _phone.invokeMethod<bool>('isAssistant') != true ||
+          await _phone.invokeMethod<bool>('canDrawOverlays') != true;
+      if (mounted && revision == id && visible != missing) {
+        setState(() => visible = missing);
+      }
+    } catch (_) {
+      if (mounted && revision == id && !visible) setState(() => visible = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FilterRow(
+    visible: visible,
+    child: Press(() async {
+      await accessSheet(context, mini: widget.mini);
+      if (mounted) await refresh();
+    }, widget.child),
+  );
+}
+
 Future<void> accessSheet(BuildContext context, {bool mini = false}) =>
     showModalBottomSheet<void>(
       context: context,
@@ -278,7 +343,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 8),
         button('Отправить пробное сообщение', () async {
-          if (await refresh('sample')) info('Проверьте шторку уведомлений.');
+          await refresh('sample');
         }, main: true),
 
         toggle(
@@ -341,23 +406,6 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
   }
 
   List<Widget> get permissions => [
-    block([
-      line(
-        'Слушать «Атлас»',
-        'Только пока открыт главный экран. Микрофон работает локально. Фраза после «Атлас» отправляется как запрос. Во время озвучки скажите «Атлас», чтобы остановить её.',
-        Liquid(wakeEnabled.value ? 1 : 0, (v) async {
-          if (v > .5 && data['has_mic'] != true) await grant(['mic']);
-          if (!mounted) return;
-          wakeEnabled.value = v > .5 && data['has_mic'] == true;
-          setState(() {});
-          (await SharedPreferences.getInstance()).setBool(
-            'wake',
-            wakeEnabled.value,
-          );
-        }, toggle: true),
-      ),
-    ]),
-    const SizedBox(height: 14),
     const SystemLinks(),
     block([
       Text(
@@ -444,10 +492,11 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
   ];
   final steps = <TextEditingController>[];
   void retire(TextEditingController c) {
-    Future<void>.delayed(const Duration(milliseconds: 350), c.dispose);
+    Future<void>.delayed(const Duration(milliseconds: 500), c.dispose);
   }
 
   int kind = -1;
+  bool forward = true;
   bool daily = false, saving = false;
   String? editId;
   DateTime? due;
@@ -473,6 +522,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     FocusScope.of(context).unfocus();
     setState(() {
       resetForm();
+      if (i != kind) forward = i > kind;
       kind = i;
       if (i == 5) steps.add(TextEditingController());
     });
@@ -903,6 +953,33 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     ];
   }
 
+  Widget pageSlide(Key key, Widget child) => ClipRect(
+    child: AnimatedSwitcher(
+      duration: Duration(
+        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 330,
+      ),
+      transitionBuilder: (child, animation) => AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (_, content) {
+          final leaving = animation.status == AnimationStatus.reverse;
+          final t = leaving ? 1 - animation.value : animation.value;
+          final progress = Curves.easeOutCubic.transform(t);
+          final offset =
+              (forward ? 1.0 : -1.0) * (leaving ? -progress : 1 - progress);
+          return IgnorePointer(
+            ignoring: leaving,
+            child: FractionalTranslation(
+              translation: Offset(offset, 0),
+              child: content,
+            ),
+          );
+        },
+      ),
+      child: KeyedSubtree(key: key, child: child),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => AnimatedPadding(
     duration: const Duration(milliseconds: 220),
@@ -928,66 +1005,63 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
                 ),
               ),
               const SizedBox(height: 14),
-              if (widget.accessOnly)
-                Text(
-                  'Доступы',
-                  style: TextStyle(
-                    color: ink,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 21,
-                  ),
-                )
-              else if (tab == 1 && kind >= 0)
-                Row(
-                  children: [
-                    Press(
-                      () => select(-1),
-                      Row(
-                        children: [
-                          RotatedBox(
-                            quarterTurns: 1,
-                            child: MotionIcon(
-                              I.chevron_down,
-                              size: 18,
-                              color: blue,
-                            ),
-                          ),
-                          Text(
-                            'Списки',
-                            style: TextStyle(color: blue, fontSize: 16),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        titles[kind],
+              pageSlide(
+                ValueKey(kind),
+                widget.accessOnly
+                    ? Text(
+                        'Доступы',
                         style: TextStyle(
                           color: ink,
                           fontWeight: FontWeight.w700,
                           fontSize: 21,
                         ),
+                      )
+                    : tab == 1 && kind >= 0
+                    ? Row(
+                        children: [
+                          RotatedBox(
+                            quarterTurns: 1,
+                            child: iconTap(
+                              'Назад к спискам',
+                              I.chevron_down,
+                              () => select(-1),
+                              circle: true,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              titles[kind],
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: ink,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 21,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 58,
+                            child: Center(child: glyph(kind)),
+                          ),
+                        ],
+                      )
+                    : OptionStrip(
+                        'Планы',
+                        ['Сообщения', 'Списки'],
+                        tab,
+                        (i) => setState(() {
+                          if (i != tab) forward = i > tab;
+                          tab = i;
+                          notice = null;
+                        }),
                       ),
-                    ),
-                    glyph(kind),
-                  ],
-                )
-              else
-                OptionStrip(
-                  'Планы',
-                  ['Сообщения', 'Списки'],
-                  tab,
-                  (i) => setState(() {
-                    tab = i;
-                    notice = null;
-                  }),
-                ),
+              ),
               if (notice != null) Text(notice!, style: TextStyle(color: blue)),
               Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child: ListView(
+                child: pageSlide(
+                  ValueKey((tab, kind)),
+                  ListView(
                     controller: kind >= 0 ? list : null,
                     key: ValueKey((tab, kind)),
                     padding: const EdgeInsets.only(bottom: 28),

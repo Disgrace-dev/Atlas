@@ -1014,6 +1014,7 @@ class _HomeState extends State<Home>
     var secret = keyValue, v = voice, hidden = true, level = volume;
     var mode = widget.prefs.getString('appearance') ?? 'system',
         auto = autoSend,
+        listenForAtlas = wakeEnabled.value,
         instructions = prompt;
     final levels = Map.of(access);
     bool matches(MapEntry<String, String> e) =>
@@ -1566,6 +1567,28 @@ class _HomeState extends State<Home>
                                       ),
                                       Divider(height: 1),
                                       toggle(
+                                        'Слушать «Атлас»',
+                                        'Скажи «Атлас» на главном экране и произнеси команду. Ключевое слово распознаётся на телефоне. Во время озвучки оно остановит ответ.',
+                                        listenForAtlas,
+                                        (enabled) async {
+                                          final granted =
+                                              enabled && await requestWakeMic();
+                                          if (!c.mounted) return;
+                                          update(
+                                            () => listenForAtlas = granted,
+                                          );
+                                          if (enabled && !granted) {
+                                            await confirm(
+                                              c,
+                                              'Нужен микрофон',
+                                              'Разреши доступ к микрофону в настройках Android и включи «Слушать Атлас» ещё раз.',
+                                              'Понятно',
+                                            );
+                                          }
+                                        },
+                                      ),
+                                      Divider(height: 1),
+                                      toggle(
                                         'Звуки действий',
                                         'Настрой события в «Персонализации»',
                                         sounds,
@@ -1781,9 +1804,9 @@ class _HomeState extends State<Home>
                                       ),
                                     ], live: true),
                                     SizedBox(height: 18),
-                                    Press(
-                                      () => accessSheet(context, mini: overlay),
-                                      Container(
+                                    AccessEntry(
+                                      mini: overlay,
+                                      child: Container(
                                         decoration: surfaceStyle(20),
                                         padding: const EdgeInsets.all(16),
                                         margin: const EdgeInsets.only(
@@ -2064,6 +2087,8 @@ class _HomeState extends State<Home>
     accentIndex.value = personal.look.tint;
     await widget.prefs.setDouble('volume', level);
     await widget.prefs.setString('appearance', mode);
+    wakeEnabled.value = listenForAtlas;
+    await widget.prefs.setBool('wake', listenForAtlas);
     await widget.prefs.setBool('autoSend', auto);
     await widget.prefs.setBool('offline', quiet);
     await widget.prefs.setBool('effects', sounds);

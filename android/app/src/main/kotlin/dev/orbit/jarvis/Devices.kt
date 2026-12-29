@@ -153,7 +153,7 @@ object Devices {
                 return view.toString()
             }
             "recent_calls"->{
-                if(!has(c,"history"))return "Разрешите журнал звонков в «Планах», если Android это поддерживает."
+                if(!has(c,"history"))return "Разрешите журнал звонков в «Доступах», если Android это поддерживает."
                 val lines=mutableListOf<String>()
                 c.contentResolver.query(CallLog.Calls.CONTENT_URI,arrayOf("name","number","date"),"type=3",null,"date DESC")?.use{
                     while(lines.size<5&&it.moveToNext()){
@@ -256,7 +256,7 @@ object Devices {
             }
             "dnd"->{
                 val m=c.getSystemService(NotificationManager::class.java)
-                if(!m.isNotificationPolicyAccessGranted)return "В разделе «Планы» разрешите доступ к режиму «Не беспокоить»."
+                if(!m.isNotificationPolicyAccessGranted)return "В разделе «Доступы» разрешите доступ к режиму «Не беспокоить»."
                 m.setInterruptionFilter(if(str("state")=="on")NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL)
                 return "Запрос изменения режима передан Android."
             }

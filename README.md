@@ -5,7 +5,7 @@
 
 **Голосовой помощник для Android с памятью и 83 командами**
 
-[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v3.2.0/Atlas-3.2.0.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
+[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v3.2.1/Atlas-3.2.1.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
 
 <img src="docs/screens/Welcome.png" alt="Приветствие" width="30%"> &nbsp; <img src="docs/screens/Chat.png" alt="Команды в чате" width="30%"> &nbsp; <img src="docs/screens/Dialogue.png" alt="Голосовой диалог" width="30%">
 </div>
@@ -44,7 +44,7 @@
 
 ## Установка
 
-1. Скачайте [Атлас 3.2.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v3.2.0) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
+1. Скачайте [Атлас 3.2.1](https://github.com/Disgrace-dev/Atlas/releases/tag/v3.2.1) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
 2. После приветствия нажмите «Настроить» → «Подключить OpenRouter». Вставьте [ключ OpenRouter](https://openrouter.ai/keys) и нажмите «Сохранить ключ». Этот шаг можно отложить.
 3. Коснитесь сферы для диктовки или напишите сообщение. Чтобы вызывать Атлас поверх приложений, выберите его в Android как цифрового помощника по умолчанию. Жест зависит от устройства.
 

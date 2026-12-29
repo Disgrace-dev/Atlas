@@ -212,7 +212,7 @@ void main() {
     expect(find.text('Имя ассистента'), findsNothing);
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
-      findsNWidgets(3),
+      findsNWidgets(4),
     );
     expect(find.byType(AccessChoice), findsNWidgets(labels.length));
     await tester.tap(find.bySemanticsLabel('Тише'));

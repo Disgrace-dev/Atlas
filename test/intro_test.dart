@@ -110,9 +110,15 @@ void main() {
     if (const bool.fromEnvironment('INTRO')) await snap('setup', 2);
     await t.pump(const Duration(milliseconds: 800));
     await t.pump(const Duration(milliseconds: 500));
-    expect(find.text('Доступы'), findsWidgets);
+    expect(find.text('Доступы'), findsOneWidget);
+    expect(find.text('Разрешения Android'), findsNothing);
+    await t.ensureVisible(find.text('Доступы'));
+    await t.tap(find.text('Доступы'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Разрешения Android'), findsOneWidget);
     expect(find.text('Списки'), findsNothing);
-    expect(find.text('Слушать «Атлас»'), findsOneWidget);
+    expect(find.text('Слушать «Атлас»'), findsNothing);
     await t.binding.handlePopRoute();
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
