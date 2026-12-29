@@ -475,14 +475,21 @@ class Router {
       },
       ...history,
     ];
+    // VL still receives the full tool list when the local hint misses an action.
+    final request =
+        history.lastOrNull?['content']?.toString().toLowerCase() ?? '';
+    final actionHint = RegExp(
+      r'(открой|запусти|запомни|сохрани|поставь|установи|включи|выключи|найди|поищи|покажи|позвони|набери|напиши смс|отправь|добавь|поделись|построй|рассчитай|посчитай|таймер|будильник|заряд|батаре|громкост|маршрут|сколько времени|который час|время и заряд|яркост|вайфай|блютуз)',
+    ).hasMatch(request);
     final seen = <String>{};
     for (int i = 0; i <= 3; i++) {
-      final route = lightning && i == 0;
+      var route = lightning && actionHint && i == 0;
       Json msg;
       try {
         msg = await chat(route ? fast : vl, messages, i < 3);
       } catch (_) {
         if (!route) rethrow;
+        route = false;
         msg = await chat(vl, messages, true);
       }
       final calls = msg['tool_calls'] as List? ?? [];

@@ -218,6 +218,8 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Тише'));
     await tester.pump();
     expect(find.text('75%'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 220));
+    await capture('Volume');
     final center = tester.getCenter(
       find.byWidgetPredicate((w) => w is Liquid && !w.toggle),
     );

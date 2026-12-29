@@ -1560,3 +1560,112 @@ class OptionStrip extends StatelessWidget {
     ),
   );
 }
+
+class FilterRow extends StatelessWidget {
+  const FilterRow({super.key, required this.visible, required this.child});
+  final bool visible;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: visible ? 1 : 0, end: visible ? 1 : 0),
+    duration: Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 330,
+    ),
+    curve: Curves.easeInOutCubic,
+    child: child,
+    builder: (_, v, content) => v <= 0
+        ? const SizedBox.shrink()
+        : ClipRect(
+            child: Align(
+              heightFactor: v,
+              alignment: Alignment.topCenter,
+              child: IgnorePointer(
+                ignoring: !visible,
+                child: Opacity(opacity: v.clamp(0, 1), child: content),
+              ),
+            ),
+          ),
+  );
+}
+
+class VolumeNumber extends StatefulWidget {
+  const VolumeNumber(this.value, {super.key});
+  final int value;
+  @override
+  State<VolumeNumber> createState() => _VolumeNumberState();
+}
+
+class _VolumeNumberState extends State<VolumeNumber>
+    with SingleTickerProviderStateMixin {
+  late final roll = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 170),
+    value: 1,
+  );
+  late int previous = widget.value;
+  @override
+  void didUpdateWidget(VolumeNumber old) {
+    super.didUpdateWidget(old);
+    if (old.value == widget.value) {
+      return;
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      roll.value = 1;
+      previous = widget.value;
+      return;
+    }
+    // During a continuous drag, change the destination without restarting every frame.
+    if (!roll.isAnimating || roll.value > .65) {
+      previous = old.value;
+      roll.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    roll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.copyWith(
+      color: blue,
+      fontSize: 16,
+      fontWeight: FontWeight.w600,
+      height: 1.55,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Semantics(
+      label: '${widget.value}%',
+      excludeSemantics: true,
+      child: ClipRect(
+        child: AnimatedBuilder(
+          animation: roll,
+          builder: (_, child) {
+            final t = Curves.easeOutCubic.transform(roll.value);
+            final dir = widget.value >= previous ? 1.0 : -1.0;
+            return Stack(
+              alignment: Alignment.centerRight,
+              children: [
+                SizedBox(width: MediaQuery.textScalerOf(context).scale(52)),
+                if (t < 1)
+                  FractionalTranslation(
+                    translation: Offset(0, -dir * t),
+                    child: RichText(
+                      text: TextSpan(text: '$previous%', style: style),
+                    ),
+                  ),
+                FractionalTranslation(
+                  translation: Offset(0, dir * (1 - t)),
+                  child: child,
+                ),
+              ],
+            );
+          },
+          child: Text('${widget.value}%', style: style),
+        ),
+      ),
+    );
+  }
+}

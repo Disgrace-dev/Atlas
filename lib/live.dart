@@ -146,6 +146,7 @@ class WordAnswer extends StatefulWidget {
     this.style, {
     required this.onStep,
     this.interval = 24,
+    this.byWord = false,
     this.done,
     super.key,
   });
@@ -153,6 +154,7 @@ class WordAnswer extends StatefulWidget {
   final TextStyle style;
   final VoidCallback onStep;
   final int interval;
+  final bool byWord;
   final VoidCallback? done;
   @override
   State<WordAnswer> createState() => _WordAnswerState();
@@ -166,7 +168,10 @@ class _WordAnswerState extends State<WordAnswer> {
     super.initState();
     final stops = <int>[];
     var offset = 0;
-    for (final cluster in widget.text.characters) {
+    final units = widget.byWord
+        ? RegExp(r'\s*\S+|\s+$').allMatches(widget.text).map((m) => m[0]!)
+        : widget.text.characters;
+    for (final cluster in units) {
       offset += cluster.length;
       stops.add(offset);
     }
@@ -176,7 +181,7 @@ class _WordAnswerState extends State<WordAnswer> {
     }
     end = stops.first;
     final period = Duration(milliseconds: widget.interval);
-    final ticks = math.min(stops.length - 1, 9000 ~/ widget.interval);
+    final ticks = math.min(stops.length - 1, (widget.byWord ? 1600 : 3000) ~/ widget.interval);
     timer = Timer.periodic(period, (t) {
       final i = math.min(
         stops.length - 1,

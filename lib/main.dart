@@ -812,19 +812,21 @@ class _HomeState extends State<Home>
             ),
       builder: (ctx) => StatefulBuilder(
         builder: (c, update) {
-          Widget group(List<Widget> children) => Container(
+          Widget group(List<Widget> children, {bool live = false}) => Container(
             decoration: BoxDecoration(
               color: dark.value ? Color(0xff202f43) : Colors.white,
               borderRadius: BorderRadius.circular(20),
             ),
             padding: EdgeInsets.symmetric(horizontal: 16),
-            child: AnimatedSize(
-              duration: Duration(milliseconds: reduced ? 0 : 450),
-              reverseDuration: Duration(milliseconds: reduced ? 0 : 320),
-              alignment: Alignment.topCenter,
-              curve: bounce,
-              child: Column(children: children),
-            ),
+            child: live
+                ? Column(children: children)
+                : AnimatedSize(
+                    duration: Duration(milliseconds: reduced ? 0 : 450),
+                    reverseDuration: Duration(milliseconds: reduced ? 0 : 320),
+                    alignment: Alignment.topCenter,
+                    curve: bounce,
+                    child: Column(children: children),
+                  ),
           );
           Widget toggle(
             String title,
@@ -1239,22 +1241,8 @@ class _HomeState extends State<Home>
                                                 size: 22,
                                               )
                                             else
-                                              AnimatedSwitcher(
-                                                duration: Duration(
-                                                  milliseconds: 130,
-                                                ),
-                                                child: Text(
-                                                  '${(level * 100).round()}%',
-                                                  key: ValueKey(
-                                                    (level * 100).round(),
-                                                  ),
-                                                  style: TextStyle(
-                                                    color: blue,
-                                                    fontFeatures: [
-                                                      FontFeature.tabularFigures(),
-                                                    ],
-                                                  ),
-                                                ),
+                                              VolumeNumber(
+                                                (level * 100).round(),
                                               ),
                                           ],
                                         ),
@@ -1306,12 +1294,25 @@ class _HomeState extends State<Home>
                                                 SideFade(
                                                   TextFormField(
                                                     enabled: speak,
+                                                    style: TextStyle(
+                                                      fontSize: 15,
+                                                      height: 1.45,
+                                                      color: ink,
+                                                    ),
+                                                    textAlignVertical:
+                                                        TextAlignVertical
+                                                            .center,
                                                     initialValue: v,
                                                     onChanged: (a) =>
                                                         v = a.trim(),
                                                     decoration: InputDecoration(
                                                       border: InputBorder.none,
-                                                      hintText: 'ID голоса Fish Audio (необязательно)',
+                                                      isDense: true,
+                                                      contentPadding:
+                                                          const EdgeInsets.symmetric(
+                                                            vertical: 16,
+                                                          ),
+                                                      hintText: 'ID голоса Fish Audio',
                                                       hintStyle: TextStyle(
                                                         fontSize: 14,
                                                       ),
@@ -1366,13 +1367,17 @@ class _HomeState extends State<Home>
                                       ),
                                       SizedBox(height: 16),
                                       OptionStrip(
-                                        'Появление ответа',
-                                        const ['Сразу', 'По буквам', 'Быстро'],
+                                        'Как показывать ответ',
+                                        const [
+                                          'Целиком',
+                                          'По буквам',
+                                          'По словам',
+                                        ],
                                         speed,
                                         (n) => update(() => speed = n),
                                       ),
                                       OptionStrip(
-                                        'Размер ответа',
+                                        'Размер шрифта ответа',
                                         const ['Мелкий', 'Обычный', 'Крупный'],
                                         sizeIndex,
                                         (n) => update(() => sizeIndex = n),
@@ -1527,25 +1532,36 @@ class _HomeState extends State<Home>
                                         (n) => update(() => policy = n),
                                       ),
                                       for (final e in labels.entries)
-                                        if (matches(e)) ...[
-                                          AccessChoice(
-                                            e.value,
-                                            levels[e.key]!,
-                                            (a) =>
-                                                update(() => levels[e.key] = a),
-                                            key: ValueKey('access.${e.key}'),
+                                        FilterRow(
+                                          key: ValueKey('filter.${e.key}'),
+                                          visible: matches(e),
+                                          child: Column(
+                                            children: [
+                                              AccessChoice(
+                                                e.value,
+                                                levels[e.key]!,
+                                                (a) => update(
+                                                  () => levels[e.key] = a,
+                                                ),
+                                                key: ValueKey(
+                                                  'access.${e.key}',
+                                                ),
+                                              ),
+                                              Divider(height: 1),
+                                            ],
                                           ),
-                                          Divider(height: 1),
-                                        ],
-                                      if (!labels.entries.any(matches))
-                                        Padding(
+                                        ),
+                                      FilterRow(
+                                        visible: !labels.entries.any(matches),
+                                        child: Padding(
                                           padding: EdgeInsets.all(18),
                                           child: Text(
                                             'Ничего не найдено',
                                             style: TextStyle(color: muted),
                                           ),
                                         ),
-                                    ]),
+                                      ),
+                                    ], live: true),
                                     SizedBox(height: 18),
                                     group([
                                       Press(
