@@ -1,5 +1,9 @@
 // The only extra actions exposed to the language model.
 const moreLabels = {
+  'fuel_cost': 'Расходы на топливо',
+  'running_pace': 'Темп бега',
+  'download_time': 'Время скачивания',
+  'scale_recipe': 'Пересчёт порций',
   'reference_search': 'Поиск с источниками',
   'weekday': 'День недели',
   'travel_time': 'Время в пути',
@@ -26,6 +30,10 @@ const moreLabels = {
   'battery_settings': 'Настройки батареи',
 };
 const moreDescriptions = {
+  'fuel_cost': 'Рассчитать литры и стоимость топлива по расстоянию в км, расходу в л/100 км и цене за литр',
+  'running_pace': 'Средний темп бега в минутах на км по дистанции в километрах и длительности в минутах',
+  'download_time': 'Оценить длительность загрузки файла в десятичных мегабайтах при скорости в мегабитах в секунду',
+  'scale_recipe': 'Пересчитать количество одного ингредиента с исходного числа порций на новое, единицы сохраняются',
   'reference_search': 'Найти справку в интернете через Википедию, вернуть выдержки и ссылки. Для фактов и определений. Не для новостей или цен. Поисковый запрос без личных данных.',
   'weekday': 'Определить день недели по дате',
   'travel_time': 'Оценить длительность поездки по расстоянию в километрах и скорости в км/ч без остановок',
@@ -82,7 +90,20 @@ const _unit = {
     'K',
   ],
 };
+const _positive = {'type': 'number', 'minimum': .0001, 'maximum': 10000000};
 const moreSpecs = <String, Map<String, dynamic>>{
+  'fuel_cost': {
+    'km': _positive,
+    'litersPer100km': _positive,
+    'pricePerLiter': _positive,
+  },
+  'running_pace': {'km': _positive, 'minutes': _positive},
+  'download_time': {'megabytes': _positive, 'megabitsPerSecond': _positive},
+  'scale_recipe': {
+    'amount': _positive,
+    'oldServings': _positive,
+    'newServings': _positive,
+  },
   'reference_search': {'query': _text},
   'weekday': {'start': _date},
   'travel_time': {
@@ -133,6 +154,10 @@ const moreSpecs = <String, Map<String, dynamic>>{
 };
 
 const immediateActions = {
+  'fuel_cost',
+  'running_pace',
+  'download_time',
+  'scale_recipe',
   'weekday',
   'travel_time',
   'count_text',
@@ -219,6 +244,17 @@ String _format(num n) =>
         .replaceFirst(RegExp(r'\.0$'), '');
 String? runLocal(String name, Map<String, dynamic> a) {
   switch (name) {
+    case 'fuel_cost':
+      final litres = a['km'] * a['litersPer100km'] / 100;
+      return '${_format(litres)} л · стоимость ${_format(litres * a['pricePerLiter'])}';
+    case 'running_pace':
+      final seconds = (60 * a['minutes'] / a['km']).round();
+      return "${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')} мин/км";
+    case 'download_time':
+      final secs = (8 * a['megabytes'] / a['megabitsPerSecond']).ceil();
+      return '${secs ~/ 3600} ч ${secs ~/ 60 % 60} мин ${secs % 60} с без учёта накладных расходов';
+    case 'scale_recipe':
+      return _format(a['amount'] * a['newServings'] / a['oldServings']);
     case 'weekday':
       return const [
         'Понедельник',

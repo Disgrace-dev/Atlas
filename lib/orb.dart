@@ -1295,19 +1295,8 @@ class _AccessState extends State<AccessChoice> {
   static String label(bool value) => value ? 'С подтверждением' : 'Сразу';
   @override
   Widget build(BuildContext context) {
-    final duration = Duration(
-      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 260,
-    );
-    final wide = MediaQuery.textScalerOf(context).scale(14) > 16;
-    final title = Text(
-      widget.title,
-      style: TextStyle(
-        color: ink,
-        fontSize: 15,
-        fontWeight: FontWeight.w500,
-        letterSpacing: -.34,
-      ),
-    );
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final duration = Duration(milliseconds: reduced ? 0 : 260);
     final mode = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1317,11 +1306,15 @@ class _AccessState extends State<AccessChoice> {
             child: Text(
               label(widget.ask),
               key: ValueKey(widget.ask),
-              style: TextStyle(color: blue, fontSize: 13, letterSpacing: -.32),
+              style: TextStyle(
+                color: widget.ask ? blue : muted,
+                fontSize: 13,
+                letterSpacing: -.3,
+              ),
             ),
           ),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 5),
         AnimatedRotation(
           turns: expanded ? .5 : 0,
           duration: duration,
@@ -1330,89 +1323,240 @@ class _AccessState extends State<AccessChoice> {
         ),
       ],
     );
+    final title = Text(
+      widget.title,
+      style: TextStyle(
+        color: ink,
+        fontSize: 15,
+        fontWeight: FontWeight.w500,
+        letterSpacing: -.34,
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(
           expanded: expanded,
-          child: Press(
-            () => setState(() => expanded = !expanded),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: LayoutBuilder(
-                builder: (_, box) => wide || box.maxWidth < 270
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [title, const SizedBox(height: 4), mode],
-                      )
-                    : Row(
-                        children: [
-                          Expanded(child: title),
-                          const SizedBox(width: 7),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: box.maxWidth * .49,
-                            ),
-                            child: mode,
-                          ),
-                        ],
+          button: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => expanded = !expanded),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 49),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                child: Row(
+                  children: [
+                    AnimatedContainer(
+                      duration: duration,
+                      width: 4,
+                      height: expanded ? 24 : 14,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(4),
+                        color: widget.ask ? blue : muted.withValues(alpha: .38),
                       ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (_, box) =>
+                            MediaQuery.textScalerOf(context).scale(14) > 16 ||
+                                box.maxWidth < 272
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  title,
+                                  const SizedBox(height: 4),
+                                  mode,
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  Expanded(child: title),
+                                  const SizedBox(width: 6),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: box.maxWidth * .49,
+                                    ),
+                                    child: mode,
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        AnimatedSize(
-          duration: duration,
-          curve: ease,
-          alignment: Alignment.topCenter,
-          child: !expanded
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: expanded ? 1 : 0),
+          duration: Duration(
+            milliseconds: reduced
+                ? 0
+                : expanded
+                ? 450
+                : 215,
+          ),
+          curve: expanded ? bounce : Curves.easeOutCubic,
+          builder: (_, v, child) => v <= 0
               ? const SizedBox.shrink()
-              : Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: ink.withValues(alpha: .055),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Column(
-                      children: [
-                        for (final ask in [false, true])
-                          Semantics(
-                            selected: ask == widget.ask,
-                            child: Press(
-                              () {
-                                setState(() => expanded = false);
-                                if (ask != widget.ask) widget.change(ask);
-                              },
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 8,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        label(ask),
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          color: ask == widget.ask ? blue : ink,
-                                        ),
-                                      ),
-                                    ),
-                                    if (ask == widget.ask)
-                                      Mark(I.done, color: blue, size: 18),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+              : ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: v,
+                    child: Opacity(
+                      opacity: (v * 1.6).clamp(0, 1),
+                      child: IgnorePointer(ignoring: !expanded, child: child),
                     ),
                   ),
                 ),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 11),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: ink.withValues(alpha: .048),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Column(
+                  children: [
+                    for (final ask in [false, true])
+                      Semantics(
+                        selected: ask == widget.ask,
+                        button: true,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (ask != widget.ask) {
+                              widget.change(ask);
+                            } else {
+                              setState(() => expanded = false);
+                            }
+                          },
+                          child: AnimatedContainer(
+                            duration: duration,
+                            decoration: BoxDecoration(
+                              color: ask == widget.ask
+                                  ? blue.withValues(alpha: .12)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 11,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    label(ask),
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      color: ask == widget.ask ? blue : ink,
+                                    ),
+                                  ),
+                                ),
+                                MotionIcon(
+                                  ask == widget.ask ? I.verified : I.ring,
+                                  color: ask == widget.ask ? blue : muted,
+                                  size: 21,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ],
     );
   }
+}
+
+class OptionStrip extends StatelessWidget {
+  const OptionStrip(
+    this.title,
+    this.choices,
+    this.index,
+    this.select, {
+    super.key,
+  });
+  final String title;
+  final List<String> choices;
+  final int index;
+  final ValueChanged<int> select;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 15,
+            color: ink,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 9),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: ink.withValues(alpha: .06),
+            borderRadius: BorderRadius.circular(19),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Row(
+              children: [
+                for (int i = 0; i < choices.length; i++)
+                  Expanded(
+                    child: Semantics(
+                      selected: index == i,
+                      button: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => select(i),
+                        child: AnimatedContainer(
+                          duration: Duration(
+                            milliseconds:
+                                MediaQuery.disableAnimationsOf(context)
+                                ? 0
+                                : 200,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                            horizontal: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            color: index == i ? tile : Colors.transparent,
+                          ),
+                          child: Text(
+                            choices[i],
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: index == i ? blue : muted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

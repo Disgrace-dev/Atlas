@@ -16,3 +16,4 @@ key.properties
 /v*.png
 .idea/
 .vscode/
+/android/app/voice/

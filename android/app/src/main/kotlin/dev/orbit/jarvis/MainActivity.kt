@@ -107,6 +107,8 @@ class MainActivity : FlutterActivity() {
     private var recognizer: SpeechRecognizer? = null
     private lateinit var bridge: MethodChannel
     private var pending=false
+    private var offline=true
+    private val localSpeech by lazy { QuietSpeech(applicationContext) { name,data -> bridge.invokeMethod(name,data) } }
     private var popup:android.app.AlertDialog?=null
     private var tilt:android.hardware.SensorEventListener?=null
     private fun stopTilt(){tilt?.let{getSystemService(android.hardware.SensorManager::class.java).unregisterListener(it)}; tilt=null}
@@ -115,6 +117,7 @@ class MainActivity : FlutterActivity() {
         if(captureReply!=null){ScreenFrame.deliver=null;captureReply=null;stopService(Intent(this,ScreenFrame::class.java))}
         popup?.dismiss()
         endSpeech()
+        localSpeech.close()
         super.onDestroy()
     }
     private fun backgroundConfirm(text:String, result:MethodChannel.Result){
@@ -141,13 +144,14 @@ class MainActivity : FlutterActivity() {
         if(::bridge.isInitialized) bridge.invokeMethod("overlay",next.action==Intent.ACTION_ASSIST)
     }
     private fun endSpeech(){
+        localSpeech.cancel()
         val r=recognizer
         recognizer=null
         r?.cancel()
         r?.destroy()
     }
     override fun onStop(){
-        if(recognizer!=null){endSpeech();bridge.invokeMethod("failure","Запись остановлена")}
+        if(localSpeech.active || recognizer!=null){endSpeech();bridge.invokeMethod("failure","Запись остановлена")}
         super.onStop()
     }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray){
@@ -160,6 +164,7 @@ class MainActivity : FlutterActivity() {
     private fun beginSpeech(){
         try{
             endSpeech()
+            if(offline){localSpeech.start();return}
             if(!SpeechRecognizer.isRecognitionAvailable(this)) throw IllegalStateException()
             val r=SpeechRecognizer.createSpeechRecognizer(this)
             recognizer=r
@@ -278,6 +283,7 @@ class MainActivity : FlutterActivity() {
                         result.success(held)
                     }
                     "dictate" -> {
+                        offline=call.arguments!=false
                         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0){
                             pending=true
                             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO),742)
@@ -285,7 +291,7 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "cancel" -> {pending=false;endSpeech();result.success(null)}
-                    "stop" -> {recognizer?.stopListening();result.success(null)}
+                    "stop" -> {localSpeech.stop();recognizer?.stopListening();result.success(null)}
                     "storage" -> {
                         val free = android.os.StatFs(filesDir.path).availableBytes
                         result.success(String.format(java.util.Locale("ru"), "Доступно %.2f ГБ", free / 1e9))

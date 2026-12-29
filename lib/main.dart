@@ -534,7 +534,29 @@ class _HomeState extends State<Home>
   Uint8List? photo;
   bool busy = false;
   Router? vision;
-  AudioPlayer? player;
+  AudioPlayer? player, cues;
+  late bool offline = widget.prefs.getBool('offline') ?? true;
+  late bool effects = widget.prefs.getBool('effects') ?? true;
+  late int typing = widget.prefs.getInt('typing') ?? 1;
+  late int fontChoice = widget.prefs.getInt('fontChoice') ?? 1;
+  Future<void> cue(String name) async {
+    if (!mounted ||
+        !foreground ||
+        !effects ||
+        !speak ||
+        listening ||
+        dialogue ||
+        playing != null) {
+      return;
+    }
+    try {
+      cues ??= AudioPlayer();
+      await cues!.play(AssetSource('$name.wav'), volume: .65);
+    } catch (_) {
+      /* Optional feedback must never interrupt a command. */
+    }
+  }
+
   int audioId = 0;
   int? playing;
   @override
@@ -553,6 +575,7 @@ class _HomeState extends State<Home>
     interrupted?.complete();
     interrupted = null;
     audioRequest?.cancel();
+    cues?.dispose();
     player?.dispose();
     input.dispose();
     scroll.dispose();
@@ -756,11 +779,20 @@ class _HomeState extends State<Home>
       for (final fact in original?.facts ?? <String>[]) UniqueKey(): fact,
     };
     var filter = '';
+    var quiet = offline,
+        sounds = effects,
+        speed = typing,
+        sizeIndex = fontChoice,
+        policy = 0;
+
     var secret = keyValue, v = voice, hidden = true, level = volume;
     var mode = widget.prefs.getString('appearance') ?? 'system',
         auto = autoSend,
         instructions = prompt;
     final levels = Map.of(access);
+    bool matches(MapEntry<String, String> e) =>
+        '${e.value} ${e.key}'.toLowerCase().contains(filter) &&
+        (policy == 0 || levels[e.key] == (policy == 2));
     bool scrolled = false, reset = false;
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -1298,6 +1330,20 @@ class _HomeState extends State<Home>
                                         auto,
                                         (a) => update(() => auto = a),
                                       ),
+                                      Divider(height: 1),
+                                      toggle(
+                                        'Тихий ввод',
+                                        'Речь распознаётся на телефоне на русском языке',
+                                        quiet,
+                                        (a) => update(() => quiet = a),
+                                      ),
+                                      Divider(height: 1),
+                                      toggle(
+                                        'Звуки действий',
+                                        'Запрос разрешения и запись в память',
+                                        sounds,
+                                        (a) => update(() => sounds = a),
+                                      ),
                                     ]),
                                     SizedBox(height: 16),
                                     group([
@@ -1319,6 +1365,18 @@ class _HomeState extends State<Home>
                                         (v) => update(() => mode = v),
                                       ),
                                       SizedBox(height: 16),
+                                      OptionStrip(
+                                        'Появление ответа',
+                                        const ['Сразу', 'По буквам', 'Быстро'],
+                                        speed,
+                                        (n) => update(() => speed = n),
+                                      ),
+                                      OptionStrip(
+                                        'Размер ответа',
+                                        const ['Мелкий', 'Обычный', 'Крупный'],
+                                        sizeIndex,
+                                        (n) => update(() => sizeIndex = n),
+                                      ),
                                     ]),
                                     SizedBox(height: 16),
                                     group([
@@ -1461,10 +1519,15 @@ class _HomeState extends State<Home>
                                         ),
                                       ),
                                       Divider(height: 1),
+                                      SizedBox(height: 14),
+                                      OptionStrip(
+                                        'Показать',
+                                        const ['Все', 'Сразу', 'С запросом'],
+                                        policy,
+                                        (n) => update(() => policy = n),
+                                      ),
                                       for (final e in labels.entries)
-                                        if ('${e.value} ${e.key}'
-                                            .toLowerCase()
-                                            .contains(filter)) ...[
+                                        if (matches(e)) ...[
                                           AccessChoice(
                                             e.value,
                                             levels[e.key]!,
@@ -1474,11 +1537,7 @@ class _HomeState extends State<Home>
                                           ),
                                           Divider(height: 1),
                                         ],
-                                      if (!labels.entries.any(
-                                        (e) => '${e.value} ${e.key}'
-                                            .toLowerCase()
-                                            .contains(filter),
-                                      ))
+                                      if (!labels.entries.any(matches))
                                         Padding(
                                           padding: EdgeInsets.all(18),
                                           child: Text(
@@ -1674,6 +1733,10 @@ class _HomeState extends State<Home>
         'assistantName',
         'semantic',
         'autoSend',
+        'offline',
+        'effects',
+        'typing',
+        'fontChoice',
         'prompt',
         'volume',
         'muted',
@@ -1699,6 +1762,10 @@ class _HomeState extends State<Home>
           speak = true;
           volume = .85;
           autoSend = false;
+          offline = true;
+          effects = true;
+          typing = 1;
+          fontChoice = 1;
           prompt = '';
           voice = '';
           deck = 0;
@@ -1712,6 +1779,14 @@ class _HomeState extends State<Home>
     await widget.prefs.setDouble('volume', level);
     await widget.prefs.setString('appearance', mode);
     await widget.prefs.setBool('autoSend', auto);
+    await widget.prefs.setBool('offline', quiet);
+    await widget.prefs.setBool('effects', sounds);
+    await widget.prefs.setInt('typing', speed);
+    await widget.prefs.setInt('fontChoice', sizeIndex);
+    offline = quiet;
+    effects = sounds;
+    typing = speed;
+    fontChoice = sizeIndex;
     await widget.prefs.setString('prompt', instructions);
     for (final e in levels.entries) {
       if (access[e.key] != e.value) {
@@ -1857,6 +1932,7 @@ class _HomeState extends State<Home>
         if (reason != null) return finish(reason);
       }
       if (access[name] ?? true) {
+        unawaited(cue('confirm'));
         bool? decision;
         if (WidgetsBinding.instance.lifecycleState ==
             AppLifecycleState.paused) {
@@ -1884,6 +1960,7 @@ class _HomeState extends State<Home>
         final reason = book.check(a['fact'], question);
         if (reason != null) return finish(reason);
         await saveMemory(book.remember(a['fact']));
+        unawaited(cue('saved'));
         return finish('Сохранено в памяти');
       }
       if (name == 'reference_search') {
@@ -2049,10 +2126,7 @@ class _HomeState extends State<Home>
         !head.hasSize) {
       return;
     }
-    origin =
-        big.localToGlobal(big.size.center(Offset.zero)) -
-        head.localToGlobal(head.size.center(Offset.zero));
-    origin += const Offset(19, 0);
+    origin = big.localToGlobal(big.size.center(Offset.zero));
     ratio = big.size.width / 46;
     flight.forward(from: 0);
   }
@@ -2176,12 +2250,10 @@ class _HomeState extends State<Home>
                     ),
                     builder: (_, child) {
                       final t = Curves.easeOutCubic.transform(flight.value);
-                      return Transform.translate(
-                        offset: origin * (1 - t),
-                        child: Transform.scale(
-                          scale: 1 + (ratio - 1) * (1 - t),
-                          child: child,
-                        ),
+                      return Flow(
+                        clipBehavior: Clip.none,
+                        delegate: OrbFlight(headKey, origin, ratio, t),
+                        children: [child!],
                       );
                     },
                   )
@@ -2195,17 +2267,16 @@ class _HomeState extends State<Home>
                 children: [
                   Text(assistant, style: AtlasType.title),
                   AnimatedSwitcher(
-                    layoutBuilder: (current, older) => Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        for (final w in older)
-                          if (!compact ||
-                              w.key != const ValueKey('Nemotron 3.5 Super VL'))
-                            w,
-                        ?current,
-                      ],
-                    ),
+                    key: ValueKey(compact),
                     duration: Duration(milliseconds: reduced ? 0 : 210),
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation.drive(
+                        CurveTween(
+                          curve: const Interval(.5, 1, curve: Curves.easeOut),
+                        ),
+                      ),
+                      child: child,
+                    ),
                     child: Text(
                       label,
                       key: ValueKey(label),
@@ -2434,7 +2505,7 @@ class _HomeState extends State<Home>
       amplitude = 0;
     });
     try {
-      await phone.invokeMethod('dictate');
+      await phone.invokeMethod('dictate', offline);
     } catch (_) {
       if (mounted) setState(() => listening = false);
       endDialogue();
@@ -2702,11 +2773,7 @@ class _HomeState extends State<Home>
                     ),
                   ],
                 ),
-              if (row['image'] != null)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.memory(row['image'], height: 130),
-                ),
+              if (row['image'] != null) ChatPhoto(row['image']),
               SelectableText(
                 text,
                 style: AtlasType.body.copyWith(color: Colors.white),
@@ -2745,7 +2812,10 @@ class _HomeState extends State<Home>
             ),
           ],
         ),
-        if (identical(row, latest) && !reduced)
+        if (identical(row, latest) &&
+            !reduced &&
+            typing != 0 &&
+            !MediaQuery.accessibleNavigationOf(context))
           WordAnswer(text, AtlasType.message, onStep: followAnswer)
         else
           SelectableText(text, style: AtlasType.message),

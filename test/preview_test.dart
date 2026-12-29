@@ -212,7 +212,7 @@ void main() {
     expect(find.text('Имя ассистента'), findsNothing);
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
-      findsOneWidget,
+      findsNWidgets(3),
     );
     expect(find.byType(AccessChoice), findsNWidgets(labels.length));
     await tester.tap(find.bySemanticsLabel('Тише'));
@@ -264,11 +264,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 420));
     await capture('Expanded');
     await Scrollable.ensureVisible(
-      tester.element(find.byType(AccessChoice).at(9)),
+      tester.element(find.byType(AccessChoice).at(14)),
       alignment: .4,
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byType(AccessChoice).at(4));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 540));
     await capture('Access');
     await Scrollable.ensureVisible(
       tester.element(find.text('Светлая')),

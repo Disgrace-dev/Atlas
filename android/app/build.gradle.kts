@@ -4,7 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+dependencies {
+    implementation(files("voice/vosk.aar","voice/jna.aar"))
+}
+
 android {
+    sourceSets["main"].assets.srcDir("voice/model")
     namespace = "dev.orbit.jarvis"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -31,6 +36,7 @@ android {
 
     buildTypes {
         release {
+            proguardFiles("voice.pro")
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")

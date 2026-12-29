@@ -141,10 +141,19 @@ class _Rings extends CustomPainter {
 }
 
 class WordAnswer extends StatefulWidget {
-  const WordAnswer(this.text, this.style, {required this.onStep, super.key});
+  const WordAnswer(
+    this.text,
+    this.style, {
+    required this.onStep,
+    this.interval = 24,
+    this.done,
+    super.key,
+  });
   final String text;
   final TextStyle style;
   final VoidCallback onStep;
+  final int interval;
+  final VoidCallback? done;
   @override
   State<WordAnswer> createState() => _WordAnswerState();
 }
@@ -155,23 +164,30 @@ class _WordAnswerState extends State<WordAnswer> {
   @override
   void initState() {
     super.initState();
-    final stops = RegExp(r'\S+\s*')
-        .allMatches(widget.text)
-        .map((m) => m.end)
-        .toList();
-    if (stops.isEmpty) {
+    final stops = <int>[];
+    var offset = 0;
+    for (final cluster in widget.text.characters) {
+      offset += cluster.length;
+      stops.add(offset);
+    }
+    if (stops.length < 2) {
       end = widget.text.length;
       return;
     }
     end = stops.first;
-    timer = Timer.periodic(const Duration(milliseconds: 48), (t) {
+    final period = Duration(milliseconds: widget.interval);
+    final ticks = math.min(stops.length - 1, 9000 ~/ widget.interval);
+    timer = Timer.periodic(period, (t) {
       final i = math.min(
         stops.length - 1,
-        t.tick * math.max(1, (stops.length / 48).ceil()),
+        (t.tick * (stops.length - 1) / ticks).floor(),
       );
-      setState(() => end = stops[i.toInt()]);
+      setState(() => end = stops[i]);
       widget.onStep();
-      if (i == stops.length - 1) t.cancel();
+      if (i == stops.length - 1) {
+        t.cancel();
+        widget.done?.call();
+      }
     });
   }
 
@@ -189,6 +205,7 @@ class _WordAnswerState extends State<WordAnswer> {
             timer?.cancel();
             setState(() => end = widget.text.length);
             widget.onStep();
+            widget.done?.call();
           },
           child: Text(widget.text.substring(0, end), style: widget.style),
         );
@@ -241,4 +258,156 @@ class _TiltState extends State<Tilt> {
     child: widget.child,
     builder: (_, v, w) => Transform.translate(offset: v, child: w),
   );
+}
+
+class ChatPhoto extends StatelessWidget {
+  const ChatPhoto(this.bytes, {super.key});
+  final Uint8List bytes;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Открыть фото',
+    child: GestureDetector(
+      onTap: () => Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          transitionDuration: Duration(
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340,
+          ),
+          reverseTransitionDuration: Duration(
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 270,
+          ),
+          transitionsBuilder: (_, a, b, c) =>
+              FadeTransition(opacity: a, child: c),
+          pageBuilder: (_, a, b) => _Viewer(bytes),
+        ),
+      ),
+      child: Hero(
+        tag: bytes,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.memory(bytes, height: 130),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Viewer extends StatefulWidget {
+  const _Viewer(this.bytes);
+  final Uint8List bytes;
+  @override
+  State<_Viewer> createState() => _ViewerState();
+}
+
+class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
+  final view = TransformationController();
+  late final zoom = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 265),
+  );
+  Matrix4Tween? tween;
+  @override
+  void initState() {
+    super.initState();
+    zoom.addListener(
+      () => view.value = tween!.transform(
+        Curves.easeOutCubic.transform(zoom.value),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    zoom.dispose();
+    view.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.black,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          onDoubleTapDown: (d) {
+            final p = d.localPosition;
+            final target = view.value.getMaxScaleOnAxis() > 1.01
+                ? Matrix4.identity()
+                : (Matrix4.identity()
+                    ..translateByDouble(-p.dx * 1.5, -p.dy * 1.5, 0, 1)
+                    ..scaleByDouble(2.5, 2.5, 1, 1));
+            tween = Matrix4Tween(begin: view.value, end: target);
+            if (MediaQuery.disableAnimationsOf(context)) {
+              view.value = target;
+            } else {
+              zoom.forward(from: 0);
+            }
+          },
+          onDoubleTap: () {},
+          child: InteractiveViewer(
+            transformationController: view,
+            maxScale: 6,
+            onInteractionStart: (_) => zoom.stop(),
+            child: Hero(
+              tag: widget.bytes,
+              child: Image.memory(widget.bytes, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Semantics(
+                label: 'Закрыть фото',
+                button: true,
+                child: Press(
+                  () => Navigator.of(context).pop(),
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.black54,
+                    ),
+                    child: const Mark(I.close, color: Colors.white, size: 24),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+// Measure the final header position after layout, including system insets and text scaling.
+class OrbFlight extends FlowDelegate {
+  OrbFlight(this.head, this.start, this.ratio, this.progress);
+  final GlobalKey head;
+  final Offset start;
+  final double ratio, progress;
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final box = head.currentContext?.findRenderObject() as RenderBox?;
+    final center = context.size.center(Offset.zero);
+    final delta = box == null || progress >= 1
+        ? Offset.zero
+        : (box.globalToLocal(start) - center) * (1 - progress);
+    final scale = 1 + (ratio - 1) * (1 - progress);
+    context.paintChild(
+      0,
+      transform: Matrix4.identity()
+        ..translateByDouble(delta.dx + center.dx, delta.dy + center.dy, 0, 1)
+        ..scaleByDouble(scale, scale, 1, 1)
+        ..translateByDouble(-center.dx, -center.dy, 0, 1),
+    );
+  }
+
+  @override
+  bool shouldRepaint(OrbFlight old) =>
+      old.progress != progress || old.start != start || old.ratio != ratio;
 }
