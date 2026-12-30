@@ -83,6 +83,21 @@ object Devices {
     fun process(c:Context,call:MethodCall):String{
         fun str(key:String)=call.argument<String>(key).orEmpty().trim()
         val s=Desk.load(c)
+        fun details(row:JSONObject){
+            if(row.optString("kind")=="Задача"){
+                val parts=call.argument<List<String>>("parts").orEmpty().distinct().take(40)
+                val checked=call.argument<List<String>>("checked").orEmpty().filter{it in parts}.distinct()
+                row.put("priority",call.argument<Int>("priority")?:1).put("parts",JSONArray(parts)).put("checked",JSONArray(checked))
+                if(parts.isNotEmpty())row.put("done",checked.size==parts.size)
+            }
+            if(row.optBoolean("daily")){
+                val mode=(call.argument<Int>("repeatIndex")?:1).coerceIn(1,5)
+                val due=row.getLong("due")
+                val date=Calendar.getInstance().apply{timeInMillis=due}
+                row.put("repeatIndex",mode).put("anchor",date.get(Calendar.DAY_OF_MONTH))
+                if(!Agenda.accepts(date,mode))row.put("due",Agenda.next(due,due,mode,1))
+            }else row.remove("repeatIndex")
+        }
         when(call.method){
             "desk"->{
                 when(str("op")){
@@ -105,7 +120,7 @@ object Devices {
                             s.put("active",active)
                             if(!active){Desk.clear(c,s);s.remove("topic");s.remove("key")}
                         }
-                        for(k in listOf("from","until","gap","summary","follow","earbuds","agenda","proactive","name"))if(call.hasArgument(k))s.put(k,call.argument<Any>(k))
+                        for(k in listOf("from","until","gap","weekly","batteryPing","taskPing","summary","follow","earbuds","agenda","proactive","name"))if(call.hasArgument(k))s.put(k,call.argument<Any>(k))
                         if(!s.optBoolean("follow")||!s.optBoolean("proactive",true))s.remove("topic")
                         if(call.hasArgument("key")){
                             if(str("key")!=s.optString("key"))Desk.clear(c,s)
@@ -119,13 +134,25 @@ object Devices {
                         s.put("name",str("name"))
                     }
                     "clear"->{Desk.clear(c,s);s.remove("topic");s.remove("name")}
-                    "reset"->{Desk.clear(c,s);for(k in listOf("earbuds","undo","rules","key","name","topic","follow","agenda","proactive","from","until","gap","summary"))s.remove(k);s.put("active",false)}
-                    "add"-> Desk.create(s,str("kind"),str("text"),call.argument<Number>("due")?.toLong()?:0L,call.argument<Boolean>("daily")==true)
+                    "reset"->{Desk.clear(c,s);for(k in listOf("earbuds","undo","rules","key","name","topic","follow","agenda","proactive","from","until","gap","weekly","batteryPing","taskPing","summary"))s.remove(k);s.put("active",false)}
+                    "add"-> Desk.create(s,str("kind"),str("text"),call.argument<Number>("due")?.toLong()?:0L,call.argument<Boolean>("daily")==true).also{details(it)}
+                    "part"->{
+                        val row=Desk.items(s).single{it.getString("id")==str("id")}
+                        val parts=row.getJSONArray("parts")
+                        val checked=row.getJSONArray("checked")
+                        val item=str("part")
+                        require((0 until parts.length()).any{parts.getString(it)==item})
+                        val found=(0 until checked.length()).firstOrNull{checked.getString(it)==item}
+                        if(found!=null)checked.remove(found) else checked.put(item)
+                        row.put("done",checked.length()==parts.length())
+                        if(row.optBoolean("done"))row.put("completed",System.currentTimeMillis()) else row.remove("completed")
+                    }
                     "edit"->{
                         val row=Desk.items(s).single{it.getString("id")==str("id")}
                         require(row.getString("kind")==str("kind") && str("text").length in 1..500)
                         val due=call.argument<Number>("due")?.toLong()?:0L
                         row.put("text",str("text")).put("due",due).put("daily",call.argument<Boolean>("daily")==true)
+                        details(row)
                         if(due>0)row.put("done",false)
                         Desk.forgetRow(c,s,row.getString("id"))
                     }
@@ -137,7 +164,11 @@ object Devices {
                             Desk.rows(s).remove(i)
                             Desk.forgetRow(c,s,r.getString("id"))
                         }
-                        else r.put("done",!r.optBoolean("done"))
+                        else {
+                            r.put("done",!r.optBoolean("done"))
+                            if(r.optBoolean("done"))r.put("completed",System.currentTimeMillis()) else r.remove("completed")
+                            if(r.has("parts"))r.put("checked",if(r.optBoolean("done"))JSONArray(r.getJSONArray("parts").toString()) else JSONArray())
+                        }
                     }
                     "sample"->{
                         require(Desk.enabled(c)&&s.optBoolean("active"))
@@ -155,6 +186,8 @@ object Devices {
                 for(group in listOf("contacts","calls","sms","history","city","agenda","alerts","mic","torch"))view.put("has_"+group,has(c,group))
                 view.put("write",Settings.System.canWrite(c))
                 view.put("policy",c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted)
+                val services=c.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+                view.put("chatInstalled",services.installedAccessibilityServiceList.any{it.resolveInfo.serviceInfo.let{v->v.packageName==c.packageName && v.name==ChatSend::class.java.name}})
                 view.put("chatSend",ChatSend.live!=null)
                 view.put("listener",Settings.Secure.getString(c.contentResolver,"enabled_notification_listeners").orEmpty().split(":").any{it.startsWith(c.packageName+"/")})
                 return view.toString()
@@ -284,6 +317,23 @@ object Devices {
                 return if(due>0)"Напомню "+SimpleDateFormat("dd.MM в HH:mm",Locale.getDefault()).format(Date(due))+"." else "Добавлено в планы."
             }
             "list_items"->return Desk.items(s).filter{!it.optBoolean("done")&&it.optString("kind")==str("kind")}.take(15).joinToString("\n"){it.getString("text")}.ifBlank{"Список пуст."}
+            "today_events"->{
+                if(!has(c,"agenda"))return ""
+                val now=System.currentTimeMillis()
+                val tomorrow=Calendar.getInstance().apply{add(Calendar.DATE,1);set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}
+                val uri=CalendarContract.Instances.CONTENT_URI.buildUpon()
+                ContentUris.appendId(uri,now)
+                ContentUris.appendId(uri,tomorrow.timeInMillis)
+                val lines=mutableListOf<String>()
+                val format=SimpleDateFormat("HH:mm",Locale.getDefault())
+                c.contentResolver.query(uri.build(),arrayOf("title","begin","allDay"),"visible=1 AND end>?",arrayOf(now.toString()),"begin ASC")?.use{
+                    while(it.moveToNext()&&lines.size<15){
+                        val time=if(it.getInt(2)==1)"Весь день" else format.format(Date(it.getLong(1)))
+                        lines.add(time+" · "+it.getString(0).orEmpty().take(100))
+                    }
+                }
+                return lines.joinToString("\n")
+            }
             "next_event"->return if(has(c,"agenda"))nextEvent(c,System.currentTimeMillis())?:"В ближайший час нет встреч." else "Нет доступа к календарю."
             "city"->return city(c)
             "ip_city"->return get("https://ipwho.is/?lang=ru").getString("city")+" (приблизительно, по IP)"

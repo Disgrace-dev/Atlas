@@ -34,13 +34,13 @@ void main() {
       ]),
       same(m),
     );
-    for (int i = 0; i < 15; i++) {
+    for (int i = 0; i < 30; i++) {
       m = m.archive([
         {'role': 'user', 'content': 'план $i'},
       ]);
     }
-    expect(m.conversations.length, 12);
-    expect(m.conversations.first, contains('план 14'));
+    expect(m.conversations.length, 24);
+    expect(m.conversations.first, contains('план 29'));
   });
   testWidgets(
     'Both menu directions animate and clear forgets chat, conversations and facts',

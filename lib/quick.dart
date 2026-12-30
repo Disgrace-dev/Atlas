@@ -43,6 +43,67 @@ import 'router.dart' show Json, valid;
     'покажи задачи': ('list_items', {'kind': 'Задача'}),
   };
   final normalized = q.replaceFirst(RegExp(r'\?$'), '');
+  final control = RegExp(
+    r'^открой (поиск|меню) в (telegram|телеграме?|ватсапе?|whatsapp)$',
+  ).firstMatch(q);
+  if (control != null) {
+    return (
+      'chat_control',
+      {
+        'app': control[2]!.startsWith('т') || control[2] == 'telegram'
+            ? 'Telegram'
+            : 'WhatsApp',
+        'control': control[1] == 'поиск' ? 'search' : 'menu',
+      },
+    );
+  }
+  final device = RegExp(
+    r'^подключи (?:наушники|колонку|блютуз|bluetooth) (.{1,60})$',
+  ).firstMatch(q);
+  if (device != null) {
+    return ('connect_audio', {'device': device[1]!});
+  }
+  final track = RegExp(
+    r'^(?:включи (?:трек|песню|композицию)|найди и включи) (.{1,120})$',
+  ).firstMatch(q);
+  if (track != null) return ('play_track', {'query': track[1]!});
+  final from = RegExp(
+    r'^(?:прочитай (?:последние )?сообщения от|что (?:написал|написала)) (.{1,60})$',
+  ).firstMatch(normalized);
+  if (from != null) return ('recent_messages', {'sender': from[1]!});
+  final share = RegExp(
+    r'^(?:поделись|отправь) (?:фото|фотографией|документом|файлом|файл|документ)(?: (?:в|через) (телеграм|telegram|whatsapp|ватсап|вк|vk|макс|max))?$',
+  ).firstMatch(q);
+  if (share != null) {
+    return (
+      'share_document',
+      {
+        'app': switch (share[1]) {
+          'вк' || 'vk' => 'VK',
+          'макс' || 'max' => 'MAX',
+          'ватсап' || 'whatsapp' => 'WhatsApp',
+          null => 'Выбрать',
+          _ => 'Telegram',
+        },
+      },
+    );
+  }
+  final launch = RegExp(r'^(?:открой|запусти) (.{2,125})$').firstMatch(q);
+  if (launch != null) {
+    final apps = launch[1]!.split(RegExp(r',\s*| и (?:затем )?'));
+    if (apps.length >= 2 &&
+        apps.length <= 4 &&
+        apps.every(
+          (a) =>
+              a.isNotEmpty &&
+              !RegExp('включи|поставь|позвони|отправь|напиши').hasMatch(a),
+        )) {
+      return ('open_group', {'apps': apps.join(', ')});
+    }
+  }
+  if (RegExp('^подключи (?:наушники|колонку|блютуз|bluetooth)').hasMatch(q)) {
+    return ('bluetooth', {});
+  }
   if (actions.containsKey(normalized)) return actions[normalized];
   if (q.startsWith('создай qr ') && q.length > 10 && q.length <= 190) {
     return ('qr', {'text': raw.trim().substring(10)});

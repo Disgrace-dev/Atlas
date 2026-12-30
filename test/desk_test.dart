@@ -148,12 +148,17 @@ void main() {
     await settle();
     expect(t.getCenter(find.byType(EditableText).last).dy, closeTo(fieldY, 1));
     expect(moving, greaterThan(t.getCenter(title).dx + 10));
-    await t.enterText(find.byType(EditableText).last, 'Проверить почту');
+    await t.enterText(find.byType(EditableText).at(1), 'Проверить почту');
+    await t.enterText(
+      find.byType(EditableText).last,
+      'Разобрать входящие\nОтветить коллегам',
+    );
     await tap('Добавить');
     expect(find.text('Проверить почту'), findsOneWidget);
     await snap('Tasks');
+    expect(find.text('Разобрать входящие'), findsOneWidget);
     await tap('Проверить почту');
-    await t.enterText(find.byType(EditableText).last, 'Ответить на письмо');
+    await t.enterText(find.byType(EditableText).at(1), 'Ответить на письмо');
     await tap('Сохранить');
     expect(find.text('Ответить на письмо'), findsOneWidget);
     expect(find.text('Проверить почту'), findsNothing);
@@ -179,6 +184,14 @@ void main() {
     await tap('Доступы');
     await snap('Grants');
     expect(find.text('Разрешения Android'), findsOneWidget);
+    await t.drag(find.byType(ListView).last, const Offset(0, -1100));
+    await settle();
+    await Scrollable.ensureVisible(
+      t.element(find.text('Отправка в чат')),
+      alignment: .65,
+    );
+    await settle();
+    await snap('ChatAccess');
     data.addAll({
       for (final k in grants.keys) 'has_$k': true,
       'write': true,
@@ -189,7 +202,7 @@ void main() {
     });
     await t.binding.handlePopRoute();
     await settle();
-    expect(find.text('Доступы'), findsNothing);
+    expect(find.text('Доступы'), findsOneWidget);
     data['has_mic'] = false;
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);

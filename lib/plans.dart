@@ -74,7 +74,7 @@ class AccessEntry extends StatefulWidget {
 
 class _AccessEntryState extends State<AccessEntry> with WidgetsBindingObserver {
   int revision = 0;
-  bool visible = false;
+  String count = '';
   @override
   void initState() {
     super.initState();
@@ -97,31 +97,37 @@ class _AccessEntryState extends State<AccessEntry> with WidgetsBindingObserver {
     final id = ++revision;
     try {
       final data = await desk('state');
-      final missing =
-          grants.keys.any((k) => data['has_$k'] != true) ||
-          [
-            'write',
-            'policy',
-            'listener',
-            'chatSend',
-          ].any((k) => data[k] != true) ||
-          await _phone.invokeMethod<bool>('isAssistant') != true ||
-          await _phone.invokeMethod<bool>('canDrawOverlays') != true;
-      if (mounted && revision == id && visible != missing) {
-        setState(() => visible = missing);
+      final checks = [
+        for (final k in grants.keys) data['has_$k'] == true,
+        for (final k in ['write', 'policy', 'listener', 'chatSend'])
+          data[k] == true,
+        await _phone.invokeMethod<bool>('isAssistant') == true,
+        await _phone.invokeMethod<bool>('canDrawOverlays') == true,
+      ];
+      if (mounted && revision == id) {
+        setState(
+          () => count = '${checks.where((v) => v).length} из ${checks.length}',
+        );
       }
-    } catch (_) {
-      if (mounted && revision == id && !visible) setState(() => visible = true);
-    }
+    } catch (_) {}
   }
 
   @override
-  Widget build(BuildContext context) => FilterRow(
-    visible: visible,
-    child: Press(() async {
+  Widget build(BuildContext context) => Press(
+    () async {
       await accessSheet(context, mini: widget.mini);
       if (mounted) await refresh();
-    }, widget.child),
+    },
+    Stack(
+      children: [
+        widget.child,
+        Positioned(
+          right: 48,
+          top: 17,
+          child: Text(count, style: TextStyle(fontSize: 13, color: muted)),
+        ),
+      ],
+    ),
   );
 }
 
@@ -176,6 +182,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     for (final c in steps) {
       c.dispose();
     }
+    subtasks.dispose();
     note.dispose();
     list.dispose();
     text.dispose();
@@ -629,6 +636,23 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         ),
         if (data['proactive'] != false) ...[
           toggle(
+            'По задачам',
+            'Уточнять прогресс и напоминать о давних делах.',
+            'taskPing',
+            fallback: true,
+          ),
+          toggle(
+            'Низкий заряд',
+            'Предупредить, если осталось 15% или меньше.',
+            'batteryPing',
+            fallback: true,
+          ),
+          toggle(
+            'Итоги недели',
+            'В воскресенье вечером показать выполненные и открытые задачи.',
+            'weekly',
+          ),
+          toggle(
             'Спросить, как прошло',
             'Напишите в чате «Завтра у меня экзамен». Завтра вечером Атлас спросит, как всё прошло. Включите автозапоминание в памяти.',
             'follow',
@@ -727,11 +751,15 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       }.entries)
         FilterRow(
           key: ValueKey(e.key),
-          visible: data[e.key] != true,
+          visible: e.key == 'chatSend' || data[e.key] != true,
           child: line(
             e.value,
             e.key == 'chatSend'
-                ? 'По желанию. Для Telegram и WhatsApp без уведомления. Проверяет заголовок и текст на экране и нажимает «Отправить».'
+                ? (data['chatSend'] == true
+                      ? 'Включена · Telegram и WhatsApp'
+                      : data['chatInstalled'] == false
+                      ? 'Android не видит службу. Проверьте версию Атласа и профиль пользователя.'
+                      : 'Специальные возможности → Установленные приложения → Атлас · Отправка в чат. Иногда раздел называется «Скачанные сервисы».')
                 : e.key == 'listener'
                 ? 'Android даст доступ к содержимому уведомлений других приложений.'
                 : '',
@@ -781,7 +809,18 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
 
   int kind = -1;
   bool forward = true;
-  bool daily = false, saving = false;
+  int recurrence = 0, priority = 1;
+  static const repeats = [
+    'Один раз',
+    'Ежедневно',
+    'По будням',
+    'По выходным',
+    'Еженедельно',
+    'Ежемесячно',
+  ];
+  final subtasks = TextEditingController();
+  List<String> checked = [];
+  bool saving = false;
   String? editId;
   DateTime? due;
   List<DeskMap> rows(int i) => (data['rows'] as List? ?? [])
@@ -796,7 +835,10 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       retire(c);
     }
     steps.clear();
-    daily = false;
+    recurrence = 0;
+    priority = 1;
+    subtasks.clear();
+    checked = [];
     due = null;
     editId = null;
     notice = null;
@@ -817,6 +859,9 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     setState(() {
       resetForm();
       editId = row['id'];
+      priority = row['priority'] ?? 1;
+      subtasks.text = (row['parts'] as List? ?? []).join('\n');
+      checked = List<String>.from(row['checked'] ?? []);
       final raw = row['text'] as String;
       text.text = kind == 5 ? raw.split('=').first.trim() : raw;
       if (kind == 5) {
@@ -825,7 +870,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         }
       }
       if (kind == 3) {
-        daily = row['daily'] == true;
+        recurrence = row['repeatIndex'] ?? (row['daily'] == true ? 1 : 0);
         if ((row['due'] ?? 0) > 0) {
           due = DateTime.fromMillisecondsSinceEpoch(row['due']);
         }
@@ -880,7 +925,18 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       'kind': groups[kind],
       'text': v,
       'due': due?.millisecondsSinceEpoch ?? 0,
-      'daily': daily,
+      'daily': recurrence > 0,
+      'repeatIndex': recurrence,
+      if (kind == 0) ...{
+        'priority': priority,
+        'parts': subtasks.text
+            .split('\n')
+            .map((v) => v.trim())
+            .where((v) => v.isNotEmpty)
+            .toSet()
+            .toList(),
+        'checked': checked,
+      },
       if (editId != null) 'id': editId,
     });
     saving = false;
@@ -1038,6 +1094,26 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       ),
     ),
   );
+  Future<int?> pickRepeat() => showModalBottomSheet<int>(
+    context: context,
+    backgroundColor: paper,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, label) in repeats.indexed)
+            ListTile(
+              title: Text(
+                label,
+                style: TextStyle(color: i == recurrence ? blue : ink),
+              ),
+              onTap: () => Navigator.pop(c, i),
+            ),
+        ],
+      ),
+    ),
+  );
   Widget form() => block([
     inputBox(
       text,
@@ -1045,6 +1121,15 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       lines: kind == 2 ? 7 : 2,
       max: kind == 5 ? 50 : 480,
     ),
+    if (kind == 0) ...[
+      OptionStrip(
+        'Приоритет',
+        ['Низкий', 'Обычный', 'Высокий'],
+        priority,
+        (v) => setState(() => priority = v),
+      ),
+      inputBox(subtasks, 'Подзадачи · по одной на строку', lines: 5, max: 600),
+    ],
     if (kind == 5) ...[
       for (int i = 0; i < steps.length; i++)
         Padding(
@@ -1108,13 +1193,14 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         ),
       ),
       line(
-        'Каждый день',
-        '',
-        Liquid(
-          daily ? 1 : 0,
-          (v) => setState(() => daily = v > .5),
-          toggle: true,
-        ),
+        'Повтор',
+        repeats[recurrence],
+        button('Выбрать', () async {
+          final v = await pickRepeat();
+          if (v != null && mounted) {
+            setState(() => recurrence = v);
+          }
+        }),
       ),
     ],
     const SizedBox(height: 12),
@@ -1134,6 +1220,60 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       ],
     ),
   ]);
+  List<Widget> taskDetails(DeskMap r) {
+    final parts = List<String>.from(r['parts'] ?? []),
+        marked = List<String>.from(r['checked'] ?? []);
+    return [
+      if (r['priority'] == 2)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Высокий приоритет',
+            style: TextStyle(color: blue, fontSize: 13),
+          ),
+        ),
+      if (parts.isNotEmpty) ...[
+        line(
+          'Выполнено ${marked.length} из ${parts.length}',
+          '',
+          Text(
+            '${(100 * marked.length / parts.length).round()}%',
+            style: TextStyle(color: blue),
+          ),
+        ),
+        LinearProgressIndicator(
+          value: marked.length / parts.length,
+          color: blue,
+          backgroundColor: paper,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        for (final v in parts)
+          Press(
+            () => refresh('part', {'id': r['id'], 'part': v}),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+              child: Row(
+                children: [
+                  MotionIcon(
+                    marked.contains(v) ? I.verified : I.ring,
+                    size: 18,
+                    color: marked.contains(v) ? blue : muted,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      v,
+                      style: TextStyle(color: marked.contains(v) ? muted : ink),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ];
+  }
+
   Widget item(DeskMap r) {
     final done = r['done'] == true;
     final raw = r['text'] as String;
@@ -1141,7 +1281,9 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         ? raw.split('=').skip(1).join('=').trim().replaceAll('; ', ' → ')
         : kind == 3 && (r['due'] ?? 0) > 0
         ? stamp(DateTime.fromMillisecondsSinceEpoch(r['due'])) +
-              (r['daily'] == true ? ' · ежедневно' : '')
+              (r['daily'] == true
+                  ? ' · ${repeats[r['repeatIndex'] ?? 1].toLowerCase()}'
+                  : '')
         : '';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1195,9 +1337,91 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> planToday() async {
+    final tasks = rows(0).where((r) => r['done'] != true).toList()
+      ..sort((a, b) => (b['priority'] ?? 1).compareTo(a['priority'] ?? 1));
+    final now = DateTime.now();
+    final timed =
+        rows(3)
+            .where(
+              (r) =>
+                  r['done'] != true &&
+                  (r['due'] ?? 0) > 0 &&
+                  DateUtils.isSameDay(
+                    now,
+                    DateTime.fromMillisecondsSinceEpoch(r['due']),
+                  ),
+            )
+            .toList()
+          ..sort((a, b) => a['due'].compareTo(b['due']));
+    String event = '';
+    if (data['has_agenda'] == true) {
+      try {
+        event =
+            await _phone.invokeMethod<String>(
+              'today_events',
+              <String, dynamic>{},
+            ) ??
+            '';
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: paper,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+          children: [
+            Text(
+              'План на сегодня',
+              style: TextStyle(
+                color: ink,
+                fontSize: 23,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            if (event.isNotEmpty)
+              block([Text(event, style: TextStyle(color: ink))]),
+            if (timed.isNotEmpty)
+              block([
+                for (final r in timed)
+                  line(
+                    r['text'],
+                    stamp(DateTime.fromMillisecondsSinceEpoch(r['due'])),
+                    MotionIcon(I.calendar, size: 18, color: blue),
+                  ),
+              ]),
+            if (tasks.isNotEmpty)
+              block([
+                for (final (i, r) in tasks.take(6).indexed)
+                  line(
+                    r['text'],
+                    i == 0
+                        ? 'Начните с этого'
+                        : r['priority'] == 2
+                        ? 'Важно'
+                        : '',
+                    Text('${i + 1}', style: TextStyle(color: blue)),
+                  ),
+              ]),
+            if (tasks.isEmpty && timed.isEmpty && event.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 18),
+                child: Text('На сегодня нет задач и напоминаний.'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   List<Widget> get tasks {
     if (kind < 0) {
       return [
+        button('План на сегодня', planToday),
         for (int i = 0; i < titles.length; i += 2)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -1220,6 +1444,11 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       ];
     }
     final all = rows(kind);
+    if (kind == 0) {
+      all.sort(
+        (a, b) => ((b['priority'] ?? 1) as int).compareTo(a['priority'] ?? 1),
+      );
+    }
     return [
       const SizedBox(height: 12),
       Text(
@@ -1232,6 +1461,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
           for (final r in all) ...[
             if (r != all.first) const Divider(height: 1),
             item(r),
+            if (kind == 0) ...taskDetails(r),
           ],
         ]),
     ];

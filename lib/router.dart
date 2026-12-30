@@ -40,6 +40,12 @@ const vl = 'nvidia/nemotron-3.5-super-vl:free',
     fast = 'nvidia/nemotron-3.5-lightning:free',
     fish = 'fish-audio/s2.1-pro-free:free';
 const labels = {
+  'chat_control': 'Управление мессенджером',
+  'connect_audio': 'Подключить аудиоустройство',
+  'play_track': 'Найти и включить трек',
+  'open_group': 'Запустить несколько приложений',
+  'share_document': 'Поделиться файлом или фото',
+  'recent_messages': 'Сообщения от контакта',
   'photo_match': 'Поиск по выбранным фото',
   'text_match': 'Поиск внутри файлов',
   'song_search': 'Распознать песню',
@@ -118,6 +124,26 @@ const bound = {
   'maximum': 1000000000,
 };
 const specs = <String, Json>{
+  'chat_control': {
+    'app': {
+      'type': 'string',
+      'enum': ['Telegram', 'WhatsApp'],
+    },
+    'control': {
+      'type': 'string',
+      'enum': ['search', 'menu'],
+    },
+  },
+  'connect_audio': {'device': shortText},
+  'play_track': {'query': shortText},
+  'open_group': {'apps': shortText},
+  'share_document': {
+    'app': {
+      'type': 'string',
+      'enum': ['Telegram', 'WhatsApp', 'VK', 'MAX', 'Выбрать'],
+    },
+  },
+  'recent_messages': {'sender': shortText},
   'photo_match': {'query': shortText},
   'text_match': {'query': shortText},
   'song_search': {},
@@ -128,7 +154,7 @@ const specs = <String, Json>{
   'messenger': {
     'app': {
       'type': 'string',
-      'enum': ['Telegram', 'WhatsApp'],
+      'enum': ['Telegram', 'WhatsApp', 'VK', 'MAX'],
     },
     'sender': shortText,
     'text': shortText,
@@ -313,6 +339,14 @@ const specs = <String, Json>{
   },
 };
 const descriptions = {
+  'chat_control': 'По явной просьбе открыть поиск или меню в Telegram или WhatsApp. Не вводит и не отправляет сообщения.',
+  'connect_audio': 'Запросить переключение на доступное Bluetooth-аудиоустройство по полному имени.',
+  'play_track': 'Включить конкретную песню через музыкальное приложение. Передай название и исполнителя.',
+  'open_group': 'Открыть от двух до четырёх приложений по точным названиям через запятую.',
+  'share_document':
+      'Пользователь выбирает документ или фото и адресата в приложении.',
+  'recent_messages':
+      'Прочитать активные уведомления только явно названного отправителя.',
   'photo_match': 'Поиск по содержимому до шести фотографий, выбранных пользователем вручную.',
   'text_match':
       'Искать текст в выбранных пользователем файлах TXT, MD, JSON или CSV.',
@@ -323,7 +357,7 @@ const descriptions = {
   'audio_output': 'Открыть настройки выбора Bluetooth-устройства.',
   'undo_last':
       'Отменить последнюю поддерживаемую операцию с громкостью или планами.',
-  'messenger': 'Отправить точный текст указанному адресату через уведомление Telegram или WhatsApp. Отправку сочинённого текста подтверждает пользователь.',
+  'messenger': 'Отправить точный текст указанному адресату через уведомление Telegram, WhatsApp, VK или MAX. Отправку сочинённого текста подтверждает пользователь.',
   'shift_reminder':
       'Сдвинуть последнее активное напоминание на заданное число минут вперёд.',
   'relative_volume': 'Громче или тише на один шаг.',
@@ -463,6 +497,26 @@ class Router {
 
   Router(this.key, [this.extra = '', this.memory = const Memory()]);
   bool semantic = false;
+  void Function(String)? stage;
+  bool Function(String)? parallelAllowed;
+  bool emitted = false;
+  static List<Json> compact(List<Json> history) {
+    if (history.length < 7) return history;
+    return [
+      for (final (i, row) in history.indexed)
+        if (i < history.length - 6 &&
+            row['content'] is String &&
+            (row['content'] as String).length > 480)
+          {
+            ...row,
+            'content':
+                '${String.fromCharCodes((row['content'] as String).runes.take(460))}…',
+          }
+        else
+          row,
+    ];
+  }
+
   void Function(String)? onPartial;
   Future<String> recallContext(String query) async {
     final entries = [
@@ -664,7 +718,12 @@ class Router {
           res.headers.contentType?.mimeType == 'text/event-stream') {
         final message = await readReply(
           res.timeout(const Duration(seconds: 30)),
-          (v) => onPartial?.call(redact(v)),
+          (v) {
+            if (v.isNotEmpty) {
+              emitted = true;
+            }
+            onPartial?.call(redact(v));
+          },
         );
         return Uint8List.fromList(
           utf8.encode(
@@ -727,13 +786,14 @@ class Router {
         protectedRequest(history.last['content'].toString())) {
       return privateReply;
     }
+    stage?.call(semantic ? 'Ищу в памяти…' : 'Разбираю запрос…');
     final messages = <Json>[
       {
         'role': 'system',
         'content':
             "$basePrompt Дополнительные предпочтения пользователя: $extra. Местное время ${DateTime.now()}. ${memory.context} ${await recallContext(history.lastOrNull?['content']?.toString() ?? '')}",
       },
-      ...history,
+      ...compact(history),
     ];
 
     final request =
@@ -750,18 +810,27 @@ class Router {
     for (int i = 0; i <= 3; i++) {
       var route = lightning && actionHint && i == 0;
       Json msg;
+      stage?.call(
+        route
+            ? 'Выбираю действие…'
+            : i == 0
+            ? 'Готовлю ответ…'
+            : 'Обобщаю результат…',
+      );
       try {
         msg = await chat(route ? fast : vl, messages, !plain && i < 3);
       } catch (error) {
-        if (!route ||
-            [
-              'Проверьте API-ключ в настройках.',
-              'Лимит бесплатной модели. Повторите позже.',
-            ].contains(error)) {
+        if (emitted ||
+            _cancelled.isCompleted ||
+            RegExp(
+              'API-ключ|лимиты аккаунта|остановлен',
+              caseSensitive: false,
+            ).hasMatch('$error')) {
           rethrow;
         }
+        stage?.call('Пробую запасную модель…');
+        msg = await chat(route ? vl : fast, messages, !plain && i < 3);
         route = false;
-        msg = await chat(vl, messages, true);
       }
       final calls = msg['tool_calls'] as List? ?? [];
       if (calls.isEmpty) {
@@ -780,7 +849,8 @@ class Router {
         if (msg['reasoning_details'] != null && !route)
           'reasoning_details': msg['reasoning_details'],
       });
-      for (final call in calls) {
+      stage?.call('Выполняю действия…');
+      Future<String> execute(dynamic call) async {
         final f = call['function'], name = f['name'];
         String result = 'Ошибка параметров. Уточни запрос.';
         try {
@@ -799,7 +869,33 @@ class Router {
         } catch (_) {
           result = 'Вызов не удался';
         }
-        if (sendTools.contains(name)) return result;
+        return result;
+      }
+
+      const safe = {
+        'battery',
+        'clock',
+        'storage',
+        'calculate',
+        'world_time',
+        'random_number',
+      };
+      final parallel =
+          calls.length > 1 &&
+          calls.every((c) {
+            final name = c['function']['name'] as String;
+            return safe.contains(name) &&
+                (parallelAllowed?.call(name) ?? false);
+          });
+      final batch = parallel ? await Future.wait(calls.map(execute)) : null;
+      for (final (index, call) in calls.indexed) {
+        final name = call['function']['name'];
+        final result = batch?[index] ?? await execute(call);
+        if (sendTools.contains(name) ||
+            name == 'recent_messages' ||
+            name == 'notifications') {
+          return result;
+        }
         messages.add({
           'role': 'tool',
           'tool_call_id': call['id'],

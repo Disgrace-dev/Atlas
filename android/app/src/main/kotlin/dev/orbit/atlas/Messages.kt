@@ -38,6 +38,15 @@ class Messages:NotificationListenerService(){
             val track=sessions.firstOrNull{it.playbackState?.state==android.media.session.PlaybackState.STATE_PLAYING}?.metadata?.description?:return "Активный трек не найден."
             return listOfNotNull(track.title,track.subtitle).joinToString(" · ")
         }
+        fun recent(c:Context,person:String):String{
+            val rows=list(c)?:return "Разрешите чтение уведомлений в разделе «Доступы»."
+            val matches=rows.filter{it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.equals(Devices.recipient(person),true)==true}
+            return matches.sortedByDescending{it.postTime}.take(5).joinToString("\n"){
+                val e=it.notification.extras
+                val body=e.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                if(Regex("(?i)парол|код|otp|банк|[0-9]{4,}").containsMatchIn(body))"Скрыто" else body.take(350)
+            }.ifBlank{"Нет доступных уведомлений с таким именем."}
+        }
         fun summary(c:Context):String{
             val rows=list(c)?:return "Разрешите доступ к уведомлениям в «Доступах»."
             return rows.take(8).joinToString("\n"){

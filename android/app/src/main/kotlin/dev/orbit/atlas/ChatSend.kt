@@ -53,6 +53,44 @@ class ChatSend: AccessibilityService() {
         if(event?.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName?.toString()!=r.pkg)
             finish("Чат изменился, отправка отменена.")
     }
+    // Only toolbar navigation. Never click chat items, message actions or arbitrary labels.
+    fun navigate(pkg:String,control:String,reply:(String)->Unit){
+        require(pkg in setOf("org.telegram.messenger","com.whatsapp"))
+        val labels=when(control){
+            "search"->setOf("поиск","search","поиск по чатам","search chats")
+            "menu"->setOf("открыть меню","open navigation menu","ещё","еще","more options","другие опции")
+            else->error("control")
+        }
+        val end=SystemClock.elapsedRealtime()+5000
+        val owner=this
+        handler.postDelayed(object:Runnable{
+            override fun run(){
+                if(live!==owner||request!=null||SystemClock.elapsedRealtime()>end||getSystemService(KeyguardManager::class.java).isDeviceLocked){
+                    reply("Не удалось однозначно определить кнопку. Откройте нужный раздел вручную.");return
+                }
+                val button=runCatching{
+                    val root=rootInActiveWindow?:return@runCatching null
+                    if(root.packageName?.toString()!=pkg)return@runCatching null
+                    val nodes=java.util.ArrayDeque<AccessibilityNodeInfo>()
+                    nodes.add(root)
+                    val found=mutableListOf<AccessibilityNodeInfo>()
+                    var budget=220
+                    while(nodes.isNotEmpty() && budget-- > 0){
+                        val node=nodes.removeFirst()
+                        val bounds=Rect()
+                        node.getBoundsInScreen(bounds)
+                        if(!node.isVisibleToUser||bounds.top>resources.displayMetrics.density*112)continue
+                        if(node.isClickable&&node.isEnabled&&!node.isEditable&&node.contentDescription?.toString()?.trim()?.lowercase() in labels)found.add(node)
+                        for(i in 0 until node.childCount)node.getChild(i)?.let{nodes.add(it)}
+                    }
+                    found.singleOrNull()
+                }.getOrNull()
+                if(button==null){handler.postDelayed(this,250);return}
+                val ok=runCatching{button.performAction(AccessibilityNodeInfo.ACTION_CLICK)}.getOrDefault(false)
+                reply(if(ok)"Мессенджер принял нажатие." else "Откройте раздел вручную.")
+            }
+        },450)
+    }
     private fun match(r:Pending):Boolean{
         val root=rootInActiveWindow?:return false
         if(root.packageName?.toString()!=r.pkg)return false

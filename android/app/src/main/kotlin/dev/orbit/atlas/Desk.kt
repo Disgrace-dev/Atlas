@@ -144,14 +144,12 @@ object Desk {
         val cal=Calendar.getInstance()
         val hour=cal.get(Calendar.HOUR_OF_DAY)
         val day=cal.get(Calendar.YEAR)*1000+cal.get(Calendar.DAY_OF_YEAR)
-        val open=items(s).filter{!it.optBoolean("done")}
+        val open=items(s).filter{!it.optBoolean("done")}.sortedByDescending{it.optInt("priority",1)}
         val due=open.filter{it.optLong("due") in 1..now}
         for(r in due){
             val daily=r.optBoolean("daily")
             if(daily){
-                val time=Calendar.getInstance().apply{timeInMillis=r.getLong("due")}
-                do{time.add(Calendar.DAY_OF_YEAR,1)}while(time.timeInMillis<=now)
-                r.put("due",time.timeInMillis)
+                r.put("due",Agenda.next(r.getLong("due"),now,r.optInt("repeatIndex",1),r.optInt("anchor",1)))
             }else r.put("due",0).put("done",true)
             send(c,s,"Напоминаю: "+r.getString("text")+". Получилось сделать?",r)
         }
@@ -172,6 +170,12 @@ object Desk {
         val stale=todo.firstOrNull{it.optString("kind")=="Задача" && it.optLong("created",now)<now-7*86400000L && !it.optBoolean("reviewed")}
         val summaryKey=if(hour==start)"morning" else "evening"
         when{
+            s.optBoolean("weekly") && cal.get(Calendar.DAY_OF_WEEK)==Calendar.SUNDAY && hour>=end-3 && s.optInt("week")!=day->{
+                s.put("week",day)
+                val completed=items(s).count{it.optString("kind")=="Задача" && it.optBoolean("done") && it.optLong("completed")>now-604800000L}
+                val pending=open.count{it.optString("kind")=="Задача"}
+                send(c,s,"Итоги за 7 дней. Задач выполнено: $completed. Осталось: $pending.")
+            }
             s.has("topic") && now>=s.optLong("when") && s.optBoolean("follow")->{
                 val topic=s.remove("topic").toString()
                 if(now-s.optLong("when")>86400000L){save(c,s);return}
@@ -187,15 +191,15 @@ object Desk {
                 s.put("event",event)
                 send(c,s,name+"скоро "+event+". Напомнить ещё раз через 15 минут?")
             }
-            charge in 1..15 && !battery.isCharging && s.optInt("low")!=day -> {
+            s.optBoolean("batteryPing",true) && charge in 1..15 && !battery.isCharging && s.optInt("low")!=day -> {
                 s.put("low",day)
                 send(c,s,"Осталось "+charge+"% заряда. Напомнить про зарядку через 15 минут?")
             }
-            stale!=null -> {
+            stale!=null && s.optBoolean("taskPing",true) -> {
                 stale.put("reviewed",true)
                 send(c,s,"Задача «"+stale.optString("text")+"» открыта больше недели. Она ещё актуальна?",stale)
             }
-            task!=null -> {
+            task!=null && s.optBoolean("taskPing",true) -> {
                 task.put("asked",day)
                 val label=when(task.getString("kind")){"Покупка"->"уже удалось купить";"Привычка"->"сегодня получилось";else->"как продвигается задача"}
                 send(c,s,name+label+" «"+task.getString("text")+"»?",task)
@@ -255,7 +259,7 @@ object Desk {
                 }
             }
             item!=null && !t.optBoolean("closed") && PromptPolicy.complete(q,first.endsWith("?")&&!first.contains("как продвигается")) ->{
-                if(!item.optBoolean("daily") && item.optString("kind")!="Привычка")item.put("done",true).put("due",0)
+                if(!item.optBoolean("daily") && item.optString("kind")!="Привычка")item.put("done",true).put("due",0).put("completed",System.currentTimeMillis()).put("checked",item.optJSONArray("parts")?:JSONArray())
                 t.put("closed",true)
                 "Отлично, отметил выполнение."
             }

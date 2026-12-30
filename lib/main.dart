@@ -172,7 +172,7 @@ class _HomeState extends State<Home>
     duration: const Duration(milliseconds: 380),
     reverseDuration: const Duration(milliseconds: 340),
   );
-  static const resting = .66;
+  double get resting => const [.52, .66, .8][personal.index('height', 1)];
   bool menuOpen = false, attaching = false, picking = false, clearing = false;
   static const assistant = 'Атлас';
   final attachmentAnchor = LayerLink();
@@ -559,6 +559,8 @@ class _HomeState extends State<Home>
   final scroll = ScrollController();
   final rows = <Json>[], history = <Json>[];
   Uint8List? photo;
+  String activity = 'Разбираю запрос…';
+  bool localMessages = false;
   bool busy = false;
   final partial = ValueNotifier<String>('');
   Timer? pulseTimer;
@@ -617,7 +619,7 @@ class _HomeState extends State<Home>
                 const CupertinoActivityIndicator(),
                 Text(
                   vision == null
-                      ? '   Думаю…'
+                      ? '   $activity'
                       : rows.last['file'] != null
                       ? '   Читаю файл…'
                       : '   Рассматриваю фото…',
@@ -870,7 +872,10 @@ class _HomeState extends State<Home>
     }
   }
 
-  Future<void> writeMemory(Memory next) async {
+  Future<void> writeMemory(Memory next, {bool clear = false}) async {
+    if (!clear) {
+      next = next.audited(memory);
+    }
     await vault.write(key: 'memory.v1', value: next.encode());
     if (memory?.facts.join('\n') != next.facts.join('\n')) {
       previousFacts = memory?.facts;
@@ -1019,7 +1024,19 @@ class _HomeState extends State<Home>
     final entries = <Key, String>{
       for (final fact in original?.facts ?? <String>[]) UniqueKey(): fact,
     };
-    var filter = '';
+    var filter = '', memoryQuery = '', settingQuery = '';
+    int memoryTab = 0;
+    final sections = {
+      'OpenRouter и API-ключ': GlobalKey(),
+      'Голос, озвучка и микрофон': GlobalKey(),
+      'Оформление и тема': GlobalKey(),
+      'Сфера, звуки и команды': GlobalKey(),
+      'Системный промт и длина ответа': GlobalKey(),
+      'Доступ к функциям': GlobalKey(),
+      'Доступы и отправка в чат': GlobalKey(),
+    };
+    Widget anchor(int index) =>
+        SizedBox(key: sections.values.elementAt(index), height: 1);
     var quiet = offline,
         sounds = effects,
         speed = typing,
@@ -1055,21 +1072,23 @@ class _HomeState extends State<Home>
             ),
       builder: (ctx) => StatefulBuilder(
         builder: (c, update) {
-          Widget group(List<Widget> children, {bool live = false}) => Container(
-            decoration: BoxDecoration(
-              color: dark.value ? Color(0xff202f43) : Colors.white,
-              borderRadius: BorderRadius.circular(20),
+          Widget group(List<Widget> children, {bool live = false}) => Material(
+            color: dark.value ? Color(0xff202f43) : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: live
+                  ? Column(children: children)
+                  : AnimatedSize(
+                      duration: Duration(milliseconds: reduced ? 0 : 450),
+                      reverseDuration: Duration(
+                        milliseconds: reduced ? 0 : 320,
+                      ),
+                      alignment: Alignment.topCenter,
+                      curve: bounce,
+                      child: Column(children: children),
+                    ),
             ),
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: live
-                ? Column(children: children)
-                : AnimatedSize(
-                    duration: Duration(milliseconds: reduced ? 0 : 450),
-                    reverseDuration: Duration(milliseconds: reduced ? 0 : 320),
-                    alignment: Alignment.topCenter,
-                    curve: bounce,
-                    child: Column(children: children),
-                  ),
           );
           Widget toggle(
             String title,
@@ -1205,7 +1224,82 @@ class _HomeState extends State<Home>
                                           ],
                                         ],
                                       ]),
-                                      if (past.isNotEmpty) ...[
+                                      group([
+                                        TextField(
+                                          onChanged: (value) =>
+                                              update(() => memoryQuery = value),
+                                          decoration: const InputDecoration(
+                                            hintText: 'Поиск в памяти',
+                                            border: InputBorder.none,
+                                          ),
+                                        ),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          children: [
+                                            for (final (i, label)
+                                                in Memory.categories.indexed)
+                                              Press(
+                                                () =>
+                                                    update(() => memoryTab = i),
+                                                AnimatedContainer(
+                                                  duration: const Duration(
+                                                    milliseconds: 230,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: memoryTab == i
+                                                        ? blue
+                                                        : paper,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          20,
+                                                        ),
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        vertical: 9,
+                                                        horizontal: 12,
+                                                      ),
+                                                  child: Text(
+                                                    label,
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      color: memoryTab == i
+                                                          ? Colors.white
+                                                          : ink,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        if (original!.changes.isNotEmpty)
+                                          ExpansionTile(
+                                            tilePadding: EdgeInsets.zero,
+                                            title: const Text(
+                                              'История изменений',
+                                            ),
+                                            children: [
+                                              for (final entry
+                                                  in original.changes)
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        bottom: 8,
+                                                      ),
+                                                  child: Text(
+                                                    entry,
+                                                    style: TextStyle(
+                                                      color: muted,
+                                                      fontSize: 13,
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                      ]),
+                                      if ((memoryTab == 0 || memoryTab == 2) &&
+                                          past.isNotEmpty) ...[
                                         SizedBox(height: 16),
                                         group([
                                           Padding(
@@ -1235,7 +1329,10 @@ class _HomeState extends State<Home>
                                               ],
                                             ),
                                           ),
-                                          for (final item in past)
+                                          for (final item in past.where(
+                                            (v) =>
+                                                Memory.matches(v, memoryQuery),
+                                          ))
                                             Row(
                                               key: ValueKey(item),
                                               children: [
@@ -1307,77 +1404,93 @@ class _HomeState extends State<Home>
                                           ),
                                         ),
                                         for (final id in entries.keys)
-                                          TweenAnimationBuilder<double>(
-                                            key: id,
-                                            tween: Tween(begin: 0, end: 1),
-                                            duration: Duration(
-                                              milliseconds: reduced ? 0 : 400,
-                                            ),
-                                            curve: bounce,
-                                            builder: (_, v, w) =>
-                                                Transform.translate(
-                                                  offset: Offset(
-                                                    0,
-                                                    8 * (1 - v),
-                                                  ),
-                                                  child: Opacity(
-                                                    opacity: v.clamp(0, 1),
-                                                    child: w,
-                                                  ),
-                                                ),
-                                            child: Row(
-                                              children: [
-                                                Expanded(
-                                                  child: TextFormField(
-                                                    initialValue: entries[id],
-                                                    minLines: 1,
-                                                    maxLines: 4,
-                                                    maxLength: Memory.length,
-                                                    inputFormatters: [
-                                                      TextInputFormatter.withFunction(
-                                                        (old, next) =>
-                                                            next.text.length <=
-                                                                Memory.length
-                                                            ? next
-                                                            : old,
-                                                      ),
-                                                    ],
-                                                    onChanged: (v) =>
-                                                        entries[id] = v,
-                                                    decoration: InputDecoration(
-                                                      hintText: 'Например, я люблю джаз',
-                                                      border: InputBorder.none,
-                                                      counterText: '',
-                                                      hintStyle: TextStyle(
-                                                        color: muted,
-                                                        fontSize: 15,
-                                                      ),
+                                          if ((memoryTab == 0 ||
+                                                  Memory.category(
+                                                        entries[id]!,
+                                                      ) ==
+                                                      memoryTab) &&
+                                              Memory.matches(
+                                                entries[id]!,
+                                                memoryQuery,
+                                              ))
+                                            TweenAnimationBuilder<double>(
+                                              key: id,
+                                              tween: Tween(begin: 0, end: 1),
+                                              duration: Duration(
+                                                milliseconds: reduced ? 0 : 400,
+                                              ),
+                                              curve: bounce,
+                                              builder: (_, v, w) =>
+                                                  Transform.translate(
+                                                    offset: Offset(
+                                                      0,
+                                                      8 * (1 - v),
+                                                    ),
+                                                    child: Opacity(
+                                                      opacity: v.clamp(0, 1),
+                                                      child: w,
                                                     ),
                                                   ),
-                                                ),
-                                                Press(
-                                                  () => update(
-                                                    () => entries.remove(id),
-                                                  ),
-                                                  SizedBox(
-                                                    width: 44,
-                                                    height: 48,
-                                                    child: Mark(
-                                                      I.trash,
-                                                      size: 20,
-                                                      color: Colors.redAccent,
+                                              child: Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: TextFormField(
+                                                      initialValue: entries[id],
+                                                      minLines: 1,
+                                                      maxLines: 4,
+                                                      maxLength: Memory.length,
+                                                      inputFormatters: [
+                                                        TextInputFormatter.withFunction(
+                                                          (old, next) =>
+                                                              next
+                                                                      .text
+                                                                      .length <=
+                                                                  Memory.length
+                                                              ? next
+                                                              : old,
+                                                        ),
+                                                      ],
+                                                      onChanged: (v) =>
+                                                          entries[id] = v,
+                                                      decoration:
+                                                          InputDecoration(
+                                                            hintText: 'Например, я люблю джаз',
+                                                            border: InputBorder
+                                                                .none,
+                                                            counterText: '',
+                                                            hintStyle:
+                                                                TextStyle(
+                                                                  color: muted,
+                                                                  fontSize: 15,
+                                                                ),
+                                                          ),
                                                     ),
                                                   ),
-                                                  tip: 'Удалить факт',
-                                                ),
-                                              ],
+                                                  Press(
+                                                    () => update(
+                                                      () => entries.remove(id),
+                                                    ),
+                                                    SizedBox(
+                                                      width: 44,
+                                                      height: 48,
+                                                      child: Mark(
+                                                        I.trash,
+                                                        size: 20,
+                                                        color: Colors.redAccent,
+                                                      ),
+                                                    ),
+                                                    tip: 'Удалить факт',
+                                                  ),
+                                                ],
+                                              ),
                                             ),
-                                          ),
                                         if (entries.length < Memory.limit)
                                           Press(
-                                            () => update(
-                                              () => entries[UniqueKey()] = '',
-                                            ),
+                                            () => update(() {
+                                              memoryTab = 0;
+                                              memoryQuery = '';
+                                              entries[UniqueKey()] = '';
+                                            }),
                                             SizedBox(
                                               height: 52,
                                               child: Center(
@@ -1414,6 +1527,44 @@ class _HomeState extends State<Home>
                                         ),
                                       ]),
                                   ] else ...[
+                                    group([
+                                      TextField(
+                                        onChanged: (v) => update(
+                                          () => settingQuery = v
+                                              .trim()
+                                              .toLowerCase(),
+                                        ),
+                                        decoration: const InputDecoration(
+                                          hintText: 'Найти настройку',
+                                          border: InputBorder.none,
+                                        ),
+                                      ),
+                                      if (settingQuery.isNotEmpty)
+                                        for (final e in sections.entries.where(
+                                          (e) => e.key.toLowerCase().contains(
+                                            settingQuery,
+                                          ),
+                                        ))
+                                          ListTile(
+                                            contentPadding: EdgeInsets.zero,
+                                            title: Text(e.key),
+                                            onTap: () {
+                                              FocusScope.of(c).unfocus();
+                                              final to = e.value.currentContext;
+                                              if (to != null) {
+                                                Scrollable.ensureVisible(
+                                                  to,
+                                                  duration: const Duration(
+                                                    milliseconds: 400,
+                                                  ),
+                                                  curve: ease,
+                                                );
+                                              }
+                                            },
+                                          ),
+                                    ]),
+                                    const SizedBox(height: 14),
+                                    anchor(0),
                                     group([
                                       Row(
                                         children: [
@@ -1463,6 +1614,7 @@ class _HomeState extends State<Home>
                                       ),
                                     ),
 
+                                    anchor(1),
                                     group([
                                       Padding(
                                         padding: EdgeInsets.only(top: 14),
@@ -1567,6 +1719,57 @@ class _HomeState extends State<Home>
                                           ),
                                         ),
                                       ),
+                                      OptionStrip(
+                                        'Скорость речи',
+                                        ['0,85×', '1×', '1,2×'],
+                                        draftStyle.index('voiceRate', 1),
+                                        (n) => update(
+                                          () =>
+                                              draftStyle.data['voiceRate'] = n,
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: !speak || secret.isEmpty
+                                            ? null
+                                            : () async {
+                                                final sample = AudioPlayer();
+                                                try {
+                                                  final bytes =
+                                                      await Router(secret)
+                                                          .speech(
+                                                            'Привет! Я Атлас. Так звучит мой голос.',
+                                                            v,
+                                                          );
+                                                  if (!c.mounted) return;
+                                                  final done = sample
+                                                      .onPlayerComplete
+                                                      .first;
+                                                  await sample.play(
+                                                    BytesSource(
+                                                      bytes,
+                                                      mimeType: 'audio/mpeg',
+                                                    ),
+                                                    volume: level,
+                                                  );
+                                                  await sample.setPlaybackRate(
+                                                    [.85, 1.0, 1.2][draftStyle
+                                                        .index('voiceRate', 1)],
+                                                  );
+                                                  await done.timeout(
+                                                    const Duration(seconds: 12),
+                                                  );
+                                                } catch (_) {
+                                                  if (c.mounted) {
+                                                    notify(
+                                                      'Не удалось прослушать голос',
+                                                    );
+                                                  }
+                                                } finally {
+                                                  await sample.dispose();
+                                                }
+                                              },
+                                        child: const Text('Прослушать голос'),
+                                      ),
                                       Divider(height: 1),
                                       toggle(
                                         'Отправлять голосом',
@@ -1647,6 +1850,7 @@ class _HomeState extends State<Home>
                                       ),
                                     ]),
                                     SizedBox(height: 16),
+                                    anchor(2),
                                     group([
                                       Padding(
                                         padding: EdgeInsets.only(
@@ -1693,6 +1897,18 @@ class _HomeState extends State<Home>
                                       ),
                                     ]),
                                     SizedBox(height: 16),
+                                    anchor(3),
+                                    group([
+                                      OptionStrip(
+                                        'Высота мини-окна',
+                                        ['Низкое', 'Среднее', 'Высокое'],
+                                        draftStyle.index('height', 1),
+                                        (v) => update(
+                                          () => draftStyle.data['height'] = v,
+                                        ),
+                                      ),
+                                    ]),
+                                    const SizedBox(height: 16),
                                     group([
                                       PersonalPanel(
                                         draftStyle,
@@ -1702,6 +1918,7 @@ class _HomeState extends State<Home>
                                       ),
                                     ], live: true),
                                     SizedBox(height: 16),
+                                    anchor(4),
                                     group([
                                       PromptPreview(basePrompt),
                                       const SizedBox(height: 16),
@@ -1763,6 +1980,7 @@ class _HomeState extends State<Home>
                                       ),
                                     ]),
                                     SizedBox(height: 16),
+                                    anchor(5),
                                     group([
                                       Padding(
                                         padding: EdgeInsets.only(
@@ -1855,6 +2073,7 @@ class _HomeState extends State<Home>
                                       ),
                                     ], live: true),
                                     SizedBox(height: 18),
+                                    anchor(6),
                                     AccessEntry(
                                       mini: overlay,
                                       child: Container(
@@ -2053,6 +2272,7 @@ class _HomeState extends State<Home>
           learn,
           entries.values,
           continuity: continuity,
+          changes: original.changes,
           conversations: past,
         );
         if (next.encode() != original.encode()) {
@@ -2136,6 +2356,9 @@ class _HomeState extends State<Home>
       return;
     }
     personal = Personal(draftStyle.encode());
+    if (overlay) {
+      settle(resting);
+    }
     accentIndex.value = personal.look.tint;
     await widget.prefs.setDouble('volume', level);
     await widget.prefs.setString('appearance', mode);
@@ -2225,6 +2448,14 @@ class _HomeState extends State<Home>
       final api = audioRequest = Router(keyValue);
       final interruption = interrupted = Completer<void>();
       player ??= AudioPlayer();
+      await player!.setAudioContext(
+        AudioContext(
+          android: const AudioContextAndroid(
+            audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+          ),
+        ),
+      );
+      if (audioId != id) return;
       final dict = widget.prefs.getString('pronunciation') ?? '';
       await for (final chunk in chunks) {
         if (audioId != id) return;
@@ -2245,6 +2476,11 @@ class _HomeState extends State<Home>
             BytesSource(bytes, mimeType: 'audio/mpeg'),
             volume: volume,
           );
+          if (audioId == id) {
+            await player!.setPlaybackRate(
+              [.85, 1.0, 1.2][personal.index('voiceRate', 1)],
+            );
+          }
           await Future.any<void>([done, interruption.future])
               .timeout(const Duration(minutes: 4));
           rest = rest.substring(end).trimLeft();
@@ -2393,7 +2629,7 @@ class _HomeState extends State<Home>
                 color: ink,
               ),
             ),
-            for (final app in ['Telegram', 'WhatsApp', 'SMS'])
+            for (final app in ['Telegram', 'WhatsApp', 'VK', 'MAX', 'SMS'])
               Press(
                 () => Navigator.pop(ctx, app),
                 Container(
@@ -2457,15 +2693,16 @@ class _HomeState extends State<Home>
       };
     }
     final detail = switch (name) {
+      'chat_control' =>
+        '${a["app"]} · ${a["control"] == "search" ? "Открыть поиск" : "Открыть меню"}',
+      'connect_audio' => 'Вывести звук на ${a["device"]}',
       'shift_reminder' =>
         'Перенести последнее активное напоминание на ${a["minutes"]} мин вперёд',
       'undo_last' => 'Вернуть последнюю громкость или отменить добавление записи либо перенос напоминания за последние 10 минут',
       'text_match' =>
         'Поиск «${a["query"]}» в выбранных файлах. Модель может получить названия найденных файлов.',
-      'notifications' =>
-        quickCommand(question)?.$1 == 'notifications'
-            ? 'Показать входящие сообщения на этом телефоне'
-            : 'Передать выдержки входящих сообщений в OpenRouter для сводки?',
+      'notifications' => 'Показать входящие сообщения на этом телефоне',
+      'recent_messages' => 'Показать уведомления от ${a["sender"]}',
       'ip_city' => 'Приблизительно через ipwho.is',
       'remind' =>
         "Через ${a['minutes']} мин · ${a['text']}${a['repeat'] == 'daily' ? ' · каждый день' : ''}",
@@ -2684,6 +2921,9 @@ class _HomeState extends State<Home>
           success: true,
         );
       }
+      if (name == 'recent_messages' || name == 'notifications') {
+        localMessages = true;
+      }
       final result = await phone.invokeMethod<String>(name, a);
       return finish(
         result ?? 'Нет данных',
@@ -2726,7 +2966,9 @@ class _HomeState extends State<Home>
         );
         return;
       }
-      outgoing = delivery(question, previous: lastDelivery, choose: true);
+      outgoing = quickCommand(question)?.$1 == 'share_document'
+          ? null
+          : delivery(question, previous: lastDelivery, choose: true);
       if (outgoing != null && outgoing.app.isEmpty) {
         final channel = await chooseChannel(outgoing.person);
         if (!mounted || channel == null) return;
@@ -2834,6 +3076,12 @@ class _HomeState extends State<Home>
     }
     pendingDelivery = null;
     previewRow = null;
+    localMessages = false;
+    activity = outgoing?.compose == true
+        ? 'Составляю сообщение…'
+        : direct != null
+        ? 'Выполняю команду…'
+        : 'Разбираю запрос…';
     busy = true;
     await stop();
     if (!mounted) return;
@@ -2846,7 +3094,7 @@ class _HomeState extends State<Home>
     add({
       'role': 'user',
       'text': question,
-      if (temporaryRequest) 'skipHistory': true,
+      if (temporaryRequest || localMessages) 'skipHistory': true,
       'image': image,
       if (document != null) 'file': document['name'],
     });
@@ -2856,6 +3104,10 @@ class _HomeState extends State<Home>
         '${personal.length} $prompt',
         memory ?? const Memory(enabled: false),
       );
+      api.stage = (v) {
+        if (mounted && busy) setState(() => activity = v);
+      };
+      api.parallelAllowed = (name) => access[name] == false;
       api.semantic = widget.prefs.getBool('semantic') ?? false;
       if (image != null || document != null) vision = api;
       partial.value = '';
@@ -2906,7 +3158,7 @@ class _HomeState extends State<Home>
               media: document,
             );
       if (!mounted) return;
-      if (!temporaryRequest) {
+      if (!temporaryRequest && !localMessages) {
         history.addAll([
           {'role': 'user', 'content': question},
           {'role': 'assistant', 'content': answer},
@@ -2921,7 +3173,7 @@ class _HomeState extends State<Home>
       add({
         'role': 'assistant',
         'text': answer,
-        if (temporaryRequest) 'skipHistory': true,
+        if (temporaryRequest || localMessages) 'skipHistory': true,
       });
       if (pendingDelivery != null) {
         previewRow = rows.last;
@@ -2930,7 +3182,11 @@ class _HomeState extends State<Home>
       if (partial.value.isNotEmpty) latest = null;
       finishStream();
       if (!temporaryRequest &&
-          api.semantic &&
+          !localMessages &&
+          memory?.continuity == true &&
+          memory?.learn == true &&
+          direct == null &&
+          pendingDelivery == null &&
           image == null &&
           document == null &&
           memory != null &&
@@ -2953,7 +3209,8 @@ class _HomeState extends State<Home>
           (ticket == audioId &&
                   speak &&
                   keyValue.isNotEmpty &&
-                  direct?.$1 != "notifications"
+                  !localMessages &&
+                  !{'notifications', 'recent_messages'}.contains(direct?.$1)
               ? read(rows.length - 1)
               : null);
       if (dialogue) unawaited(nextTurn(session, playback));
@@ -3044,6 +3301,13 @@ class _HomeState extends State<Home>
   void endDialogue() {
     session++;
     dialogue = false;
+    if (!wakeEnabled.value) {
+      wakeLoop?.cancel();
+      if (wakeListening) {
+        wakeListening = false;
+        unawaited(phone.invokeMethod("cancel"));
+      }
+    }
   }
 
   Future<void> toggleDialogue() async {
@@ -3075,12 +3339,13 @@ class _HomeState extends State<Home>
     final ok = await confirm(
       context,
       'Голосовой диалог',
-      'После каждой реплики текст сразу отправляется в OpenRouter. После ответа микрофон включится снова. Чтобы перебить, коснись сферы. Чтобы выйти, нажми «Завершить».',
+      'После каждой реплики текст сразу отправляется в OpenRouter. После ответа микрофон включится снова. Чтобы перебить, скажи «стоп» или коснись сферы. Чтобы выйти, нажми «Завершить».',
       'Начать',
     );
     if (!mounted || ok != true || !foreground) return;
     session++;
     setState(() => dialogue = true);
+    armWake();
     await dictate();
   }
 
@@ -3131,7 +3396,7 @@ class _HomeState extends State<Home>
     final compact = rows.isNotEmpty || smallSphere;
     final label = switch (phase) {
       Phase.listening => 'Слушаю…',
-      Phase.thinking => 'Думаю…',
+      Phase.thinking => activity,
       Phase.failed => 'Повторить?',
       Phase.working => 'Выполняю…',
       Phase.speaking => 'Озвучиваю…',
@@ -3446,12 +3711,12 @@ class _HomeState extends State<Home>
       wakeListening = false;
       unawaited(phone.invokeMethod('cancel'));
     }
-    if (wakeEnabled.value) {
+    if (wakeEnabled.value || dialogue) {
       wakeLoop = Timer.periodic(const Duration(milliseconds: 800), (_) async {
         final can =
             mounted &&
             foreground &&
-            !overlay &&
+            (!overlay || dialogue) &&
             !introPending &&
             !offering &&
             !editing &&
@@ -3488,7 +3753,7 @@ class _HomeState extends State<Home>
     if (playing != null &&
         foreground &&
         RegExp(
-          r'^атлас(?: |$)',
+          r'^(?:атлас(?: |$)|стоп[.!]?$|хватит[.!]?$|пауза[.!]?$)',
           caseSensitive: false,
         ).hasMatch(phrase.trim())) {
       await stop();
@@ -3523,7 +3788,10 @@ class _HomeState extends State<Home>
 
   Future<void> dictate() async {
     if (listening || busy || picking || clearing || editing) return;
-    wakeListening = false;
+    if (wakeListening) {
+      wakeListening = false;
+      await phone.invokeMethod("cancel");
+    }
     session++;
     await stop();
     if (!mounted) return;
@@ -3665,12 +3933,13 @@ class _HomeState extends State<Home>
       await saving;
       await pendingMemory;
       final book = memory;
-      await saveMemory(
+      await writeMemory(
         Memory(
           enabled: book?.enabled ?? true,
           learn: book?.learn ?? true,
           continuity: book?.continuity ?? true,
         ),
+        clear: true,
       );
       previousFacts = null;
       unawaited(syncDesk(keyValue, '', 'clear'));

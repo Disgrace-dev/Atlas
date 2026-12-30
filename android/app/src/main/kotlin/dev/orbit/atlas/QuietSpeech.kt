@@ -83,6 +83,8 @@ class QuietSpeech(private val context: Context, private val emit: (String, Any) 
                         var total = 0
                         var partial = ""
                         var result = ""
+                        var grace=0
+                        val pending=mutableListOf<String>()
                         while (generation == id && !finish && total < 16000*60) {
                             val n = mic.read(buf,0,buf.size)
                             check(n > 0)
@@ -92,7 +94,13 @@ class QuietSpeech(private val context: Context, private val emit: (String, Any) 
                             post("level", (sqrt(sum/n)/220).coerceAtMost(10.0))
                             if (decoder.acceptWaveForm(buf,n)) {
                                 result = JSONObject(decoder.result).optString("text").trim()
-                                if (result.isNotEmpty()) break
+                                if(result.isNotEmpty()){
+                                    if(!Regex("(?:^| )(и|или|но|чтобы|потому что|через|для|в|на|к|с|а)$").containsMatchIn(result))break
+                                    pending.add(result)
+                                    result=""
+                                    partial=""
+                                    grace=total+24000
+                                }
                             } else {
                                 val next = JSONObject(decoder.partialResult).optString("partial")
                                 if (next != partial) {
@@ -100,12 +108,14 @@ class QuietSpeech(private val context: Context, private val emit: (String, Any) 
                                     post("partial",next)
                                 }
                             }
-                            if (total >= 16000*9 && partial.isEmpty()) break
+                            if(grace>0 && total>=grace && partial.isEmpty())break
+                            if (total >= 16000*9 && partial.isEmpty()&&grace==0) break
                         }
                         if (generation != id) return@execute
                         mic.stop()
                         post("processing",true)
                         if (result.isEmpty()) result = JSONObject(decoder.finalResult).optString("text").trim()
+                        result=(pending+result).joinToString(" ").trim()
                         if (result.isEmpty()) post("failure","Не расслышал. Попробуй ещё раз")
                         else post("final", result)
                     } finally { mic.release() }

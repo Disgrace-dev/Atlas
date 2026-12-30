@@ -19,6 +19,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val chatApps=mapOf("Telegram" to "org.telegram.messenger","WhatsApp" to "com.whatsapp","VK" to "com.vkontakte.android","MAX" to "ru.oneme.app")
+    private var sharing:Pair<String,MethodChannel.Result>?=null
     private var searching:Pair<String,MethodChannel.Result>?=null
     private fun searchResult(data:Intent?){
         val (query,reply)=searching?:return
@@ -49,6 +51,24 @@ class MainActivity : FlutterActivity() {
     private var captureReply:MethodChannel.Result?=null
     private var picking: MethodChannel.Result? = null
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        if(requestCode==797){
+            val (app,reply)=sharing?:return
+            sharing=null
+            val uri=data?.data
+            if(resultCode!=RESULT_OK || uri==null || uri.scheme!="content"){reply.success("Выбор отменён.");return}
+            try{
+                val send=Intent(Intent.ACTION_SEND).apply{
+                    type=contentResolver.getType(uri)?:"application/octet-stream"
+                    putExtra(Intent.EXTRA_STREAM,uri)
+                    clipData=android.content.ClipData.newUri(contentResolver,"Вложение",uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    chatApps[app]?.let{setPackage(it)}
+                }
+                startActivity(if(app in chatApps)send else Intent.createChooser(send,"Куда отправить"))
+                reply.success("Выберите получателя и подтвердите отправку в приложении.")
+            }catch(_:Exception){reply.success("Не удалось открыть приложение для отправки.")}
+            return
+        }
         if(requestCode==798){searchResult(if(resultCode==RESULT_OK)data else null);return}
         if(requestCode==786){
             val reply=captureReply?:return
@@ -150,6 +170,7 @@ class MainActivity : FlutterActivity() {
     }
     override fun onDestroy(){
         getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(devices)
+        sharing?.second?.success("Отправка отменена");sharing=null
         searching?.second?.success("Поиск закрыт");searching=null
         stopTilt()
         if(captureReply!=null){ScreenFrame.deliver=null;captureReply=null;stopService(Intent(this,ScreenFrame::class.java))}
@@ -318,10 +339,12 @@ class MainActivity : FlutterActivity() {
                             "write"->Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,Uri.parse("package:"+packageName))
                             "policy"->Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
                             "listener"->Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                            "chatSend"->Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                            "chatSend"->Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME,android.content.ComponentName(this,ChatSend::class.java).flattenToString())
                             else->Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName))
                         }
-                        startActivity(page)
+                        if(call.arguments=="chatSend"){
+                            try{startActivity(page)}catch(_:Exception){startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))}
+                        }else startActivity(page)
                         result.success(null)
                     }
                     "text_match"->{
@@ -353,13 +376,17 @@ class MainActivity : FlutterActivity() {
                     }
                     "messenger"->{
                         val tg=call.argument<String>("app")=="Telegram"
-                        val pkg=if(tg)"org.telegram.messenger" else "com.whatsapp"
+                        val pkg=chatApps.getValue(call.argument<String>("app").orEmpty())
                         val sender=Devices.recipient(call.argument<String>("sender").orEmpty())
                         val text=call.argument<String>("text").orEmpty()
                         require(sender.isNotBlank()&&text.isNotBlank()&&text.length<=1200)
                         val status=runCatching{Messages.reply(this,sender,text,pkg)}.getOrDefault("")
                         if(status.startsWith("Ответ передан")){
                             result.success(status)
+                            return@setMethodCallHandler
+                        }
+                        if(pkg=="com.vkontakte.android"||pkg=="ru.oneme.app"){
+                            result.success("Нет однозначного уведомления от этого собеседника с кнопкой ответа. Сообщение не отправлено.")
                             return@setMethodCallHandler
                         }
                         val username=tg && sender.matches(Regex("@[a-zA-Z0-9_]{5,32}"))
@@ -423,7 +450,7 @@ class MainActivity : FlutterActivity() {
                         bitmap.recycle()
                         result.success(buf.toByteArray())
                     }
-                    "relative_volume","set_volume","undo_last","shift_reminder","exchange","track","files","apps","recent_calls","find_phone","new_contact","edit_contact","chat_contact","dismiss_alarm","desk","save_item","remind","list_items","next_event","city","ip_city","forecast","torch","media","dnd","set_brightness","channel_volume","device_context","notifications","reply_message" -> {
+                    "relative_volume","set_volume","undo_last","shift_reminder","exchange","track","files","apps","recent_calls","find_phone","new_contact","edit_contact","chat_contact","dismiss_alarm","today_events","desk","save_item","remind","list_items","next_event","city","ip_city","forecast","torch","media","dnd","set_brightness","channel_volume","device_context","notifications","reply_message" -> {
                         val executor=if(call.method in listOf("forecast","city","ip_city","exchange"))Desk.network else Desk.queue
                         executor.execute{
                             val answer=runCatching{Devices.process(applicationContext,call)}
@@ -540,6 +567,61 @@ class MainActivity : FlutterActivity() {
                         require(max > 0)
                         val actual = (100.0 * audio.getStreamVolume(stream) / max).roundToInt()
                         result.success("Громкость мультимедиа: $actual%")
+                    }
+                    "chat_control"->{
+                        val service=ChatSend.live
+                        val pkg=chatApps.getValue(call.argument<String>("app").orEmpty())
+                        val launch=packageManager.getLaunchIntentForPackage(pkg)
+                        if(service==null)result.success("Откройте «Доступы» → «Отправка в чат» и включите службу.")
+                        else if(launch==null)result.success("Приложение не найдено.")
+                        else{
+                            startActivity(launch)
+                            service.navigate(pkg,call.argument<String>("control").orEmpty()){result.success(it)}
+                        }
+                    }
+                    "connect_audio"->{
+                        val device=call.argument<String>("device").orEmpty()
+                        val routed=android.os.Build.VERSION.SDK_INT>=30 && runCatching{
+                            val router=android.media.MediaRouter2.getInstance(this)
+                            val route=router.routes.singleOrNull{it.name.toString().equals(device,true)&&it.type in listOf(android.media.MediaRoute2Info.TYPE_BLUETOOTH_A2DP,26,27,30)}?:return@runCatching false
+                            router.transferTo(route)
+                            true
+                        }.getOrDefault(false)
+                        if(routed)result.success("Запрос на переключение звука передан Android. Проверьте устройство.")
+                        else{
+                            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            result.success("Android не предоставил этот аудиовыход. Выберите «$device» в списке Bluetooth.")
+                        }
+                    }
+                    "share_document"->{
+                        require(sharing==null)
+                        sharing=call.argument<String>("app").orEmpty() to result
+                        try{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),797)}
+                        catch(e:Exception){sharing=null;throw e}
+                    }
+                    "recent_messages"->result.success(Messages.recent(this,call.argument<String>("sender").orEmpty()))
+                    "play_track"->{
+                        val query=call.argument<String>("query").orEmpty().trim()
+                        require(query.isNotEmpty())
+                        try{
+                            startActivity(Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                                .putExtra(android.app.SearchManager.QUERY,query)
+                                .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS,"vnd.android.cursor.item/audio"))
+                            result.success("Запрос передан музыкальному приложению: $query")
+                        }catch(_:android.content.ActivityNotFoundException){result.success("На телефоне нет плеера с поддержкой поиска голосом.")}
+                    }
+                    "open_group"->{
+                        val names=call.argument<String>("apps").orEmpty().split(",").map{it.trim()}.distinct()
+                        require(names.size in 2..4)
+                        val apps=packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
+                            .filter{it.activityInfo.exported && it.activityInfo.packageName!=packageName}
+                        val launches=names.map{n->
+                            val info=apps.singleOrNull{it.loadLabel(packageManager).toString().trim().equals(n,true)}?.activityInfo
+                            if(info==null){result.success("Нет единственного совпадения для «$n». Уточните названия.");return@setMethodCallHandler}
+                            Intent.makeMainActivity(android.content.ComponentName(info.packageName,info.name))
+                        }
+                        startActivities(launches.toTypedArray())
+                        result.success("Запрошен запуск: "+names.joinToString(", "))
                     }
                     "open_app" -> {
                         val query = call.argument<String>("app")!!.trim()
