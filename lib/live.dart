@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'orb.dart';
 
-enum Phase { idle, listening, thinking, speaking }
+enum Phase { idle, listening, thinking, speaking, working, failed }
 
 class Pulse extends StatefulWidget {
   const Pulse(
@@ -67,6 +67,8 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
     final caption = switch (state) {
       Phase.idle => 'Голосовой ввод',
       Phase.thinking => 'Обрабатываю запрос',
+      Phase.working => 'Выполняю действие',
+      Phase.failed => 'Не удалось выполнить',
       Phase.speaking => 'Перебить ответ',
       Phase.listening => 'Закончить запись',
     };
@@ -82,6 +84,10 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
           tween: Tween(
             end: state == Phase.listening
                 ? .36 + .64 * widget.level
+                : state == Phase.working
+                ? 0.72
+                : state == Phase.failed
+                ? 0.24
                 : state == Phase.speaking
                 ? .92
                 : 0.0,
@@ -100,6 +106,26 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
               return Stack(
                 fit: StackFit.expand,
                 children: [
+                  if (state == Phase.failed)
+                    Center(
+                      child: FractionallySizedBox(
+                        widthFactor: .88,
+                        heightFactor: .88,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              width: 2.5,
+                              color: Colors.redAccent.withValues(
+                                alpha: .62 + .28 * math.sin(p),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (state == Phase.working)
+                    CustomPaint(painter: _Rings(-p * 2, widget.compact)),
                   if (state == Phase.thinking)
                     CustomPaint(painter: _Rings(p, widget.compact)),
                   if (widget.compact && power < .001 && state == Phase.idle)

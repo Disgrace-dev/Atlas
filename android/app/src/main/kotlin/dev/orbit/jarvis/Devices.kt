@@ -41,7 +41,7 @@ object Devices {
         }.getOrNull()
     }
     fun contact(c:Context,query:String):String{
-        if(!has(c,"contacts"))return "Нет доступа к контактам. Разрешите его в разделе «Планы»."
+        if(!has(c,"contacts"))return "Нет доступа к контактам. Разрешите его в разделе «Доступы»."
         val input=query.trim().lowercase()
         val name=mapOf("маме" to "мама","папе" to "папа","брату" to "брат","сестре" to "сестра","бабушке" to "бабушка","дедушке" to "дедушка","жене" to "жена","мужу" to "муж")[input]?:input
         val numbers=mutableSetOf<String>()
@@ -70,7 +70,7 @@ object Devices {
     }
     @Suppress("DEPRECATION")
     private fun city(c:Context):String{
-        if(!has(c,"city"))return "Разрешите приблизительную геолокацию в разделе «Планы»."
+        if(!has(c,"city"))return "Разрешите приблизительную геолокацию в разделе «Доступы»."
         val fix=c.getSystemService(LocationManager::class.java).getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
             ?.takeIf{System.currentTimeMillis()-it.time<3600000L}?:return "Нет свежего местоположения. Можно спросить город по IP."
         val place=Geocoder(c,Locale("ru")).getFromLocation(fix.latitude,fix.longitude,1)?.firstOrNull()
@@ -83,6 +83,7 @@ object Devices {
             "desk"->{
                 when(str("op")){
                     "state"->Unit
+                    "rule"->Routines.change(c,s,call)
                     "topic"->{
                         if(s.optBoolean("active")&&s.optBoolean("proactive",true)&&s.optBoolean("follow")){
                             val date=Calendar.getInstance().apply{
@@ -100,7 +101,7 @@ object Devices {
                             s.put("active",active)
                             if(!active){Desk.clear(c,s);s.remove("topic");s.remove("key")}
                         }
-                        for(k in listOf("from","until","gap","summary","follow","agenda","proactive","name"))if(call.hasArgument(k))s.put(k,call.argument<Any>(k))
+                        for(k in listOf("from","until","gap","summary","follow","earbuds","agenda","proactive","name"))if(call.hasArgument(k))s.put(k,call.argument<Any>(k))
                         if(!s.optBoolean("follow")||!s.optBoolean("proactive",true))s.remove("topic")
                         if(call.hasArgument("key")){
                             if(str("key")!=s.optString("key"))Desk.clear(c,s)
@@ -114,7 +115,7 @@ object Devices {
                         s.put("name",str("name"))
                     }
                     "clear"->{Desk.clear(c,s);s.remove("topic");s.remove("name")}
-                    "reset"->{Desk.clear(c,s);for(k in listOf("key","name","topic","follow","agenda","proactive","from","until","gap","summary"))s.remove(k);s.put("active",false)}
+                    "reset"->{Desk.clear(c,s);for(k in listOf("earbuds","undo","rules","key","name","topic","follow","agenda","proactive","from","until","gap","summary"))s.remove(k);s.put("active",false)}
                     "add"-> Desk.create(s,str("kind"),str("text"),call.argument<Number>("due")?.toLong()?:0L,call.argument<Boolean>("daily")==true)
                     "edit"->{
                         val row=Desk.items(s).single{it.getString("id")==str("id")}
@@ -143,6 +144,7 @@ object Devices {
                 }
                 if(str("op")!="state"){Desk.save(c,s);Desk.schedule(c,s)}
                 val view=JSONObject(s.toString())
+                view.optJSONArray("rules")?.let{a->for(i in 0 until a.length()){a.getJSONObject(i).remove("lat");a.getJSONObject(i).remove("lng")}}
                 view.remove("threads");view.remove("key")
                 view.put("ai",s.optString("key").isNotEmpty())
                 view.put("allowed",Desk.enabled(c))
@@ -220,13 +222,59 @@ object Devices {
                 c.startActivity(page)
                 return "Передан запрос на отмену следующего будильника."
             }
+            "relative_volume","set_volume"->{
+                val a=c.getSystemService(AudioManager::class.java)
+                val stream=AudioManager.STREAM_MUSIC
+                val before=a.getStreamVolume(stream)
+                val max=a.getStreamMaxVolume(stream)
+                require(!a.isVolumeFixed && max>0)
+                val target=if(call.method=="set_volume"){
+                    val percent=call.argument<Int>("percent")!!
+                    require(percent in 0..100)
+                    (percent*max+50)/100
+                }else before+(if(str("direction")=="up")1 else -1)
+                a.setStreamVolume(stream,target.coerceIn(0,max),AudioManager.FLAG_SHOW_UI)
+                val now=a.getStreamVolume(stream)
+                if(now!=before){
+                    s.put("undo",JSONObject().put("volume",before).put("new",now).put("time",System.currentTimeMillis()))
+                    Desk.save(c,s)
+                }
+                return "Громкость мультимедиа: "+((now*100+max/2)/max)+"%"
+            }
+            "shift_reminder"->{
+                val r=Desk.items(s).lastOrNull{!it.optBoolean("done") && it.optLong("due")>0}?:return "Нет активного напоминания."
+                val old=r.getLong("due")
+                val minutes=call.argument<Int>("minutes")!!
+                require(minutes in 1..43200)
+                val updated=Calendar.getInstance().apply{timeInMillis=old;add(Calendar.MINUTE,minutes)}.timeInMillis
+                r.put("due",updated)
+                s.put("undo",JSONObject().put("id",r.getString("id")).put("old",old).put("new",updated).put("time",System.currentTimeMillis()))
+                Desk.save(c,s);Desk.schedule(c,s)
+                return "Перенесено: "+r.optString("text")+" · "+SimpleDateFormat("dd.MM HH:mm",Locale.getDefault()).format(Date(updated))
+            }
+            "undo_last"->{
+                val op=s.optJSONObject("undo")?.takeIf{System.currentTimeMillis()-it.optLong("time") in 0..600000L}?:return "Нет доступной отмены за последние 10 минут."
+                if(op.has("volume")){
+                    val a=c.getSystemService(AudioManager::class.java)
+                    if(a.getStreamVolume(3)!=op.optInt("new"))return "Громкость уже изменилась."
+                    a.setStreamVolume(3,op.getInt("volume"),AudioManager.FLAG_SHOW_UI)
+                }else{
+                    val r=Desk.items(s).firstOrNull{it.optString("id")==op.optString("id")}?:return "Этой записи уже нет."
+                    if(r.optLong("due")!=op.optLong("new")||r.optBoolean("done")||op.has("text")&&op.optString("text")!=r.optString("text"))return "Запись уже изменилась."
+                    if(op.has("old"))r.put("due",op.getLong("old"))
+                    else Desk.rows(s).remove(Desk.items(s).indexOf(r))
+                }
+                s.remove("undo");Desk.save(c,s);Desk.schedule(c,s)
+                return "Последнее изменение отменено."
+            }
             "lookup"->return contact(c,str("name"))
             "save_item","remind"->{
                 val kind=if(call.method=="remind")"Напоминание" else str("kind")
                 val minutes=call.argument<Int>("minutes")?:0
                 val due=if(minutes>0)System.currentTimeMillis()+minutes*60000L else 0L
                 if(due>0 && (!s.optBoolean("active")||!Desk.enabled(c)))return "Включите тихие сообщения в «Планах», затем повторите просьбу."
-                Desk.create(s,kind,str("text"),due,call.argument<String>("repeat")=="daily")
+                val added=Desk.create(s,kind,str("text"),due,call.argument<String>("repeat")=="daily")
+                s.put("undo",JSONObject().put("id",added.getString("id")).put("text",added.getString("text")).put("new",due).put("time",System.currentTimeMillis()))
                 Desk.save(c,s);Desk.schedule(c,s)
                 return if(due>0)"Напомню "+SimpleDateFormat("dd.MM в HH:mm",Locale.getDefault()).format(Date(due))+"." else "Добавлено в планы."
             }

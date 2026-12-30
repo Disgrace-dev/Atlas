@@ -8,6 +8,24 @@ class Messages:NotificationListenerService(){
     override fun onListenerConnected(){live=this}
     override fun onListenerDisconnected(){if(live===this)live=null}
     override fun onDestroy(){if(live===this)live=null;super.onDestroy()}
+    override fun onNotificationPosted(n:android.service.notification.StatusBarNotification){
+        if(n.packageName !in listOf("android","com.android.systemui","com.android.bluetooth","com.google.android.gms","com.samsung.accessory","com.xiaomi.wearable"))return
+        val e=n.notification.extras
+        val content=e.getCharSequence(Notification.EXTRA_TITLE).toString()+" "+e.getCharSequence(Notification.EXTRA_TEXT)
+        if(!Regex("наушник|гарнитур|headphone|earbud|airpods|galaxy buds|headset",RegexOption.IGNORE_CASE).containsMatchIn(content))return
+        val percent=Regex("""(?<!\d)(\d{1,2})\s*%""").find(content)?.groupValues?.get(1)?.toIntOrNull()?:return
+        if(percent>15)return
+        val c=applicationContext
+        Desk.queue.execute{runCatching{
+            val s=Desk.load(c)
+            if(!s.optBoolean("active")||!s.optBoolean("proactive",true)||!s.optBoolean("earbuds")||!Desk.enabled(c))return@runCatching
+            val now=System.currentTimeMillis()
+            if(now-s.optLong("earTime")<12*3600000L)return@runCatching
+            if(!PromptPolicy.canAsk(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),s.optInt("from",9),s.optInt("until",21),now,s.optLong("last"),s.optInt("gap",4)))return@runCatching
+            s.put("last",now).put("earTime",now)
+            Desk.send(c,s,"Судя по уведомлению телефона, у наушников осталось $percent% заряда. Пора зарядить?")
+        }}
+    }
     companion object{
         @Volatile private var live:Messages?=null
         private fun list(c:Context)=live?.activeNotifications?.filter{
@@ -15,13 +33,13 @@ class Messages:NotificationListenerService(){
                 it.notification.flags and Notification.FLAG_GROUP_SUMMARY==0
         }?.sortedByDescending{it.postTime}
         fun track():String{
-            val service=live?:return "Разрешите доступ к уведомлениям в «Планах»."
+            val service=live?:return "Разрешите доступ к уведомлениям в «Доступах»."
             val sessions=service.getSystemService(android.media.session.MediaSessionManager::class.java).getActiveSessions(ComponentName(service,Messages::class.java))
             val track=sessions.firstOrNull{it.playbackState?.state==android.media.session.PlaybackState.STATE_PLAYING}?.metadata?.description?:return "Активный трек не найден."
             return listOfNotNull(track.title,track.subtitle).joinToString(" · ")
         }
         fun summary(c:Context):String{
-            val rows=list(c)?:return "Разрешите доступ к уведомлениям в «Планах»."
+            val rows=list(c)?:return "Разрешите доступ к уведомлениям в «Доступах»."
             return rows.take(8).joinToString("\n"){
                 val e=it.notification.extras
                 val text=e.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
@@ -29,8 +47,8 @@ class Messages:NotificationListenerService(){
                 e.getCharSequence(Notification.EXTRA_TITLE).toString()+": "+filtered
             }.ifBlank{"Новых сообщений нет."}
         }
-        fun reply(c:Context,sender:String,text:String):String{
-            val rows=list(c)?.filter{it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.equals(sender,true)==true}
+        fun reply(c:Context,sender:String,text:String,app:String?=null):String{
+            val rows=list(c)?.filter{app==null||it.packageName==app}?.filter{it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.equals(sender,true)==true}
             val msg=rows?.singleOrNull()?:return "Нет однозначного уведомления от этого отправителя."
             val act=msg.notification.actions?.singleOrNull{a->a.remoteInputs?.any{it.allowFreeFormInput}==true}?:return "В уведомлении нет доступного ответа."
             val input=act.remoteInputs.first{it.allowFreeFormInput}

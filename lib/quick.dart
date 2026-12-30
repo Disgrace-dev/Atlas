@@ -8,6 +8,18 @@ import 'router.dart' show Json, valid;
       .replaceFirst(RegExp(r'^(?:атлас[, ]+)?(?:пожалуйста[, ]+)?'), '')
       .replaceFirst(RegExp(r'[.!]$'), '');
   final actions = <String, (String, Json)>{
+    'найди наушники': ('headphones', {}),
+    'распознай песню': ('song_search', {}),
+    'что за песня': ('song_search', {}),
+    'подключенные устройства': ('audio_devices', {}),
+    'подключённые устройства': ('audio_devices', {}),
+    'выбери наушники': ('audio_output', {}),
+    'сделай потише': ('relative_volume', {'direction': 'down'}),
+    'потише': ('relative_volume', {'direction': 'down'}),
+    'сделай погромче': ('relative_volume', {'direction': 'up'}),
+    'погромче': ('relative_volume', {'direction': 'up'}),
+    'отмени последнее действие': ('undo_last', {}),
+    'перенеси на завтра': ('shift_reminder', {'minutes': 1440}),
     'найди телефон': ('find_phone', {}),
     'что играет': ('track', {}),
     'пропущенные звонки': ('recent_calls', {}),
@@ -33,6 +45,31 @@ import 'router.dart' show Json, valid;
   if (actions.containsKey(normalized)) return actions[normalized];
   if (q.startsWith('создай qr ') && q.length > 10 && q.length <= 190) {
     return ('qr', {'text': raw.trim().substring(10)});
+  }
+  final search = RegExp(
+    r'^найди (?:на|в) (фото|фотографиях|файлах|документах) (.{1,180})$',
+  ).firstMatch(q);
+  if (search != null) {
+    return (
+      search[1]!.startsWith('фо') ? 'photo_match' : 'text_match',
+      {'query': search[2]!},
+    );
+  }
+  final chat = RegExp(
+    r'^(?:напиши|отправь) в (telegram|телеграм|whatsapp|ватсап) ([^:]{1,60}):\s*(.{1,180})$',
+    caseSensitive: false,
+  ).firstMatch(raw.trim());
+  if (chat != null) {
+    return (
+      'messenger',
+      {
+        'app': RegExp(r'^т|^t', caseSensitive: false).hasMatch(chat[1]!)
+            ? 'Telegram'
+            : 'WhatsApp',
+        'sender': chat[2]!.trim(),
+        'text': chat[3]!.trim(),
+      },
+    );
   }
   final contact = RegExp(
     r'^позвони (?:контакту )?([а-яёa-z-]+(?: [а-яёa-z-]+){0,2})$',

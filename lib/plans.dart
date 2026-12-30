@@ -167,6 +167,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     for (final c in steps) {
       c.dispose();
     }
+    note.dispose();
     list.dispose();
     text.dispose();
     super.dispose();
@@ -320,6 +321,271 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       children: children,
     ),
   );
+  static const triggers = [
+    'Каждый день',
+    'Заряд ниже порога',
+    'На зарядке',
+    'Подключены наушники',
+    'В этом районе',
+    'Bluetooth по имени',
+  ];
+  static const conditions = [
+    'Без условий',
+    'С 8 до 22 часов',
+    'Без зарядки',
+    'Есть покупки',
+  ];
+  static const effects = [
+    'Написать мне',
+    'Включить музыку',
+    'Поставить на паузу',
+    'Включить звонок',
+    'Напомнить о покупках',
+    'Сводка и погода',
+    'Предложить маршрут',
+  ];
+  int trigger = 0, condition = 0, effect = 0, minute = 450, level = 15;
+  final note = TextEditingController();
+  String clockLabel(int time) =>
+      TimeOfDay(hour: time ~/ 60, minute: time % 60).format(context);
+  String describeRule(Map r) {
+    final t = r['trigger'], a = r['effect'];
+    return [
+      triggers[t],
+      if (t == 0) clockLabel(r['minute']),
+      if (t == 1) "${r['level']}%",
+      if (t == 5) r['text'],
+      if (r['condition'] != 0) conditions[r['condition']],
+      '→ ${effects[a]}',
+      if (t != 5 && r['text'] != '') r['text'],
+    ].join(' · ');
+  }
+
+  Widget choice(
+    String title,
+    List<String> options,
+    int selected,
+    ValueChanged<int> change,
+  ) => Press(
+    () async {
+      final index = await showModalBottomSheet<int>(
+        context: context,
+        backgroundColor: paper,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+        ),
+        builder: (c) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(18),
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  color: ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (final (i, label) in options.indexed)
+                Press(
+                  () => Navigator.pop(c, i),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 17,
+                              color: i == selected ? blue : ink,
+                            ),
+                          ),
+                        ),
+                        if (i == selected)
+                          MotionIcon(I.done, color: blue, size: 19),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (index != null && mounted) setState(() => change(index));
+    },
+    Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          Text(title, style: TextStyle(color: muted)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              options[selected],
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                color: blue,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          MotionIcon(I.chevron_down, color: blue, size: 16),
+        ],
+      ),
+    ),
+  );
+  Future<void> createRule() async {
+    if (trigger == 4 && data['has_city'] != true) {
+      await grant(['city']);
+      if (!mounted || data['has_city'] != true) return;
+    }
+    final value = note.text.trim();
+    if ((trigger == 5 || effect == 0 || effect == 5) && value.isEmpty) {
+      info('Заполните поле под действием.');
+      return;
+    }
+    final rule = {
+      'trigger': trigger,
+      'condition': condition,
+      'effect': effect,
+      'level': level,
+      'minute': minute,
+      'text': trigger == 5 || effect == 0 || effect == 5 ? value : '',
+    };
+    if (await confirm(
+              context,
+              'Включить правило?',
+              '${describeRule(rule)}\n\nАтлас будет выполнять его автоматически, пока включены тихие сообщения.',
+              'Включить',
+            ) !=
+            true ||
+        !mounted) {
+      return;
+    }
+    if (await refresh('rule', rule)) {
+      note.clear();
+    } else if (trigger == 4) {
+      info('Нужна свежая геопозиция. Откройте карты и повторите.');
+    }
+  }
+
+  List<Widget> get rules => [
+    if (data['active'] != true)
+      block([
+        Text(
+          'Включите «Тихие сообщения» во вкладке сообщений, чтобы запускать правила в фоне.',
+          style: TextStyle(color: ink),
+        ),
+      ]),
+    for (final r in data['rules'] ?? [])
+      block([
+        line(
+          effects[r['effect']],
+          describeRule(r),
+          Liquid(
+            r['enabled'] == true ? 1 : 0,
+            (v) => refresh('rule', {'id': r['id'], 'enabled': v > .5}),
+            toggle: true,
+          ),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                r['problem'] == true
+                    ? 'Android не разрешил действие'
+                    : r['last'] == null
+                    ? 'Ещё не запускалось'
+                    : 'Последний запуск · ${stamp(DateTime.fromMillisecondsSinceEpoch(r['last']))}',
+                style: TextStyle(color: muted, fontSize: 13),
+              ),
+            ),
+            iconTap('Удалить правило', I.trash, () async {
+              if (await confirm(
+                        context,
+                        'Удалить правило?',
+                        describeRule(r),
+                        'Удалить',
+                      ) ==
+                      true &&
+                  mounted) {
+                await refresh('rule', {'id': r['id']});
+              }
+            }),
+          ],
+        ),
+      ]),
+    block([
+      Text(
+        'Новое правило',
+        style: TextStyle(color: ink, fontSize: 20, fontWeight: FontWeight.w700),
+      ),
+      choice('Когда', triggers, trigger, (i) {
+        trigger = i;
+        note.clear();
+        if (i == 5 && effect == 5) effect = 6;
+      }),
+      if (trigger == 0)
+        button(clockLabel(minute), () async {
+          final t = await showTimePicker(
+            context: context,
+            initialTime: TimeOfDay(hour: minute ~/ 60, minute: minute % 60),
+          );
+          if (mounted && t != null) {
+            setState(() => minute = t.hour * 60 + t.minute);
+          }
+        }),
+      if (trigger == 1)
+        OptionStrip(
+          'Порог',
+          ['10%', '15%', '20%'],
+          level ~/ 5 - 2,
+          (i) => setState(() => level = 10 + 5 * i),
+        ),
+      if (trigger == 4)
+        Text(
+          'Сохранится примерный район текущего места. Срабатывает при наличии свежей позиции Android. Фоновое отслеживание не включается.',
+          style: TextStyle(color: muted, fontSize: 13),
+        ),
+      const Divider(),
+      choice('Если', conditions, condition, (i) => condition = i),
+      const Divider(),
+      choice('Тогда', effects, effect, (i) {
+        effect = i;
+        if (i == 5 && trigger == 5) trigger = 0;
+        note.clear();
+      }),
+      if (trigger == 5 || effect == 0 || effect == 5)
+        TextField(
+          controller: note,
+          maxLength: 140,
+          decoration: InputDecoration(
+            hintText: trigger == 5
+                ? 'Имя Bluetooth-устройства'
+                : effect == 5
+                ? 'Город для Open-Meteo'
+                : 'Текст напоминания',
+            border: InputBorder.none,
+          ),
+        ),
+      const SizedBox(height: 12),
+      button(
+        'Добавить правило',
+        data['active'] == true ? createRule : null,
+        main: true,
+      ),
+    ]),
+    const SizedBox(height: 12),
+    Text(
+      'Проверки в фоне зависят от Android и могут запаздывать. Правила срабатывают при первом совпадении и повторно после смены состояния.',
+      style: TextStyle(color: muted, fontSize: 13),
+    ),
+  ];
   List<Widget> get alerts => [
     block([
       toggle(
@@ -368,6 +634,12 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
             'Атлас предупредит о встрече из календаря, если она начнётся в течение часа.',
             'agenda',
           ),
+          if (data['listener'] == true)
+            toggle(
+              'Заряд наушников',
+              'Сообщить при 15% и ниже, если Android показывает уровень в системном уведомлении.',
+              'earbuds',
+            ),
           OptionStrip(
             'Когда можно писать',
             ['8–20', '9–21', '10–22'],
@@ -1048,7 +1320,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
                       )
                     : OptionStrip(
                         'Планы',
-                        ['Сообщения', 'Списки'],
+                        ['Сообщения', 'Списки', 'Правила'],
                         tab,
                         (i) => setState(() {
                           if (i != tab) forward = i > tab;
@@ -1069,6 +1341,8 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
                         ? permissions
                         : tab == 0
                         ? alerts
+                        : tab == 2
+                        ? rules
                         : tasks,
                   ),
                 ),

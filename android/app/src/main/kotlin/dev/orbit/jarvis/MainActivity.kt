@@ -19,9 +19,37 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var searching:Pair<String,MethodChannel.Result>?=null
+    private fun searchResult(data:Intent?){
+        val (query,reply)=searching?:return
+        searching=null
+        val uris=mutableSetOf<Uri>()
+        data?.data?.let{uris.add(it)}
+        data?.clipData?.let{clip->for(i in 0 until minOf(clip.itemCount,20))clip.getItemAt(i).uri?.let{uris.add(it)}}
+        if(uris.isEmpty()){reply.success("Файлы не выбраны.");return}
+        kotlin.concurrent.thread{
+            val matches=mutableListOf<String>()
+            var checked=0
+            for(uri in uris.take(20))runCatching{
+                if(uri.scheme!="content")return@runCatching
+                val name=contentResolver.query(uri,arrayOf("_display_name"),null,null,null)?.use{if(it.moveToFirst())it.getString(0) else null}?:return@runCatching
+                val input=contentResolver.openInputStream(uri)?:return@runCatching
+                val buf=CharArray(512*1024)
+                val count=input.bufferedReader().use{reader->
+                    var n=0
+                    while(n<buf.size){val part=reader.read(buf,n,buf.size-n);if(part<1)break;n+=part}
+                    n
+                }
+                checked++
+                if(String(buf,0,count).contains(query,true))matches.add(name.take(100))
+            }
+            runOnUiThread{reply.success("Проверено файлов: $checked (до 512 тыс. символов в каждом). Совпадения: "+matches.joinToString(", ").ifEmpty{"нет"})}
+        }
+    }
     private var captureReply:MethodChannel.Result?=null
     private var picking: MethodChannel.Result? = null
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        if(requestCode==798){searchResult(if(resultCode==RESULT_OK)data else null);return}
         if(requestCode==786){
             val reply=captureReply?:return
             if(resultCode!=RESULT_OK || data==null){captureReply=null; reply.success(null);return}
@@ -112,7 +140,17 @@ class MainActivity : FlutterActivity() {
     private var popup:android.app.AlertDialog?=null
     private var tilt:android.hardware.SensorEventListener?=null
     private fun stopTilt(){tilt?.let{getSystemService(android.hardware.SensorManager::class.java).unregisterListener(it)}; tilt=null}
+    private val devices=object:android.media.AudioDeviceCallback(){
+        private fun changed(){
+            val c=applicationContext
+            Desk.queue.execute{runCatching{Desk.receive(c,Intent("audioChange"))}}
+        }
+        override fun onAudioDevicesAdded(addedDevices:Array<out android.media.AudioDeviceInfo>){changed()}
+        override fun onAudioDevicesRemoved(removedDevices:Array<out android.media.AudioDeviceInfo>){changed()}
+    }
     override fun onDestroy(){
+        getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(devices)
+        searching?.second?.success("Поиск закрыт");searching=null
         stopTilt()
         if(captureReply!=null){ScreenFrame.deliver=null;captureReply=null;stopService(Intent(this,ScreenFrame::class.java))}
         popup?.dismiss()
@@ -250,6 +288,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
+        getSystemService(AudioManager::class.java).registerAudioDeviceCallback(devices,null)
         super.configureFlutterEngine(engine)
         io.flutter.plugin.common.EventChannel(engine.dartExecutor.binaryMessenger,"atlas/tilt").setStreamHandler(object:io.flutter.plugin.common.EventChannel.StreamHandler{
             override fun onListen(args:Any?,sink:io.flutter.plugin.common.EventChannel.EventSink){
@@ -284,6 +323,52 @@ class MainActivity : FlutterActivity() {
                         startActivity(page)
                         result.success(null)
                     }
+                    "text_match"->{
+                        require(searching==null)
+                        val page=Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+                            .putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("text/*","application/json","application/xml"))
+                        searching=call.argument<String>("query")!! to result
+                        try{startActivityForResult(page,798)}catch(e:Exception){searching=null;throw e}
+                    }
+                    "messenger"->{
+                        val pkg=if(call.argument<String>("app")=="Telegram")"org.telegram.messenger" else "com.whatsapp"
+                        val sender=call.argument<String>("sender")!!
+                        val text=call.argument<String>("text")!!
+                        val status=runCatching{Messages.reply(this,sender,text,pkg)}.getOrDefault("")
+                        if(status.startsWith("Ответ передан"))result.success(status)
+                        else{
+                            startActivity(Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(pkg).putExtra(Intent.EXTRA_TEXT,text))
+                            result.success("Открыт черновик. Выберите получателя «$sender» и отправьте сообщение.")
+                        }
+                    }
+                    "audio_devices"->{
+                        val devices=getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                        result.success(devices.map{it.productName.toString()}.distinct().joinToString(", ").ifBlank{"Нет подключённых устройств."})
+                    }
+                    "headphones","song_search","audio_output"->{
+                        val page=when(call.method){
+                            "song_search"->Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH").setPackage("com.google.android.googlequicksearchbox")
+                            "headphones"->packageManager.getLaunchIntentForPackage("com.google.android.apps.adm")?:Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/android/find/"))
+                            else->Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                        }
+                        try{
+                            startActivity(page)
+                            result.success("Открыто на телефоне. Завершите действие в приложении.")
+                        }catch(_:android.content.ActivityNotFoundException){
+                            val fallback=if(call.method=="song_search")packageManager.getLaunchIntentForPackage("com.shazam.android") else null
+                            if(fallback==null)result.success("Приложение для этого действия недоступно.")
+                            else{startActivity(fallback);result.success("Открыт Shazam. Нажмите на распознавание.")}
+
+                        }
+                    }
+                    "edition" -> result.success(mapOf("version" to packageManager.getPackageInfo(packageName,0).versionName,"personal" to (packageName=="dev.orbit.jarvis")))
+                    "browse" -> {
+                        val uri=Uri.parse(call.arguments as String)
+                        require(uri.scheme in listOf("https","http") && !uri.host.isNullOrBlank() && uri.userInfo==null)
+                        startActivity(Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                        result.success(null)
+                    }
                     "qr" -> {
                         val content=call.argument<String>("text")!!
                         require(content.length in 1..180)
@@ -295,7 +380,7 @@ class MainActivity : FlutterActivity() {
                         bitmap.recycle()
                         result.success(buf.toByteArray())
                     }
-                    "exchange","track","files","apps","recent_calls","find_phone","new_contact","edit_contact","chat_contact","dismiss_alarm","desk","lookup","save_item","remind","list_items","next_event","city","ip_city","forecast","torch","media","dnd","set_brightness","channel_volume","device_context","notifications","reply_message" -> {
+                    "relative_volume","set_volume","undo_last","shift_reminder","exchange","track","files","apps","recent_calls","find_phone","new_contact","edit_contact","chat_contact","dismiss_alarm","desk","lookup","save_item","remind","list_items","next_event","city","ip_city","forecast","torch","media","dnd","set_brightness","channel_volume","device_context","notifications","reply_message" -> {
                         val executor=if(call.method in listOf("forecast","city","ip_city","exchange"))Desk.network else Desk.queue
                         executor.execute{
                             val answer=runCatching{Devices.process(applicationContext,call)}
@@ -405,16 +490,11 @@ class MainActivity : FlutterActivity() {
                         val free = android.os.StatFs(filesDir.path).availableBytes
                         result.success(String.format(java.util.Locale("ru"), "Доступно %.2f ГБ", free / 1e9))
                     }
-                    "get_volume", "set_volume" -> {
+                    "get_volume" -> {
                         val audio = getSystemService(AudioManager::class.java)
                         val stream = AudioManager.STREAM_MUSIC
                         val max = audio.getStreamMaxVolume(stream)
                         require(max > 0)
-                        if (call.method == "set_volume") {
-                            val percent = call.argument<Int>("percent")!!
-                            require(percent in 0..100 && !audio.isVolumeFixed)
-                            audio.setStreamVolume(stream, (percent * max / 100.0).roundToInt(), AudioManager.FLAG_SHOW_UI)
-                        }
                         val actual = (100.0 * audio.getStreamVolume(stream) / max).roundToInt()
                         result.success("Громкость мультимедиа: $actual%")
                     }

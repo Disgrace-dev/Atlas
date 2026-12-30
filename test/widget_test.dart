@@ -34,7 +34,7 @@ void main() {
   test('Every command has a schema, title and description', () {
     expect(labels.keys.toSet(), specs.keys.toSet());
     expect(descriptions.keys.toSet(), specs.keys.toSet());
-    expect(functions.length, 83);
+    expect(functions.length, 93);
     for (final name in [
       'storage',
       'get_volume',

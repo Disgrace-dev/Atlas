@@ -59,7 +59,7 @@ object Desk {
         if(scheduler.getPendingJob(CHECK)==null) scheduler.schedule(JobInfo.Builder(CHECK,ComponentName(c,DeskJob::class.java))
             .setPeriodic(15*60000L).build())
         if(!enabled(c))return
-        val next=items(s).filter{!it.optBoolean("done")}.map{it.optLong("due")}.filter{it>0}.minOrNull()
+        val next=(items(s).filter{!it.optBoolean("done")}.map{it.optLong("due")}+listOfNotNull(Routines.next(s))).filter{it>0}.minOrNull()
         if(next!=null)alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,maxOf(next,System.currentTimeMillis()+2000),wake)
     }
     private fun number(id:String)=10000+(id.hashCode() and 0x3fffffff)
@@ -156,6 +156,8 @@ object Desk {
             send(c,s,"Напоминаю: "+r.getString("text")+". Получилось сделать?",r)
         }
         schedule(c,s)
+        val power=c.getSystemService(BatteryManager::class.java)
+        Routines.tick(c,s,day,hour*60+cal.get(Calendar.MINUTE),power.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),power.isCharging)
         val start=s.optInt("from",9)
         val end=s.optInt("until",21)
         if(!s.optBoolean("proactive",true))return
@@ -167,6 +169,7 @@ object Desk {
         val event=if(s.optBoolean("agenda")) Devices.nextEvent(c,now) else null
         val name=s.optString("name").takeIf{it.isNotBlank()}?.let{it+", "} ?: ""
         val todo=open.filter{it.optString("kind") in listOf("Покупка","Привычка","Задача")}
+        val stale=todo.firstOrNull{it.optString("kind")=="Задача" && it.optLong("created",now)<now-7*86400000L && !it.optBoolean("reviewed")}
         val summaryKey=if(hour==start)"morning" else "evening"
         when{
             s.has("topic") && now>=s.optLong("when") && s.optBoolean("follow")->{
@@ -188,6 +191,10 @@ object Desk {
                 s.put("low",day)
                 send(c,s,"Осталось "+charge+"% заряда. Напомнить про зарядку через 15 минут?")
             }
+            stale!=null -> {
+                stale.put("reviewed",true)
+                send(c,s,"Задача «"+stale.optString("text")+"» открыта больше недели. Она ещё актуальна?",stale)
+            }
             task!=null -> {
                 task.put("asked",day)
                 val label=when(task.getString("kind")){"Покупка"->"уже удалось купить";"Привычка"->"сегодня получилось";else->"как продвигается задача"}
@@ -200,12 +207,16 @@ object Desk {
     }
     fun create(s:JSONObject,kind:String,text:String,due:Long=0,daily:Boolean=false):JSONObject{
         require(text.isNotBlank() && rows(s).length()<300)
-        val r=JSONObject().put("id",UUID.randomUUID().toString()).put("kind",kind).put("text",text.take(500)).put("due",due).put("daily",daily)
+        val r=JSONObject().put("created",System.currentTimeMillis()).put("id",UUID.randomUUID().toString()).put("kind",kind).put("text",text.take(500)).put("due",due).put("daily",daily)
         rows(s).put(r)
         return r
     }
     fun receive(c:Context,intent:Intent){
         val s=load(c)
+        if(intent.action=="audioChange"){
+            if(s.has("rules"))tick(c,s)
+            return
+        }
         if(intent.action==Intent.ACTION_BOOT_COMPLETED||intent.action=="due"){schedule(c,s);tick(c,s);return}
         if(!s.optBoolean("active"))return
         val id=intent.getStringExtra("id")?:return

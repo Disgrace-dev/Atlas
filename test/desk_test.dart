@@ -10,6 +10,7 @@ import 'package:jarvis/main.dart' show Atlas;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jarvis/memory.dart';
 import 'package:jarvis/quick.dart';
+import 'package:jarvis/extras.dart';
 import 'package:jarvis/plans.dart' show grants;
 
 void main() {
@@ -126,6 +127,13 @@ void main() {
       await settle();
     }
 
+    await tap('Правила');
+    expect(find.text('Новое правило'), findsOneWidget);
+    await snap('Rules');
+    await tap('Каждый день');
+    await tap('Заряд ниже порога');
+    expect(find.text('15%'), findsOneWidget);
+    await snap('RulesBattery');
     await tap('Списки');
     await snap('Lists');
     await t.tap(find.text('Задачи'));
@@ -203,5 +211,20 @@ void main() {
     );
     await settle();
     await snap('Formatting');
+    final nav = t.state<NavigatorState>(find.byType(Navigator).last);
+    final decision = nav.push<bool>(
+      MaterialPageRoute(
+        builder: (_) => const ReleaseView('3.3.0', [
+          'Собирайте правила из событий, условий и действий.',
+          'Слушайте начало ответа, пока Атлас дописывает продолжение.',
+          'Открывайте помощника через виджет или плитку в шторке.',
+        ], false),
+      ),
+    );
+    await settle();
+    await snap('Update');
+    await tap('Что нового');
+    await tap('Позже');
+    expect(await decision, isFalse);
   });
 }

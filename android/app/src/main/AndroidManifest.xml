@@ -24,6 +24,17 @@
         android:label="Атлас"
         android:name="${applicationName}"
         android:roundIcon="@mipmap/ic_launcher" android:icon="@mipmap/ic_launcher">
+        <receiver android:name=".OrbWidget" android:exported="false" android:label="Сфера Атласа">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/atlas_orb"/>
+        </receiver>
+        <receiver android:name=".AtlasWidget" android:exported="false" android:label="Атлас">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/atlas_widget"/>
+        </receiver>
+        <service android:name=".AtlasTile" android:icon="@drawable/tile_atlas" android:label="Атлас" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+        </service>
         <service android:name=".ScreenFrame" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <service android:name=".DeskJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
         <service android:name=".Messages" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="false">
@@ -70,6 +81,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <package android:name="com.google.android.apps.adm"/>
+        <package android:name="com.whatsapp"/>
+        <package android:name="com.shazam.android"/>
+        <package android:name="org.telegram.messenger"/>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
