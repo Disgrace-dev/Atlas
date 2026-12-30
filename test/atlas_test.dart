@@ -15,6 +15,10 @@ void main() {
     for (final key in [
       'split_bill',
       'clock',
+      'sms_draft',
+      'messenger',
+      'dial',
+      'call_contact',
       'uptime',
       'world_time',
       'brightness',
@@ -24,7 +28,6 @@ void main() {
     }
     for (final key in [
       'remember',
-      'sms_draft',
       'email_draft',
       'route',
       'share_text',

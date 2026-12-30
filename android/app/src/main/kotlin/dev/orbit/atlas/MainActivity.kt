@@ -1,4 +1,4 @@
-package dev.orbit.jarvis
+package dev.orbit.atlas
 
 import android.content.Intent
 import android.media.AudioManager
@@ -318,6 +318,7 @@ class MainActivity : FlutterActivity() {
                             "write"->Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,Uri.parse("package:"+packageName))
                             "policy"->Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
                             "listener"->Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                            "chatSend"->Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                             else->Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName))
                         }
                         startActivity(page)
@@ -331,16 +332,58 @@ class MainActivity : FlutterActivity() {
                         searching=call.argument<String>("query")!! to result
                         try{startActivityForResult(page,798)}catch(e:Exception){searching=null;throw e}
                     }
-                    "messenger"->{
-                        val pkg=if(call.argument<String>("app")=="Telegram")"org.telegram.messenger" else "com.whatsapp"
-                        val sender=call.argument<String>("sender")!!
-                        val text=call.argument<String>("text")!!
-                        val status=runCatching{Messages.reply(this,sender,text,pkg)}.getOrDefault("")
-                        if(status.startsWith("Ответ передан"))result.success(status)
-                        else{
-                            startActivity(Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(pkg).putExtra(Intent.EXTRA_TEXT,text))
-                            result.success("Открыт черновик. Выберите получателя «$sender» и отправьте сообщение.")
+                    "lookup"->withGrant(arrayOf(android.Manifest.permission.READ_CONTACTS),result){
+                        Devices.contact(this,call.argument<String>("name").orEmpty())
+                    }
+                    "sms_draft"->{
+                        val target=call.argument<String>("number").orEmpty().trim()
+                        val text=call.argument<String>("text").orEmpty()
+                        val fromBook=!target.matches(Regex("[+]?[0-9]{3,15}"))
+                        val grants=if(fromBook)arrayOf(android.Manifest.permission.READ_CONTACTS,android.Manifest.permission.SEND_SMS) else arrayOf(android.Manifest.permission.SEND_SMS)
+                        withGrant(grants,result){
+                            val number=if(fromBook)Devices.contact(this,target) else target
+                            if(!number.matches(Regex("[+]?[0-9]{3,15}")))return@withGrant number
+                            if(text.isBlank()||text.length>1200 || android.telephony.PhoneNumberUtils.isEmergencyNumber(number))return@withGrant "Нельзя отправить SMS на этот номер или с таким текстом."
+                            val sms=if(android.os.Build.VERSION.SDK_INT>=31)getSystemService(android.telephony.SmsManager::class.java) else android.telephony.SmsManager.getDefault()
+                            val parts=sms.divideMessage(text)
+                            if(parts.size==1)sms.sendTextMessage(number,null,text,null,null)
+                            else sms.sendMultipartTextMessage(number,null,parts,null,null)
+                            "SMS передано телефону для отправки. Доставка не подтверждена."
                         }
+                    }
+                    "messenger"->{
+                        val tg=call.argument<String>("app")=="Telegram"
+                        val pkg=if(tg)"org.telegram.messenger" else "com.whatsapp"
+                        val sender=Devices.recipient(call.argument<String>("sender").orEmpty())
+                        val text=call.argument<String>("text").orEmpty()
+                        require(sender.isNotBlank()&&text.isNotBlank()&&text.length<=1200)
+                        val status=runCatching{Messages.reply(this,sender,text,pkg)}.getOrDefault("")
+                        if(status.startsWith("Ответ передан")){
+                            result.success(status)
+                            return@setMethodCallHandler
+                        }
+                        val username=tg && sender.matches(Regex("@[a-zA-Z0-9_]{5,32}"))
+                        val raw=if(username || sender.matches(Regex("[+]?[0-9]{7,15}")))sender else Devices.contact(this,sender)
+                        if(!username && !raw.matches(Regex("[+]?[0-9]{7,15}"))){
+                            result.success("$raw Укажите номер с кодом страны или разрешите доступ к контактам.")
+                            return@setMethodCallHandler
+                        }
+                        var digits=raw.removePrefix("+")
+                        if(digits.length==11&&digits.startsWith("8")&&!raw.startsWith("+"))digits="7"+digits.drop(1)
+                        val uri=when{
+                            username->Uri.parse("tg://resolve").buildUpon().appendQueryParameter("domain",sender.drop(1))
+                            tg->Uri.parse("tg://resolve").buildUpon().appendQueryParameter("phone",digits)
+                            else->Uri.parse("https://wa.me/$digits").buildUpon()
+                        }.appendQueryParameter("text",text).build()
+                        val service=ChatSend.live
+                        try{
+                            startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(pkg))
+                        }catch(_:android.content.ActivityNotFoundException){
+                            result.success("Мессенджер не установлен или не поддерживает открытие такого чата.")
+                            return@setMethodCallHandler
+                        }
+                        if(service==null)result.success("Запрошено открытие чата. Для автоотправки без уведомления включите «Атлас · Отправка в чат» в специальных возможностях Android.")
+                        else service.begin(pkg,sender,text){result.success(it)}
                     }
                     "audio_devices"->{
                         val devices=getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
@@ -362,7 +405,7 @@ class MainActivity : FlutterActivity() {
 
                         }
                     }
-                    "edition" -> result.success(mapOf("version" to packageManager.getPackageInfo(packageName,0).versionName,"personal" to (packageName=="dev.orbit.jarvis")))
+                    "edition" -> result.success(mapOf("version" to packageManager.getPackageInfo(packageName,0).versionName,"personal" to (packageName!="dev.orbit.atlas")))
                     "browse" -> {
                         val uri=Uri.parse(call.arguments as String)
                         require(uri.scheme in listOf("https","http") && !uri.host.isNullOrBlank() && uri.userInfo==null)
@@ -380,7 +423,7 @@ class MainActivity : FlutterActivity() {
                         bitmap.recycle()
                         result.success(buf.toByteArray())
                     }
-                    "relative_volume","set_volume","undo_last","shift_reminder","exchange","track","files","apps","recent_calls","find_phone","new_contact","edit_contact","chat_contact","dismiss_alarm","desk","lookup","save_item","remind","list_items","next_event","city","ip_city","forecast","torch","media","dnd","set_brightness","channel_volume","device_context","notifications","reply_message" -> {
+                    "relative_volume","set_volume","undo_last","shift_reminder","exchange","track","files","apps","recent_calls","find_phone","new_contact","edit_contact","chat_contact","dismiss_alarm","desk","save_item","remind","list_items","next_event","city","ip_city","forecast","torch","media","dnd","set_brightness","channel_volume","device_context","notifications","reply_message" -> {
                         val executor=if(call.method in listOf("forecast","city","ip_city","exchange"))Desk.network else Desk.queue
                         executor.execute{
                             val answer=runCatching{Devices.process(applicationContext,call)}
@@ -563,9 +606,7 @@ class MainActivity : FlutterActivity() {
                                 .putExtra(Intent.EXTRA_TEXT,call.argument<String>("body")!!)
                             "sound_settings" -> Intent(Settings.ACTION_SOUND_SETTINGS)
                             "show_alarms" -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
-                            "sms_draft" -> Intent(Intent.ACTION_SENDTO,
-                                Uri.fromParts("smsto",call.argument<String>("number")!!,null))
-                                .putExtra("sms_body",call.argument<String>("text")!!)
+
                             "share_text" -> Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, call.argument<String>("text")!!)
@@ -588,7 +629,7 @@ class MainActivity : FlutterActivity() {
                         }
                         startActivity(i)
                         result.success(when (call.method) {
-                            "email_draft", "sms_draft", "share_text" -> "Открыто окно Android. Пользователь сам отправляет текст."
+                            "email_draft", "share_text" -> "Открыто окно Android. Пользователь сам отправляет текст."
                             "alarm" -> "Команда установки будильника передана в Часы."
                             "timer" -> "Команда запуска таймера передана в Часы."
                             else -> "Запрос передан Android. Завершение действия не проверено."

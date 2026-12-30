@@ -1,4 +1,4 @@
-package dev.orbit.jarvis
+package dev.orbit.atlas
 
 import android.content.Context
 import android.media.AudioFormat

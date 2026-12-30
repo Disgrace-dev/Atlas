@@ -1,4 +1,4 @@
-import dev.orbit.jarvis.DocumentText;
+import dev.orbit.atlas.DocumentText;
 import java.io.*;
 import java.util.zip.*;
 import java.nio.charset.StandardCharsets;

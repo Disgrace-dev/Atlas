@@ -1,0 +1,8 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+ android:description="@string/chat_send_summary"
+ android:accessibilityEventTypes="typeWindowStateChanged"
+ android:packageNames="org.telegram.messenger,com.whatsapp"
+ android:accessibilityFeedbackType="feedbackGeneric"
+ android:accessibilityFlags="flagReportViewIds"
+ android:notificationTimeout="80"
+ android:canRetrieveWindowContent="true"/>

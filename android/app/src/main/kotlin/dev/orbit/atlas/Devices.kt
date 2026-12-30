@@ -1,4 +1,4 @@
-package dev.orbit.jarvis
+package dev.orbit.atlas
 
 import android.app.*
 import android.content.*
@@ -20,6 +20,7 @@ object Devices {
     fun permissions(group:String):Array<String> = when(group){
         "contacts"-> arrayOf(READ_CONTACTS)
         "calls"-> arrayOf(CALL_PHONE)
+        "sms"->arrayOf(SEND_SMS)
         "history"->arrayOf(READ_CALL_LOG)
         "city"-> arrayOf(ACCESS_COARSE_LOCATION)
         "agenda"->arrayOf(READ_CALENDAR, WRITE_CALENDAR)
@@ -40,10 +41,13 @@ object Devices {
             }
         }.getOrNull()
     }
+    fun recipient(query:String):String{
+        val key=query.trim().lowercase()
+        return mapOf("маме" to "Мама","папе" to "Папа","брату" to "Брат","сестре" to "Сестра","бабушке" to "Бабушка","дедушке" to "Дедушка","жене" to "Жена","мужу" to "Муж").getOrDefault(key,query.trim())
+    }
     fun contact(c:Context,query:String):String{
         if(!has(c,"contacts"))return "Нет доступа к контактам. Разрешите его в разделе «Доступы»."
-        val input=query.trim().lowercase()
-        val name=mapOf("маме" to "мама","папе" to "папа","брату" to "брат","сестре" to "сестра","бабушке" to "бабушка","дедушке" to "дедушка","жене" to "жена","мужу" to "муж")[input]?:input
+        val name=recipient(query).lowercase()
         val numbers=mutableSetOf<String>()
 
         c.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,arrayOf("display_name","data1"),null,null,null)?.use{
@@ -148,9 +152,10 @@ object Devices {
                 view.remove("threads");view.remove("key")
                 view.put("ai",s.optString("key").isNotEmpty())
                 view.put("allowed",Desk.enabled(c))
-                for(group in listOf("contacts","calls","history","city","agenda","alerts","mic","torch"))view.put("has_"+group,has(c,group))
+                for(group in listOf("contacts","calls","sms","history","city","agenda","alerts","mic","torch"))view.put("has_"+group,has(c,group))
                 view.put("write",Settings.System.canWrite(c))
                 view.put("policy",c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted)
+                view.put("chatSend",ChatSend.live!=null)
                 view.put("listener",Settings.Secure.getString(c.contentResolver,"enabled_notification_listeners").orEmpty().split(":").any{it.startsWith(c.packageName+"/")})
                 return view.toString()
             }

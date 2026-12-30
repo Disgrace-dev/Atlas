@@ -190,6 +190,11 @@ const immediateActions = {
   'sound_settings',
   'wifi',
   'bluetooth',
+  'call_contact',
+  'dial',
+  'sms_draft',
+  'messenger',
+  'reply_message',
 };
 bool askByDefault(String name) => !immediateActions.contains(name);
 

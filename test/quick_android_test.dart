@@ -13,7 +13,10 @@ void main() {
     ('Громкость на 55%', 'set_volume', {'percent': 55}),
   ]) {
     testWidgets('Offline $name waits for approval and runs once', (t) async {
-      SharedPreferences.setMockInitialValues({'muted': true});
+      SharedPreferences.setMockInitialValues({
+        'muted': true,
+        'confirm.$name': true,
+      });
       FlutterSecureStorage.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final calls = <MethodCall>[];
@@ -33,6 +36,7 @@ void main() {
           await t.pump(const Duration(milliseconds: 50));
         }
       }
+
       await wait();
       expect(calls, isEmpty);
       await t.tap(find.text('Разрешить'));

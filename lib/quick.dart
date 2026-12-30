@@ -1,3 +1,4 @@
+import 'outgoing.dart';
 import 'router.dart' show Json, valid;
 
 // Only complete, single instructions may bypass the language model.
@@ -55,24 +56,10 @@ import 'router.dart' show Json, valid;
       {'query': search[2]!},
     );
   }
-  final chat = RegExp(
-    r'^(?:напиши|отправь) в (telegram|телеграм|whatsapp|ватсап) ([^:]{1,60}):\s*(.{1,180})$',
-    caseSensitive: false,
-  ).firstMatch(raw.trim());
-  if (chat != null) {
-    return (
-      'messenger',
-      {
-        'app': RegExp(r'^т|^t', caseSensitive: false).hasMatch(chat[1]!)
-            ? 'Telegram'
-            : 'WhatsApp',
-        'sender': chat[2]!.trim(),
-        'text': chat[3]!.trim(),
-      },
-    );
-  }
+  final chat = delivery(raw);
+  if (chat != null && !chat.compose) return chat.command;
   final contact = RegExp(
-    r'^позвони (?:контакту )?([а-яёa-z-]+(?: [а-яёa-z-]+){0,2})$',
+    r'^(?:позвони|набери) (?:контакту )?([а-яёa-z-]+(?: [а-яёa-z-]+){0,2})$',
   ).firstMatch(q);
   if (contact != null && !contact[1]!.contains(' и ')) {
     return ('call_contact', {'name': contact[1]!});
@@ -113,7 +100,7 @@ import 'router.dart' show Json, valid;
     if (n > 0 && n <= 100) return ('set_brightness', {'percent': n});
   }
   final phone = RegExp(
-    r'^(?:позвони|набери|вызови)(?: (?:по номеру|на номер|номер))? (\+?[\d(][\d ()-]*\d)$',
+    r'^(?:позвони|набери)(?: (?:по номеру|на номер|номер))? (\+?[\d(][\d ()-]*\d)$',
   ).firstMatch(q);
   if (phone != null) {
     final a = {'number': phone[1]!.replaceAll(RegExp(r'[ ()-]'), '')};

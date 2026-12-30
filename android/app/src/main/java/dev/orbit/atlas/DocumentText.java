@@ -1,4 +1,4 @@
-package dev.orbit.jarvis;
+package dev.orbit.atlas;
 
 import java.io.*;
 import java.util.Locale;

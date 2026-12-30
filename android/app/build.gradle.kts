@@ -11,7 +11,7 @@ dependencies {
 
 android {
     sourceSets["main"].assets.srcDir("voice/model")
-    namespace = "dev.orbit.jarvis"
+    namespace = "dev.orbit.atlas"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 

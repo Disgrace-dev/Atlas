@@ -1,4 +1,4 @@
-import dev.orbit.jarvis.PromptPolicy;
+import dev.orbit.atlas.PromptPolicy;
 
 class PromptCheck {
     static void check(boolean value) {

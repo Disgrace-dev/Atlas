@@ -1,4 +1,4 @@
-package dev.orbit.jarvis
+package dev.orbit.atlas
 
 /** Decisions shared by scheduled checks and replies. No UI, speech or network. */
 object PromptPolicy {

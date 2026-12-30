@@ -44,6 +44,10 @@ const grants = {
     'Последние пять, если доступ разрешён Android',
   ),
   'calls': ('Телефон', 'Звонки по команде'),
+  'sms': (
+    'Отправка SMS',
+    'Отправлять через SIM-карту. Возможна плата по тарифу оператора.',
+  ),
   'city': ('Местоположение', 'Только примерный город при запросе'),
   'agenda': ('Календарь', 'Просмотр встреч и добавление событий'),
   'mic': ('Микрофон', 'Диктовка и голосовой диалог'),
@@ -95,7 +99,12 @@ class _AccessEntryState extends State<AccessEntry> with WidgetsBindingObserver {
       final data = await desk('state');
       final missing =
           grants.keys.any((k) => data['has_$k'] != true) ||
-          ['write', 'policy', 'listener'].any((k) => data[k] != true) ||
+          [
+            'write',
+            'policy',
+            'listener',
+            'chatSend',
+          ].any((k) => data[k] != true) ||
           await _phone.invokeMethod<bool>('isAssistant') != true ||
           await _phone.invokeMethod<bool>('canDrawOverlays') != true;
       if (mounted && revision == id && visible != missing) {
@@ -714,13 +723,16 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         'write': 'Изменение яркости',
         'policy': 'Не беспокоить',
         'listener': 'Чтение и ответы на сообщения',
+        'chatSend': 'Отправка в чат',
       }.entries)
         FilterRow(
           key: ValueKey(e.key),
           visible: data[e.key] != true,
           child: line(
             e.value,
-            e.key == 'listener'
+            e.key == 'chatSend'
+                ? 'По желанию. Для Telegram и WhatsApp без уведомления. Проверяет заголовок и текст на экране и нажимает «Отправить».'
+                : e.key == 'listener'
                 ? 'Android даст доступ к содержимому уведомлений других приложений.'
                 : '',
             button('Открыть', () => special(e.key)),
@@ -1277,73 +1289,80 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
                 ),
               ),
               const SizedBox(height: 14),
-              pageSlide(
-                ValueKey(kind),
-                widget.accessOnly
-                    ? Text(
-                        'Доступы',
-                        style: TextStyle(
-                          color: ink,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 21,
-                        ),
-                      )
-                    : tab == 1 && kind >= 0
-                    ? Row(
-                        children: [
-                          RotatedBox(
-                            quarterTurns: 1,
-                            child: iconTap(
-                              'Назад к спискам',
-                              I.chevron_down,
-                              () => select(-1),
-                              circle: true,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              titles[kind],
-                              textAlign: TextAlign.center,
+              Expanded(
+                child: pageSlide(
+                  ValueKey(kind),
+                  Column(
+                    children: [
+                      widget.accessOnly
+                          ? Text(
+                              'Доступы',
                               style: TextStyle(
                                 color: ink,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 21,
                               ),
+                            )
+                          : tab == 1 && kind >= 0
+                          ? Row(
+                              children: [
+                                RotatedBox(
+                                  quarterTurns: 1,
+                                  child: iconTap(
+                                    'Назад к спискам',
+                                    I.chevron_down,
+                                    () => select(-1),
+                                    circle: true,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    titles[kind],
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: ink,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 21,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 58,
+                                  child: Center(child: glyph(kind)),
+                                ),
+                              ],
+                            )
+                          : OptionStrip(
+                              'Планы',
+                              ['Сообщения', 'Списки', 'Правила'],
+                              tab,
+                              (i) => setState(() {
+                                if (i != tab) forward = i > tab;
+                                tab = i;
+                                notice = null;
+                              }),
                             ),
+                      if (notice != null)
+                        Text(notice!, style: TextStyle(color: blue)),
+                      Expanded(
+                        child: pageSlide(
+                          ValueKey(tab),
+                          ListView(
+                            controller: kind >= 0 ? list : null,
+                            key: ValueKey((tab, kind)),
+                            padding: const EdgeInsets.only(bottom: 28),
+                            children: widget.accessOnly
+                                ? permissions
+                                : tab == 0
+                                ? alerts
+                                : tab == 2
+                                ? rules
+                                : tasks,
                           ),
-                          SizedBox(
-                            width: 58,
-                            child: Center(child: glyph(kind)),
-                          ),
-                        ],
-                      )
-                    : OptionStrip(
-                        'Планы',
-                        ['Сообщения', 'Списки', 'Правила'],
-                        tab,
-                        (i) => setState(() {
-                          if (i != tab) forward = i > tab;
-                          tab = i;
-                          notice = null;
-                        }),
+                        ),
                       ),
-              ),
-              if (notice != null) Text(notice!, style: TextStyle(color: blue)),
-              Expanded(
-                child: pageSlide(
-                  ValueKey((tab, kind)),
-                  ListView(
-                    controller: kind >= 0 ? list : null,
-                    key: ValueKey((tab, kind)),
-                    padding: const EdgeInsets.only(bottom: 28),
-                    children: widget.accessOnly
-                        ? permissions
-                        : tab == 0
-                        ? alerts
-                        : tab == 2
-                        ? rules
-                        : tasks,
+                    ],
                   ),
                 ),
               ),

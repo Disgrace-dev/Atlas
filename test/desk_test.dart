@@ -6,7 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jarvis/main.dart' show Atlas;
+import 'package:jarvis/main.dart' show Atlas, Home;
+import 'package:jarvis/outgoing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jarvis/memory.dart';
 import 'package:jarvis/quick.dart';
@@ -143,7 +144,9 @@ void main() {
       (w) => w is Text && w.data == 'Задачи' && w.textAlign == TextAlign.center,
     );
     final moving = t.getCenter(title).dx;
+    final fieldY = t.getCenter(find.byType(EditableText).last).dy;
     await settle();
+    expect(t.getCenter(find.byType(EditableText).last).dy, closeTo(fieldY, 1));
     expect(moving, greaterThan(t.getCenter(title).dx + 10));
     await t.enterText(find.byType(EditableText).last, 'Проверить почту');
     await tap('Добавить');
@@ -181,6 +184,7 @@ void main() {
       'write': true,
       'policy': true,
       'listener': true,
+      'chatSend': true,
       'system': true,
     });
     await t.binding.handlePopRoute();
@@ -211,6 +215,26 @@ void main() {
     );
     await settle();
     await snap('Formatting');
+    final dynamic home = t.state(find.byType(Home));
+    home.add(<String, dynamic>{
+      'role': 'user',
+      'text': 'Расскажи маме в Telegram, когда я выйду и какая погода.',
+    });
+    final row = <String, dynamic>{
+      'role': 'assistant',
+      'text': home.propose(
+        const Delivery(
+          'Telegram',
+          'Мама',
+          'Мам, выйду в девять. На улице около нуля, по дороге может быть скользко. Пойду осторожно.',
+        ),
+      ),
+    };
+    home.add(row);
+    home.previewRow = row;
+    home.latest = null;
+    await settle();
+    await snap('Draft');
     final nav = t.state<NavigatorState>(find.byType(Navigator).last);
     final decision = nav.push<bool>(
       MaterialPageRoute(
