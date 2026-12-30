@@ -325,10 +325,13 @@ class ChatPhoto extends StatelessWidget {
     button: true,
     label: 'Открыть фото',
     child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).push(
         PageRouteBuilder<void>(
+          opaque: false,
+          barrierColor: Colors.transparent,
           transitionDuration: Duration(
-            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340,
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 430,
           ),
           reverseTransitionDuration: Duration(
             milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 270,
@@ -342,7 +345,12 @@ class ChatPhoto extends StatelessWidget {
         tag: bytes,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: Image.memory(bytes, height: 130),
+          child: Image.memory(
+            bytes,
+            height: 150,
+            width: 220,
+            fit: BoxFit.cover,
+          ),
         ),
       ),
     ),
@@ -363,6 +371,19 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
     duration: const Duration(milliseconds: 265),
   );
   Matrix4Tween? tween;
+  double drag = 0;
+  bool dragging = false;
+  bool controls = true;
+  Offset? tap;
+  void animate(Matrix4 target) {
+    tween = Matrix4Tween(begin: view.value.clone(), end: target);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      view.value = target;
+    } else {
+      zoom.forward(from: 0);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -382,60 +403,148 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.black,
+    color: Colors.black.withValues(alpha: 1 - (drag.abs() / 470).clamp(0, .7)),
     child: Stack(
       fit: StackFit.expand,
       children: [
-        GestureDetector(
-          onDoubleTapDown: (d) {
-            final p = d.localPosition;
-            final target = view.value.getMaxScaleOnAxis() > 1.01
-                ? Matrix4.identity()
-                : (Matrix4.identity()
-                    ..translateByDouble(-p.dx * 1.5, -p.dy * 1.5, 0, 1)
-                    ..scaleByDouble(2.5, 2.5, 1, 1));
-            tween = Matrix4Tween(begin: view.value, end: target);
-            if (MediaQuery.disableAnimationsOf(context)) {
-              view.value = target;
+        Listener(
+          onPointerDown: (d) {
+            if (tap == null && view.value.getMaxScaleOnAxis() <= 1.01) {
+              tap = d.position;
             } else {
-              zoom.forward(from: 0);
+              tap = null;
+              setState(() {
+                drag = 0;
+                dragging = false;
+              });
             }
           },
-          onDoubleTap: () {},
-          child: InteractiveViewer(
-            transformationController: view,
-            maxScale: 6,
-            onInteractionStart: (_) => zoom.stop(),
-            child: Hero(
-              tag: widget.bytes,
-              child: Image.memory(widget.bytes, fit: BoxFit.contain),
-            ),
-          ),
-        ),
-        SafeArea(
-          child: Align(
-            alignment: Alignment.topRight,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Semantics(
-                label: 'Закрыть фото',
-                button: true,
-                child: Press(
-                  () => Navigator.of(context).pop(),
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.black54,
-                    ),
-                    child: const Mark(I.close, color: Colors.white, size: 24),
+          onPointerMove: (d) {
+            if (tap == null) return;
+            final delta = d.position - tap!;
+            if (delta.dy.abs() > delta.dx.abs() && delta.dy.abs() > 6) {
+              setState(() {
+                dragging = true;
+                drag = delta.dy;
+              });
+            }
+          },
+          onPointerCancel: (_) {
+            tap = null;
+            setState(() {
+              dragging = false;
+              drag = 0;
+            });
+          },
+          onPointerUp: (_) {
+            tap = null;
+            if (drag.abs() > 105) {
+              Navigator.pop(context);
+              return;
+            }
+            setState(() {
+              dragging = false;
+              drag = 0;
+            });
+          },
+          child: AnimatedContainer(
+            duration: dragging || MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 330),
+            curve: Curves.easeOutBack,
+            alignment: Alignment.center,
+            transformAlignment: Alignment.center,
+            transform: Matrix4.translationValues(0, drag, 0)
+              ..scaleByDouble(
+                1 - (drag.abs() / 1300).clamp(0, .18),
+                1 - (drag.abs() / 1300).clamp(0, .18),
+                1,
+                1,
+              ),
+            child: SizedBox.expand(
+              child: GestureDetector(
+                onTap: () => setState(() => controls = !controls),
+                onDoubleTapDown: (d) {
+                  final p = d.localPosition;
+                  final target = view.value.getMaxScaleOnAxis() > 1.01
+                      ? Matrix4.identity()
+                      : (Matrix4.identity()
+                          ..translateByDouble(-p.dx * 1.5, -p.dy * 1.5, 0, 1)
+                          ..scaleByDouble(2.5, 2.5, 1, 1));
+                  animate(target);
+                },
+                onDoubleTap: () {},
+                child: InteractiveViewer(
+                  transformationController: view,
+                  maxScale: 6,
+                  onInteractionStart: (_) => zoom.stop(),
+                  child: Hero(
+                    tag: widget.bytes,
+                    child: Image.memory(widget.bytes, fit: BoxFit.contain),
                   ),
                 ),
               ),
             ),
           ),
         ),
+        if (controls)
+          SafeArea(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: ValueListenableBuilder<Matrix4>(
+                  valueListenable: view,
+                  builder: (_, transform, child) => Press(
+                    () => animate(Matrix4.identity()),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(26),
+                        border: Border.all(color: Colors.white24),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 10,
+                      ),
+                      child: Text(
+                        '${(100 * transform.getMaxScaleOnAxis()).round()} %',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (controls)
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Semantics(
+                  label: 'Закрыть фото',
+                  button: true,
+                  child: Press(
+                    () => Navigator.of(context).pop(),
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.black54,
+                      ),
+                      child: const Mark(I.close, color: Colors.white, size: 24),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     ),
   );

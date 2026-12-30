@@ -1,3 +1,5 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
@@ -8,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis/main.dart' show Atlas, Home;
 import 'package:jarvis/outgoing.dart';
+import 'package:jarvis/chat41.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jarvis/memory.dart';
 import 'package:jarvis/quick.dart';
@@ -79,6 +82,7 @@ void main() {
     final rounded = FontLoader('Nunito')
       ..addFont(rootBundle.load('assets/Nunito.ttf'));
     await t.runAsync(rounded.load);
+    FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({'muted': true});
     final prefs = await SharedPreferences.getInstance();
     await t.pumpWidget(
@@ -248,6 +252,64 @@ void main() {
     home.latest = null;
     await settle();
     await snap('Draft');
+    home.rows.clear();
+    home.pendingDelivery = null;
+    home.previewRow = null;
+    home.add(<String, dynamic>{
+      'role': 'user',
+      'text': 'Подготовь меня к поездке в Москву. Посмотри погоду, проверь встречи и добавь задачу скачать билет.',
+    });
+    home.add(<String, dynamic>{
+      'role': 'plan',
+      'text': 'План действий',
+      'steps': [
+        {
+          'name': 'forecast',
+          'args': {'city': 'Москва'},
+          'state': 'ok',
+          'note': 'Утром +4 °C, возможен дождь.',
+        },
+        {
+          'name': 'next_event',
+          'args': {},
+          'state': 'ok',
+          'note': 'В ближайший час нет встреч.',
+        },
+        {
+          'name': 'save_item',
+          'args': {'kind': 'Задача', 'text': 'Скачать билет'},
+          'state': 'ok',
+          'note': 'Задача добавлена.',
+        },
+      ],
+    });
+    home.add(<String, dynamic>{
+      'role': 'assistant',
+      'text': 'Выполнено 3 из 3. Возьми зонт и сохрани билет на телефон, чтобы открыть его без интернета.',
+    });
+    home.latest = null;
+    await settle();
+    await snap('Agent');
+    await t.drag(find.byType(QuoteSwipe).last, const Offset(-130, 0));
+    await settle();
+    expect(find.byType(QuoteStrip), findsOneWidget);
+    await snap('Quote');
+    home.quote = null;
+    home.add(<String, dynamic>{
+      'role': 'user',
+      'text': 'Проверь список',
+      'file': 'Поездка.txt',
+      'document': <String, String>{
+        'name': 'Поездка.txt',
+        'text': 'Москва · 12 мая\n\n07:30   Выехать из дома\n08:15   Встретиться у вокзала\n08:45   Отправление поезда\n\nЧто взять с собой\n\n• Паспорт и билет\n• Зарядка для телефона\n• Зонт\n• Наушники',
+      },
+    });
+    await settle();
+    await t.tap(find.text('Поездка.txt'));
+    await settle();
+    expect(find.text('Готово'), findsOneWidget);
+    await snap('Document');
+    await tap('Готово');
     final nav = t.state<NavigatorState>(find.byType(Navigator).last);
     final decision = nav.push<bool>(
       MaterialPageRoute(

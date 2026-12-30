@@ -19,6 +19,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val fileActions by lazy { FileActions(this) }
     private val chatApps=mapOf("Telegram" to "org.telegram.messenger","WhatsApp" to "com.whatsapp","VK" to "com.vkontakte.android","MAX" to "ru.oneme.app")
     private var sharing:Pair<String,MethodChannel.Result>?=null
     private var searching:Pair<String,MethodChannel.Result>?=null
@@ -51,6 +52,7 @@ class MainActivity : FlutterActivity() {
     private var captureReply:MethodChannel.Result?=null
     private var picking: MethodChannel.Result? = null
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        if(requestCode==841||requestCode==842){fileActions.result(requestCode,resultCode,data);return}
         if(requestCode==797){
             val (app,reply)=sharing?:return
             sharing=null
@@ -169,6 +171,7 @@ class MainActivity : FlutterActivity() {
         override fun onAudioDevicesRemoved(removedDevices:Array<out android.media.AudioDeviceInfo>){changed()}
     }
     override fun onDestroy(){
+        fileActions.close()
         getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(devices)
         sharing?.second?.success("Отправка отменена");sharing=null
         searching?.second?.success("Поиск закрыт");searching=null
@@ -333,6 +336,23 @@ class MainActivity : FlutterActivity() {
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "read_qr"->{
+                        val bytes=call.argument<ByteArray>("bytes")
+                        if(bytes!=null)fileActions.scan(bytes,result)else fileActions.pick(call.method,result)
+                    }
+                    "make_pdf","extract_audio","apk_info"->fileActions.pick(call.method,result)
+                    "sleep_timer"->result.success(fileActions.sleep(call.argument<Int>("minutes")!!))
+                    "keep_screen"->result.success(fileActions.screen(call.argument<Int>("minutes")!!))
+                    "dismiss_messages"->result.success(Messages.dismissApp(call.argument<String>("app").orEmpty()))
+                    "reject_call"->{
+                        if(android.os.Build.VERSION.SDK_INT<28)result.success("На этой версии Android отклоните звонок вручную.")
+                        else withGrant(arrayOf(android.Manifest.permission.READ_PHONE_STATE,android.Manifest.permission.ANSWER_PHONE_CALLS),result){
+                            val phone=getSystemService(android.telephony.TelephonyManager::class.java)
+                            val telecom=getSystemService(android.telecom.TelecomManager::class.java)
+                            if(phone.callState!=android.telephony.TelephonyManager.CALL_STATE_RINGING)"Нет входящего звонка."
+                            else if(telecom.endCall())"Вызов отклонён." else "Android не разрешил отклонить звонок."
+                        }
+                    }
                     "grant" -> withGrant(Devices.permissions(call.arguments as String),result){"ok"}
                     "special" -> {
                         val page=when(call.arguments){

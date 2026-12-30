@@ -154,6 +154,12 @@ const moreSpecs = <String, Map<String, dynamic>>{
 };
 
 const immediateActions = {
+  'read_qr',
+  'make_pdf',
+  'extract_audio',
+  'apk_info',
+  'keep_screen',
+  'sleep_timer',
   'fuel_cost',
   'running_pace',
   'download_time',

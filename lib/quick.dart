@@ -9,6 +9,16 @@ import 'router.dart' show Json, valid;
       .replaceFirst(RegExp(r'^(?:атлас[, ]+)?(?:пожалуйста[, ]+)?'), '')
       .replaceFirst(RegExp(r'[.!]$'), '');
   final actions = <String, (String, Json)>{
+    'отклони звонок': ('reject_call', {}),
+    'сбрось входящий': ('reject_call', {}),
+    'отклони вызов': ('reject_call', {}),
+    'где мои наушники': ('headphones', {}),
+    'покажи последние скачанные файлы': ('downloads', {}),
+    'открой загрузки': ('downloads', {}),
+    'покажи загрузки': ('downloads', {}),
+    'отмени таймер сна': ('sleep_timer', {'minutes': 0}),
+    'отмени удержание экрана': ('keep_screen', {'minutes': 0}),
+
     'найди наушники': ('headphones', {}),
     'распознай песню': ('song_search', {}),
     'что за песня': ('song_search', {}),
@@ -43,6 +53,67 @@ import 'router.dart' show Json, valid;
     'покажи задачи': ('list_items', {'kind': 'Задача'}),
   };
   final normalized = q.replaceFirst(RegExp(r'\?$'), '');
+  if (RegExp(
+    r'^(?:вытащи|извлеки|достань|сохрани) (?:аудио|звук|аудиодорожку) из (?:этого )?видео$',
+  ).hasMatch(normalized)) {
+    return ('extract_audio', {});
+  }
+  if (RegExp(
+    r'^(?:сделай|создай|собери|объедини) (?:из )?(?:этих )?(?:(?:фото|фотографий|фотографии|картинок) (?:в )?(?:pdf|пдф)|(?:pdf|пдф) из (?:фото|фотографий))$',
+  ).hasMatch(normalized)) {
+    return ('make_pdf', {});
+  }
+  if (RegExp(
+    r'^(прочитай|отсканируй|распознай) (?:этот )?(qr|куар|кьюар)(?:[- ]?код)?$',
+  ).hasMatch(normalized)) {
+    return ('read_qr', {});
+  }
+  if (RegExp(
+    r'^(?:какие разрешения запрашивает (?:это )?приложение|проверь (?:разрешения )?(?:apk|апк)|разрешения apk)$',
+  ).hasMatch(normalized)) {
+    return ('apk_info', {});
+  }
+  final clear = RegExp(
+    r'^(?:убери|очисти|удали) уведомления (?:из |от )?(telegram|телеграм(?:а)?|whatsapp|ватсап(?:а)?|вк|vk|макс|max)$',
+  ).firstMatch(normalized);
+  if (clear != null) {
+    return (
+      'dismiss_messages',
+      {
+        'app': switch (clear[1]) {
+          'вк' || 'vk' => 'VK',
+          'макс' || 'max' => 'MAX',
+          'ватсап' || 'ватсапа' || 'whatsapp' => 'WhatsApp',
+          _ => 'Telegram',
+        },
+      },
+    );
+  }
+  final clip = RegExp(
+    r'^переведи (?:скопированный текст|буфер обмена|текст из буфера обмена)(?: на ([а-яёa-z -]{2,36}))?$',
+  ).firstMatch(normalized);
+  if (clip != null) {
+    return ('translate_clip', {'language': clip[1] ?? 'русский'});
+  }
+  final delay = RegExp(
+    r'^(не выключай экран|останови музыку|поставь музыку на паузу|таймер сна) (?:через |на )?(полчаса|час|(\d{1,4}) (минут[уы]?|час[аов]*))$',
+  ).firstMatch(normalized);
+  if (delay != null) {
+    final minutes = delay[2] == 'полчаса'
+        ? 30
+        : delay[2] == 'час'
+        ? 60
+        : int.parse(delay[3]!) * (delay[4]!.startsWith('час') ? 60 : 1);
+    final name = delay[1] == 'не выключай экран'
+        ? 'keep_screen'
+        : 'sleep_timer';
+    if (minutes > 0 && valid(name, {'minutes': minutes})) {
+      return (name, {'minutes': minutes});
+    }
+  }
+  final photos = RegExp(r'^найди (?:фото|фотографии|снимки) (.{1,140})$')
+      .firstMatch(normalized);
+  if (photos != null) return ('photo_match', {'query': photos[1]!});
   final control = RegExp(
     r'^открой (поиск|меню) в (telegram|телеграме?|ватсапе?|whatsapp)$',
   ).firstMatch(q);

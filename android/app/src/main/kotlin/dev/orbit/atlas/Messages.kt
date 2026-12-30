@@ -38,6 +38,13 @@ class Messages:NotificationListenerService(){
             val track=sessions.firstOrNull{it.playbackState?.state==android.media.session.PlaybackState.STATE_PLAYING}?.metadata?.description?:return "Активный трек не найден."
             return listOfNotNull(track.title,track.subtitle).joinToString(" · ")
         }
+        fun dismissApp(app:String):String {
+            val service=live?:return "Нет доступа к уведомлениям. Откройте «Доступы»."
+            val pkg=mapOf("Telegram" to "org.telegram.messenger","WhatsApp" to "com.whatsapp","VK" to "com.vkontakte.android","MAX" to "ru.oneme.app")[app]?:return "Уточните приложение."
+            val matches=service.activeNotifications.orEmpty().filter{it.packageName==pkg && it.isClearable && !it.isOngoing}
+            matches.forEach{service.cancelNotification(it.key)}
+            return "Уведомлений к удалению из шторки: "+matches.size+". Сообщения в чатах сохранены."
+        }
         fun recent(c:Context,person:String):String{
             val rows=list(c)?:return "Разрешите чтение уведомлений в разделе «Доступы»."
             val matches=rows.filter{it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.equals(Devices.recipient(person),true)==true}

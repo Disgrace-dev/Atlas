@@ -39,7 +39,23 @@ typedef Json = Map<String, dynamic>;
 const vl = 'nvidia/nemotron-3.5-super-vl:free',
     fast = 'nvidia/nemotron-3.5-lightning:free',
     fish = 'fish-audio/s2.1-pro-free:free';
+const localOutputs = {
+  'read_qr',
+  'translate_clip',
+  'apk_info',
+  'recent_messages',
+  'notifications',
+};
 const labels = {
+  'reject_call': 'Отклонить входящий звонок',
+  'dismiss_messages': 'Убрать уведомления',
+  'extract_audio': 'Извлечь аудио из видео',
+  'make_pdf': 'Фото в PDF',
+  'read_qr': 'Прочитать QR-код',
+  'translate_clip': 'Перевести буфер обмена',
+  'keep_screen': 'Экран без отключения',
+  'sleep_timer': 'Таймер сна',
+  'apk_info': 'Разрешения APK',
   'chat_control': 'Управление мессенджером',
   'connect_audio': 'Подключить аудиоустройство',
   'play_track': 'Найти и включить трек',
@@ -124,6 +140,24 @@ const bound = {
   'maximum': 1000000000,
 };
 const specs = <String, Json>{
+  'reject_call': {},
+  'extract_audio': {},
+  'make_pdf': {},
+  'read_qr': {},
+  'apk_info': {},
+  'dismiss_messages': {
+    'app': {
+      'type': 'string',
+      'enum': ['Telegram', 'WhatsApp', 'VK', 'MAX'],
+    },
+  },
+  'translate_clip': {'language': shortText},
+  'keep_screen': {
+    'minutes': {'type': 'integer', 'minimum': 0, 'maximum': 180},
+  },
+  'sleep_timer': {
+    'minutes': {'type': 'integer', 'minimum': 0, 'maximum': 1440},
+  },
   'chat_control': {
     'app': {
       'type': 'string',
@@ -339,6 +373,18 @@ const specs = <String, Json>{
   },
 };
 const descriptions = {
+  'reject_call': 'Отклонить текущий входящий звонок только по прямому запросу.',
+  'dismiss_messages':
+      'Убрать из шторки уведомления конкретного мессенджера по прямой просьбе.',
+  'extract_audio': 'Сохранить дорожку AAC выбранного видео как M4A.',
+  'make_pdf': 'Объединить выбранные пользователем фото в PDF.',
+  'read_qr': 'Прочитать QR-код на выбранной картинке локально.',
+  'translate_clip': 'Перевести текст из буфера обмена после согласия, language — язык перевода.',
+  'keep_screen':
+      'Не выключать экран, пока открыто приложение. Минуты, ноль для отмены.',
+  'sleep_timer':
+      'Поставить музыку на паузу через заданное число минут, ноль для отмены.',
+  'apk_info': 'Показать заявленные разрешения выбранного файла APK.',
   'chat_control': 'По явной просьбе открыть поиск или меню в Telegram или WhatsApp. Не вводит и не отправляет сообщения.',
   'connect_audio': 'Запросить переключение на доступное Bluetooth-аудиоустройство по полному имени.',
   'play_track': 'Включить конкретную песню через музыкальное приложение. Передай название и исполнителя.',
@@ -891,7 +937,8 @@ class Router {
       for (final (index, call) in calls.indexed) {
         final name = call['function']['name'];
         final result = batch?[index] ?? await execute(call);
-        if (sendTools.contains(name) ||
+        if (localOutputs.contains(name) ||
+            sendTools.contains(name) ||
             name == 'recent_messages' ||
             name == 'notifications') {
           return result;
