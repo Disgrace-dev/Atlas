@@ -1,3 +1,5 @@
+import 'wallpaper.dart';
+
 import 'package:flutter/gestures.dart';
 
 import 'dart:convert';
@@ -331,6 +333,7 @@ class _Studio extends State<Studio> {
       );
     }
     Widget sample(Widget child) => Frost(
+      cacheWallpaper: true,
       radius: 20,
       amount: p.fraction('transparency', 0),
       blur: p.fraction('blur', .55),
@@ -744,8 +747,9 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
     final p = widget.style;
     final mode = p.index('scene');
     final animate = mode == 1 && !MediaQuery.disableAnimationsOf(context);
-    if (animate != clock.isAnimating) {
-      if (animate) {
+    final running = animate && TickerMode.valuesOf(context).enabled;
+    if (running != clock.isAnimating) {
+      if (running) {
         clock.repeat();
       } else {
         clock.stop();
@@ -802,8 +806,24 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
                 : null,
           ),
         ),
-        Festive(p),
-        widget.child,
+        Festive(
+          p,
+          wallpaper: mode == 1 || widget.mini
+              ? null
+              : mode == 2 && bytes != null
+              ? decoration.copyWith(
+                  image: DecorationImage(
+                    image: MemoryImage(bytes!),
+                    fit: BoxFit.cover,
+                    colorFilter: ColorFilter.mode(
+                      paper.withValues(alpha: .62),
+                      BlendMode.srcOver,
+                    ),
+                  ),
+                )
+              : decoration,
+          content: widget.child,
+        ),
       ],
     );
   }
@@ -939,7 +959,9 @@ int? themeFor(Personal p, DateTime d) {
 }
 
 class Festive extends StatefulWidget {
-  const Festive(this.p, {super.key});
+  const Festive(this.p, {super.key, this.wallpaper, this.content});
+  final BoxDecoration? wallpaper;
+  final Widget? content;
   final Personal p;
   @override
   State<Festive> createState() => _Festive();
@@ -948,13 +970,31 @@ class Festive extends StatefulWidget {
 class _Festive extends State<Festive> with SingleTickerProviderStateMixin {
   late final clock = AnimationController(
     vsync: this,
-    duration: const Duration(days: 1),
+    duration: const Duration(days: 365),
   );
   final layers = <_FallLayer>[];
   bool initialized = false;
   int? active;
   bool? reduced;
-  double get now => clock.value * 86400;
+  double get now => clock.value * 86400 * 365;
+  @override
+  void initState() {
+    super.initState();
+    clock.addListener(retire);
+  }
+
+  void retire() {
+    if (layers.isEmpty ||
+        layers.first.end == null ||
+        now - layers.first.end! < 1.5) {
+      return;
+    }
+    setState(
+      () => layers.removeWhere((l) => l.end != null && now - l.end! >= 1.5),
+    );
+    if (layers.isEmpty) clock.stop();
+  }
+
   @override
   void dispose() {
     clock.dispose();
@@ -966,7 +1006,11 @@ class _Festive extends State<Festive> with SingleTickerProviderStateMixin {
     final kind = themeFor(widget.p, DateTime.now());
     final still = MediaQuery.disableAnimationsOf(context);
     final count = (widget.p.fraction('density', .45) * 72).round();
-    if (!initialized || active != kind || still != reduced) {
+    if (count == 0) {
+      layers.clear();
+      active = null;
+      initialized = false;
+    } else if (!initialized || active != kind || still != reduced) {
       if (still) {
         layers.clear();
       }
@@ -981,30 +1025,39 @@ class _Festive extends State<Festive> with SingleTickerProviderStateMixin {
       reduced = still;
     }
     if (active != null) layers.last.count = count;
-    if (!still && layers.isNotEmpty && !clock.isAnimating) {
-      clock.repeat();
+    final running =
+        layers.isNotEmpty && !still && TickerMode.valuesOf(context).enabled;
+    if (running != clock.isAnimating) {
+      if (running) {
+        clock.repeat();
+      } else {
+        clock.stop();
+      }
     }
-    if (still) clock.stop();
-    return IgnorePointer(
+    final particles = IgnorePointer(
       child: RepaintBoundary(
-        child: AnimatedBuilder(
-          animation: clock,
-          builder: (_, child) {
-            layers.removeWhere((l) => l.end != null && now - l.end! >= 1.5);
-            if (layers.isEmpty) {
-              if (clock.isAnimating) clock.stop();
-              return const SizedBox.shrink();
-            }
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final layer in layers)
-                  CustomPaint(painter: _Falling(now, layer)),
-              ],
-            );
-          },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final layer in layers)
+              CustomPaint(
+                key: ObjectKey(layer),
+                painter: _Falling(clock, layer),
+              ),
+          ],
         ),
       ),
+    );
+    if (widget.content == null) return particles;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        particles,
+        WallpaperScope(
+          decoration: layers.isEmpty ? widget.wallpaper : null,
+          child: SizedBox.expand(child: widget.content!),
+        ),
+      ],
     );
   }
 }
@@ -1018,35 +1071,29 @@ class _FallLayer {
 }
 
 class _Falling extends CustomPainter {
-  _Falling(this.time, _FallLayer l)
-    : kind = l.kind,
-      count = l.count,
-      start = l.start,
-      end = l.end;
-  final double time;
+  _Falling(this.clock, _FallLayer layer)
+    : kind = layer.kind,
+      count = layer.count,
+      start = layer.start,
+      end = layer.end,
+      background = paper,
+      super(repaint: clock);
+  final Animation<double> clock;
+  final Color background;
   final double? start, end;
   final int kind, count;
   @override
   bool shouldRepaint(_Falling old) =>
       kind != old.kind ||
       count != old.count ||
-      time != old.time ||
       start != old.start ||
-      end != old.end;
+      end != old.end ||
+      background != old.background ||
+      clock != old.clock;
   @override
   void paint(Canvas c, Size s) {
-    final color = Color(
-      [
-        0xff72c4ff,
-        0xffff80a4,
-        0xffffb628,
-        0xffee792e,
-        0xff64baff,
-        0xffef4770,
-        0xffff79a8,
-        0xffef7720,
-      ][kind],
-    );
+    final time = clock.value * 86400 * 365;
+    final color = _colors[kind];
     final t = end ?? time;
     final age = start == null ? 2.0 : t - start!;
     final exit = end == null ? 0.0 : (time - end!) / 1.5;
@@ -1063,32 +1110,29 @@ class _Falling extends CustomPainter {
       ).createShader(Offset.zero & s);
     c.drawRect(Offset.zero & s, paint);
     paint.shader = null;
-    final rand = math.Random(268);
+    final angle = time * math.pi / 9;
+    final bounds = c.getLocalClipBounds().intersect(Offset.zero & s);
+    final particles = _particlesFor(kind);
     for (int i = 0; i < count; i++) {
-      final depth = rand.nextDouble(), seed = rand.nextDouble() * 2 * math.pi;
-      final angle = time / 18 * math.pi * 2;
-      final a = angle + seed;
-      final x =
-          rand.nextDouble() * s.width + math.sin(a) * 18 + math.cos(a * 2) * 4;
-      final initial = rand.nextDouble();
-      final speed = (1 + i % 2) / 18;
+      final particle = particles[i];
+      final depth = particle.depth,
+          seed = particle.seed,
+          initial = particle.initial,
+          speed = particle.speed;
       final position = start == null
           ? (initial + t * speed) % 1
           : age < 1.6
           ? initial - (1 - age / 1.6)
           : (initial + (age - 1.6) * speed) % 1;
       final y = (position + exit * (.22 + .78 * exit)) * (s.height + 34) - 17;
-      final r = 2.2 + depth * 5.7;
-      final light = Color.lerp(color, Colors.white, rand.nextDouble() * .65)!;
-      final tint = kind == 3
-          ? [
-              const Color(0xffed7037),
-              const Color(0xffffb53d),
-              const Color(0xffd95337),
-            ][i % 3]
-          : kind == 4 && i.isEven
-          ? const Color(0xffffd675)
-          : light;
+      final r = particle.radius;
+      final extent = 2.5 * r;
+      if (y + extent < bounds.top || y - extent > bounds.bottom) continue;
+      final a = angle + seed;
+      final x =
+          particle.origin * s.width + math.sin(a) * 18 + math.cos(a * 2) * 4;
+      if (x + extent < bounds.left || x - extent > bounds.right) continue;
+      final tint = particle.tint;
       c.save();
       c.translate(x, y);
       c.rotate(seed + math.sin(a) * .95);
@@ -1098,55 +1142,28 @@ class _Falling extends CustomPainter {
         ..shader = null
         ..color = tint.withValues(alpha: alpha);
       if (kind == 0 || kind == 4 || kind == 2) {
-        final halo = Paint()
-          ..shader = ui.Gradient.radial(Offset.zero, 2.4 * r, [
-            tint.withValues(alpha: alpha * .5),
-            tint.withValues(alpha: 0),
-          ]);
-        c.drawCircle(Offset.zero, 2.4 * r, halo);
+        paint
+          ..shader = particle.halo
+          ..color = Colors.white.withValues(alpha: alpha);
+        c.drawCircle(Offset.zero, 2.4 * r, paint);
+        paint
+          ..shader = null
+          ..color = tint.withValues(alpha: alpha);
         if (i % 3 == 0) {
           paint
+            ..style = PaintingStyle.stroke
             ..strokeWidth = .85
             ..strokeCap = StrokeCap.round;
-          for (int k = 0; k < 6; k++) {
-            c.rotate(math.pi / 3);
-            c.drawLine(Offset.zero, Offset(0, r), paint);
-            for (final dx in [-1, 1]) {
-              c.drawLine(
-                Offset(0, r * .56),
-                Offset(dx * r * .22, r * .76),
-                paint,
-              );
-            }
-          }
+          c.drawPath(particle.snow, paint);
         } else if (i.isEven) {
-          final star = Path()..moveTo(0, -r);
-          for (int j = 0; j < 4; j++) {
-            final b = j * math.pi / 2;
-            star.quadraticBezierTo(
-              r * .12 * (math.cos(b) + math.sin(b)),
-              r * .12 * (math.sin(b) - math.cos(b)),
-              r * math.cos(b),
-              r * math.sin(b),
-            );
-          }
-          c.drawPath(star, paint);
+          c.drawPath(particle.star, paint);
         } else {
           c.drawCircle(Offset.zero, r * .32, paint);
         }
       } else if (kind == 5) {
-        c.drawPath(
-          Path()
-            ..moveTo(0, r)
-            ..cubicTo(-2 * r, 0, -r, -r * 1.6, 0, -r * .55)
-            ..cubicTo(r, -r * 1.6, r * 2, 0, 0, r),
-          paint,
-        );
+        c.drawPath(particle.heart, paint);
       } else if (kind == 1 || kind == 6) {
-        final petal = Path()
-          ..moveTo(0, 0)
-          ..cubicTo(-r * .95, -r * .82, -r * .15, -r * 1.22, 0, -r * .82)
-          ..cubicTo(.18 * r, -r * 1.22, .92 * r, -r * .82, 0, 0);
+        final petal = particle.petal;
         for (int j = 0; j < 5; j++) {
           c.rotate(math.pi * .4);
           c.drawPath(petal, paint);
@@ -1158,38 +1175,135 @@ class _Falling extends CustomPainter {
         );
       } else if (kind == 3) {
         c.scale(.75 + .25 * math.sin(a * 2), 1);
-        final leaf = Path()
-          ..moveTo(0, -r * 1.4)
-          ..quadraticBezierTo(1.45 * r, 0, 0, r)
-          ..quadraticBezierTo(-1.22 * r, 0, 0, -r * 1.4);
-        paint.shader = ui.Gradient.linear(Offset(-r, 0), Offset(r, 0), [
-          tint.withValues(alpha: alpha),
-          const Color(0xffffcf63).withValues(alpha: alpha),
-        ]);
-        c.drawPath(leaf, paint);
+        paint
+          ..shader = particle.leafShader
+          ..color = Colors.white.withValues(alpha: alpha);
+        c.drawPath(particle.leaf, paint);
         paint
           ..shader = null
           ..strokeWidth = .8
           ..color = tint.withValues(alpha: alpha);
         c.drawLine(Offset(0, -r), Offset(0, r * 1.5), paint);
       } else {
-        for (int j = -1; j <= 1; j++) {
-          c.drawOval(
-            Rect.fromCenter(
-              center: Offset(j * r * .42, 0),
-              width: r,
-              height: r * 1.52,
-            ),
-            paint,
-          );
+        for (final oval in particle.ovals) {
+          c.drawOval(oval, paint);
         }
-        paint.color = paper;
+        paint.color = background;
         c.drawCircle(Offset(-r * .32, 0), r * .13, paint);
         c.drawCircle(Offset(r * .32, 0), r * .13, paint);
       }
       c.restore();
     }
   }
+}
+
+final _colors = <int>[
+  0xff72c4ff,
+  0xffff80a4,
+  0xffffb628,
+  0xffee792e,
+  0xff64baff,
+  0xffef4770,
+  0xffff79a8,
+  0xffef7720,
+].map(Color.new).toList();
+final _byKind = <int, List<_Particle>>{};
+List<_Particle> _particlesFor(int kind) => _byKind.putIfAbsent(kind, () {
+  final random = math.Random(268);
+  return List.generate(72, (i) => _Particle(random, i, kind), growable: false);
+});
+
+class _Particle {
+  _Particle(math.Random random, int i, int kind)
+    : depth = random.nextDouble(),
+      seed = random.nextDouble() * 2 * math.pi,
+      origin = random.nextDouble(),
+      initial = random.nextDouble(),
+      speed = (1 + i % 2) / 18 {
+    final light = Color.lerp(
+      _colors[kind],
+      Colors.white,
+      random.nextDouble() * .65,
+    )!;
+    tint = kind == 3
+        ? const [Color(0xffed7037), Color(0xffffb53d), Color(0xffd95337)][i % 3]
+        : kind == 4 && i.isEven
+        ? const Color(0xffffd675)
+        : light;
+  }
+  final double depth, seed, origin, initial, speed;
+  late final Color tint;
+  late final double radius = 2.2 + depth * 5.7;
+  late final halo = ui.Gradient.radial(Offset.zero, 2.4 * radius, [
+    tint.withValues(alpha: .5),
+    tint.withValues(alpha: 0),
+  ]);
+  late final leafShader = ui.Gradient.linear(
+    Offset(-radius, 0),
+    Offset(radius, 0),
+    [tint, const Color(0xffffcf63)],
+  );
+  late final snow = makeSnow();
+  Path makeSnow() {
+    final path = Path();
+    for (int k = 0; k < 6; k++) {
+      final angle = k * math.pi / 3;
+      final x = math.cos(angle) * radius, y = math.sin(angle) * radius;
+      path
+        ..moveTo(0, 0)
+        ..lineTo(x, y);
+      for (final d in [-.22, .22]) {
+        path
+          ..moveTo(x * .56, y * .56)
+          ..lineTo(x * .76 - y * d, y * .76 + x * d);
+      }
+    }
+    return path;
+  }
+
+  late final star = makeStar();
+  Path makeStar() {
+    final r = radius;
+    final star = Path()..moveTo(0, -r);
+    for (int j = 0; j < 4; j++) {
+      final b = j * math.pi / 2;
+      star.quadraticBezierTo(
+        r * .12 * (math.cos(b) + math.sin(b)),
+        r * .12 * (math.sin(b) - math.cos(b)),
+        r * math.cos(b),
+        r * math.sin(b),
+      );
+    }
+    return star;
+  }
+
+  late final heart = Path()
+    ..moveTo(0, radius)
+    ..cubicTo(-2 * radius, 0, -radius, -radius * 1.6, 0, -radius * .55)
+    ..cubicTo(radius, -radius * 1.6, radius * 2, 0, 0, radius);
+  late final petal = Path()
+    ..moveTo(0, 0)
+    ..cubicTo(
+      -radius * .95,
+      -radius * .82,
+      -radius * .15,
+      -radius * 1.22,
+      0,
+      -radius * .82,
+    )
+    ..cubicTo(.18 * radius, -radius * 1.22, .92 * radius, -radius * .82, 0, 0);
+  late final leaf = Path()
+    ..moveTo(0, -radius * 1.4)
+    ..quadraticBezierTo(1.45 * radius, 0, 0, radius)
+    ..quadraticBezierTo(-1.22 * radius, 0, 0, -radius * 1.4);
+  late final ovals = [
+    for (int j = -1; j <= 1; j++)
+      Rect.fromCenter(
+        center: Offset(j * radius * .42, 0),
+        width: radius,
+        height: radius * 1.52,
+      ),
+  ];
 }
 
 class Spectrum extends StatefulWidget {

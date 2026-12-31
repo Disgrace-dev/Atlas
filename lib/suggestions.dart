@@ -103,6 +103,7 @@ class _CardState extends State<SuggestionCard>
             child: Transform.scale(
               scale: 1 - .04 * (1 - t) + .025 * p,
               child: Frost(
+                cacheWallpaper: progress == 1 && p.abs() < .001,
                 radius: 22,
                 child: Container(
                   decoration: surfaceStyle(

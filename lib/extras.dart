@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.4.1';
+const currentVersion = '5.4.2';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -706,18 +706,17 @@ Future<void> showNews(BuildContext c) async {
             ),
             for (final (icon, t) in [
               (
-                I.bolt,
-                'Увеличена метка «Агент». Ввод сообщения включается по касанию.',
+                I.waveform,
+                'Под полноэкранными разделами анимации ставятся на паузу. Под шторками движение сохраняется.',
+              ),
+              (
+                I.calendar,
+                'Формы частиц используются повторно. При нулевой плотности слой отключается.',
               ),
               (
                 I.slider_horizontal_3,
-                'Акцент выделяет выбранный вариант в студии, настройках и планах.',
+                'Размытие ограничено границами элементов. Готовые фрагменты неподвижного фона используются повторно.',
               ),
-              (
-                I.memory,
-                'Края ленты категорий памяти плавно размываются при прокрутке.',
-              ),
-              (I.calendar, 'Выровнены заголовки, карточки и кнопки в планах.'),
             ])
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),

@@ -37,7 +37,9 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
     duration: const Duration(milliseconds: 1700),
   );
   void sync() {
-    if (MediaQuery.disableAnimationsOf(context) || widget.phase == Phase.idle) {
+    if (!TickerMode.valuesOf(context).enabled ||
+        MediaQuery.disableAnimationsOf(context) ||
+        widget.phase == Phase.idle) {
       cycle.stop();
     } else if (!cycle.isAnimating) {
       cycle.repeat();
@@ -331,21 +333,24 @@ class ChatPhoto extends StatelessWidget {
     label: 'Открыть фото',
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => Navigator.of(context).push(
-        PageRouteBuilder<void>(
-          opaque: false,
-          barrierColor: Colors.transparent,
-          transitionDuration: Duration(
-            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 430,
+      onTap: () {
+        final gate = context.findAncestorStateOfType<_MotionGateState>();
+        Navigator.of(context).push(
+          PageRouteBuilder<void>(
+            opaque: false,
+            barrierColor: Colors.transparent,
+            transitionDuration: Duration(
+              milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 430,
+            ),
+            reverseTransitionDuration: Duration(
+              milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 270,
+            ),
+            transitionsBuilder: (_, a, b, c) =>
+                FadeTransition(opacity: a, child: c),
+            pageBuilder: (_, a, b) => _Viewer(bytes, a, gate),
           ),
-          reverseTransitionDuration: Duration(
-            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 270,
-          ),
-          transitionsBuilder: (_, a, b, c) =>
-              FadeTransition(opacity: a, child: c),
-          pageBuilder: (_, a, b) => _Viewer(bytes),
-        ),
-      ),
+        );
+      },
       child: Hero(
         tag: bytes,
         child: ClipRRect(
@@ -363,7 +368,9 @@ class ChatPhoto extends StatelessWidget {
 }
 
 class _Viewer extends StatefulWidget {
-  const _Viewer(this.bytes);
+  const _Viewer(this.bytes, this.transition, this.gate);
+  final Animation<double> transition;
+  final _MotionGateState? gate;
   final Uint8List bytes;
   @override
   State<_Viewer> createState() => _ViewerState();
@@ -392,6 +399,8 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    widget.transition.addStatusListener(trackCover);
+    trackCover(widget.transition.status);
     zoom.addListener(
       () => view.value = tween!.transform(
         Curves.easeOutCubic.transform(zoom.value),
@@ -399,8 +408,14 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
     );
   }
 
+  void trackCover(AnimationStatus status) {
+    widget.gate?.cover(status == AnimationStatus.completed && drag == 0);
+  }
+
   @override
   void dispose() {
+    widget.transition.removeStatusListener(trackCover);
+    widget.gate?.cover(false);
     zoom.dispose();
     view.dispose();
     super.dispose();
@@ -417,6 +432,7 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
             if (tap == null && view.value.getMaxScaleOnAxis() <= 1.01) {
               tap = d.position;
             } else {
+              widget.gate?.cover(widget.transition.isCompleted);
               tap = null;
               setState(() {
                 drag = 0;
@@ -428,6 +444,7 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
             if (tap == null) return;
             final delta = d.position - tap!;
             if (delta.dy.abs() > delta.dx.abs() && delta.dy.abs() > 6) {
+              widget.gate?.cover(false);
               setState(() {
                 dragging = true;
                 drag = delta.dy;
@@ -435,6 +452,7 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
             }
           },
           onPointerCancel: (_) {
+            widget.gate?.cover(widget.transition.isCompleted);
             tap = null;
             setState(() {
               dragging = false;
@@ -447,6 +465,7 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
               Navigator.pop(context);
               return;
             }
+            widget.gate?.cover(widget.transition.isCompleted);
             setState(() {
               dragging = false;
               drag = 0;
@@ -581,4 +600,25 @@ class OrbFlight extends FlowDelegate {
   @override
   bool shouldRepaint(OrbFlight old) =>
       old.progress != progress || old.start != start || old.ratio != ratio;
+}
+
+class MotionGate extends StatefulWidget {
+  const MotionGate({super.key, required this.covered, required this.child});
+  final bool covered;
+  final Widget child;
+  @override
+  State<MotionGate> createState() => _MotionGateState();
+}
+
+class _MotionGateState extends State<MotionGate> {
+  bool photo = false;
+  void cover(bool value) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && photo != value) setState(() => photo = value);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      TickerMode(enabled: !widget.covered && !photo, child: widget.child);
 }

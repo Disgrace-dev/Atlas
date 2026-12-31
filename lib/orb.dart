@@ -1,4 +1,4 @@
-import 'dart:ui' as ui;
+import 'wallpaper.dart';
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 
@@ -678,7 +678,8 @@ class _OrbState extends State<Orb> with SingleTickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (!TickerMode.valuesOf(context).enabled ||
+        MediaQuery.disableAnimationsOf(context)) {
       anim.stop();
     } else if (!anim.isAnimating) {
       anim.repeat();
@@ -1529,7 +1530,8 @@ class _SideFadeState extends State<SideFade> {
                             child: IgnorePointer(
                               child: ClipRect(
                                 child: BackdropFilter(
-                                  filter: ui.ImageFilter.blur(
+                                  filterConfig: ImageFilterConfig.blur(
+                                    bounded: true,
                                     sigmaX: 3 * (left ? before : after),
                                     sigmaY: 2 * (left ? before : after),
                                   ),
@@ -2257,11 +2259,13 @@ class Frost extends StatelessWidget {
     this.radius = 0,
     this.amount,
     this.blur,
+    this.cacheWallpaper = false,
     this.top = false,
   });
   final Widget child;
   final double radius;
   final double? amount, blur;
+  final bool cacheWallpaper;
   final bool top;
   @override
   Widget build(BuildContext context) {
@@ -2271,10 +2275,9 @@ class Frost extends StatelessWidget {
       borderRadius: top
           ? BorderRadius.vertical(top: Radius.circular(radius))
           : BorderRadius.circular(radius),
-      child: BackdropFilter(
-        enabled: value > 0 && sigma > 0,
-        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-
+      child: RegionBlur(
+        sigma: value > 0 ? sigma : 0,
+        cacheWallpaper: cacheWallpaper,
         child: child,
       ),
     );

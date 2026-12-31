@@ -5550,7 +5550,10 @@ class _HomeState extends State<Home>
           excluding: welcome,
           child: ExcludeSemantics(
             excluding: welcome,
-            child: IgnorePointer(ignoring: welcome, child: screen(context)),
+            child: MotionGate(
+              covered: welcome,
+              child: IgnorePointer(ignoring: welcome, child: screen(context)),
+            ),
           ),
         ),
         if (welcome)
@@ -5929,7 +5932,8 @@ class _HomeState extends State<Home>
                                                     16,
                                                     14,
                                                   ),
-                                                  child: SurfaceClip(
+                                                  child: Frost(
+                                                    cacheWallpaper: true,
                                                     radius: 31,
                                                     child: Container(
                                                       padding: EdgeInsets.all(
