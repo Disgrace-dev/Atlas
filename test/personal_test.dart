@@ -137,7 +137,7 @@ void main() {
     await move(find.text('Сфера'), .04);
     await snap('Sphere');
     await tap(find.text('Звуки'));
-    await tap(find.text('Glass'));
+    await tap(find.text('Crystal').first);
     await move(find.text('Звуки'), .05);
     await snap('Sounds');
     expect(

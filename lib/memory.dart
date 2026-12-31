@@ -14,6 +14,7 @@ class Memory {
     'Люди',
     'Привычки',
     'Проекты',
+    'Предпочтения',
   ];
   static int category(String text) {
     if (_dated.hasMatch(text)) return 3;
@@ -30,6 +31,10 @@ class Memory {
     if (RegExp('обычно|кажд|привыч|по утрам|по вечерам|регулярно|часто|всегда')
         .hasMatch(value)) {
       return 5;
+    }
+    if (RegExp('люблю|не люблю|любим|предпочитаю|нравится|обожаю')
+        .hasMatch(value)) {
+      return 7;
     }
     return 1;
   }
@@ -157,6 +162,13 @@ class Memory {
   static String normalize(String s) =>
       s.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 
+  static String identity(String text) => normalize(text)
+      .replaceAll('ё', 'е')
+      .replaceFirst(
+        RegExp(r'^я (?=люблю|предпочитаю|обычно|работаю|живу|часто)'),
+        '',
+      )
+      .replaceAll(RegExp(r'[.,!… ]+$'), '');
   factory Memory.fromDraft(
     bool enabled,
     bool learn,
@@ -175,7 +187,7 @@ class Memory {
               current(s) &&
               s.isNotEmpty &&
               s.length <= length &&
-              seen.add(normalize(s)),
+              seen.add(identity(s)),
         )
         .take(limit)
         .toList();
@@ -325,6 +337,7 @@ class Memory {
       slot(fact) != null && facts.any((s) => slot(s) == slot(fact));
   Memory remember(String fact) {
     final key = slot(fact);
+    if (facts.any((f) => identity(f) == identity(fact))) return this;
     if (pins.any((f) => conflict(f, fact))) return this;
     return withFacts([
       for (final old in facts)

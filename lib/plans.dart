@@ -184,6 +184,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       c.dispose();
     }
     subtasks.dispose();
+    stepNote.dispose();
     note.dispose();
     list.dispose();
     text.dispose();
@@ -345,12 +346,18 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     'Подключены наушники',
     'В этом районе',
     'Bluetooth по имени',
+    'Подключён Wi-Fi',
+    'Заряд достиг порога',
   ];
   static const conditions = [
     'Без условий',
     'С 8 до 22 часов',
     'Без зарядки',
     'Есть покупки',
+    'Подключён Wi-Fi',
+    'В наушниках',
+    'С 23 до 7 часов',
+    'На зарядке',
   ];
   static const effects = [
     'Написать мне',
@@ -360,8 +367,15 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     'Напомнить о покупках',
     'Сводка и погода',
     'Предложить маршрут',
+    'Показать заряд',
+    'Встречи в течение часа',
+    'Громкость мультимедиа',
   ];
+  int volumeLevel = 20;
+  int second = 0, except = 0, later = 0, delay = 0;
+  bool any = false;
   int trigger = 0, condition = 0, effect = 0, minute = 450, level = 15;
+  final stepNote = TextEditingController();
   final note = TextEditingController();
   String clockLabel(int time) =>
       TimeOfDay(hour: time ~/ 60, minute: time % 60).format(context);
@@ -370,11 +384,18 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     return [
       triggers[t],
       if (t == 0) clockLabel(r['minute']),
-      if (t == 1) "${r['level']}%",
+      if (a == 9 || r['later'] == 10) 'Громкость ${r["volume"] ?? 20}%',
+      if (t == 7 || t == 1) "${r['level']}%",
       if (t == 5) r['text'],
       if (r['condition'] != 0) conditions[r['condition']],
+      if ((r['second'] ?? 0) > 0)
+        '${r['any'] == true ? "ИЛИ" : "И"} ${conditions[r['second']]}',
+      if ((r['except'] ?? 0) > 0) 'Кроме · ${conditions[r['except']]}',
       '→ ${effects[a]}',
+      if ((r['later'] ?? 0) > 0)
+        'Через ${r["delay"]} мин → ${effects[r["later"] - 1]}',
       if (t != 5 && r['text'] != '') r['text'],
+      if ((r['nextText'] ?? '') != '') r['nextText'],
     ].join(' · ');
   }
 
@@ -462,15 +483,26 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       if (!mounted || data['has_city'] != true) return;
     }
     final value = note.text.trim();
+    if ((later == 1 || later == 6) && stepNote.text.trim().isEmpty) {
+      info('Заполните поле второго действия.');
+      return;
+    }
     if ((trigger == 5 || effect == 0 || effect == 5) && value.isEmpty) {
       info('Заполните поле под действием.');
       return;
     }
     final rule = {
+      'nextText': later == 1 || later == 6 ? stepNote.text.trim() : '',
+      'second': condition == 0 ? 0 : second,
+      'except': except,
+      'later': later,
+      'delay': delay,
+      'any': any,
       'trigger': trigger,
       'condition': condition,
       'effect': effect,
       'level': level,
+      'volume': volumeLevel,
       'minute': minute,
       'text': trigger == 5 || effect == 0 || effect == 5 ? value : '',
     };
@@ -486,6 +518,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     }
     if (await refresh('rule', rule)) {
       note.clear();
+      stepNote.clear();
     } else if (trigger == 4) {
       info('Нужна свежая геопозиция. Откройте карты и повторите.');
     }
@@ -497,6 +530,21 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         Text(
           'Включите «Тихие сообщения» во вкладке сообщений, чтобы запускать правила в фоне.',
           style: TextStyle(color: ink),
+        ),
+      ]),
+    if ((data['historyRules'] as List? ?? []).isNotEmpty)
+      block([
+        ExpansionTile(
+          title: const Text('Журнал правил'),
+          children: [
+            for (final v in (data['historyRules'] as List).reversed)
+              ListTile(
+                title: Text(triggers[v['trigger']]),
+                subtitle: Text(
+                  '${v["status"]} · ${DateTime.fromMillisecondsSinceEpoch(v["time"]).toString().substring(0, 16)}',
+                ),
+              ),
+          ],
         ),
       ]),
     for (final r in data['rules'] ?? [])
@@ -546,6 +594,8 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         trigger = i;
         note.clear();
         if (i == 5 && effect == 5) effect = 6;
+        if (i == 7) level = 80;
+        if (i == 1) level = 15;
       }),
       if (trigger == 0)
         button(clockLabel(minute), () async {
@@ -557,11 +607,31 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
             setState(() => minute = t.hour * 60 + t.minute);
           }
         }),
+      if (trigger == 7)
+        Column(
+          children: [
+            Text('Уровень · $level%'),
+            Liquid(
+              level / 100,
+              (v) => setState(() => level = (v * 100).round()),
+            ),
+          ],
+        ),
+      if (effect == 9 || later == 10)
+        Column(
+          children: [
+            Text('Громкость · $volumeLevel%'),
+            Liquid(
+              volumeLevel / 100,
+              (v) => setState(() => volumeLevel = (v * 100).round()),
+            ),
+          ],
+        ),
       if (trigger == 1)
         OptionStrip(
           'Порог',
           ['10%', '15%', '20%'],
-          level ~/ 5 - 2,
+          (level ~/ 5 - 2).clamp(0, 2),
           (i) => setState(() => level = 10 + 5 * i),
         ),
       if (trigger == 4)
@@ -571,12 +641,45 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         ),
       const Divider(),
       choice('Если', conditions, condition, (i) => condition = i),
+      if (condition > 0) ...[
+        OptionStrip(
+          'Связь',
+          ['И', 'ИЛИ'],
+          any ? 1 : 0,
+          (v) => setState(() => any = v == 1),
+        ),
+        choice('Второе условие', conditions, second, (i) => second = i),
+      ],
+      choice('Исключение', conditions, except, (i) => except = i),
       const Divider(),
       choice('Тогда', effects, effect, (i) {
         effect = i;
         if (i == 5 && trigger == 5) trigger = 0;
         note.clear();
       }),
+      choice(
+        'Следом',
+        ['Без второго действия', ...effects],
+        later,
+        (i) => later = i,
+      ),
+      if (later > 0)
+        choice(
+          'Пауза',
+          ['Сразу', '5 минут', '15 минут', '30 минут', '1 час', '3 часа'],
+          [0, 5, 15, 30, 60, 180].indexOf(delay),
+          (i) => delay = [0, 5, 15, 30, 60, 180][i],
+        ),
+      if (later == 1 || later == 6)
+        TextField(
+          controller: stepNote,
+          maxLength: 140,
+          decoration: InputDecoration(
+            labelText: later == 1
+                ? 'Второе сообщение'
+                : 'Город для второй сводки',
+          ),
+        ),
       if (trigger == 5 || effect == 0 || effect == 5)
         TextField(
           controller: note,
@@ -636,6 +739,35 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
           fallback: true,
         ),
         if (data['proactive'] != false) ...[
+          OptionStrip(
+            'Не больше в день',
+            ['1', '2', '3', '5', '8'],
+            [1, 2, 3, 5, 8].indexOf(data['dailyLimit'] ?? 3),
+            (i) => config('dailyLimit', [1, 2, 3, 5, 8][i]),
+          ),
+          toggle(
+            'Ранние встречи',
+            'Вечером напомнить проверить будильник, если завтра есть событие с 5 до 9 утра. Нужен календарь.',
+            'earlyAlarm',
+          ),
+          toggle(
+            'Зависшие задачи',
+            'Через неделю предложить разбить дело на шаги.',
+            'focusTasks',
+          ),
+          toggle(
+            'Осадки',
+            'Раз в день проверять город через Open-Meteo. Предупреждать при вероятности от 50%.',
+            'rainAlerts',
+          ),
+          if (data['rainAlerts'] == true)
+            TextFormField(
+              initialValue: data['rainCity'] ?? '',
+              decoration: const InputDecoration(
+                labelText: 'Город · нажмите ввод для сохранения',
+              ),
+              onFieldSubmitted: (v) => config('rainCity', v.trim()),
+            ),
           toggle(
             'По задачам',
             'Уточнять прогресс и напоминать о давних делах.',

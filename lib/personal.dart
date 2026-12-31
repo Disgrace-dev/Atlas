@@ -10,6 +10,11 @@ import 'live.dart';
 import 'suggestions.dart';
 
 const soundNames = {
+  'listen': 'Начало прослушивания',
+  'heard': 'Конец прослушивания',
+  'wake': 'Слово активации',
+  'job': 'Завершение поручения',
+  'hide': 'Закрытие мини-окна',
   'arrival': 'Появление сферы в интро',
   'spark': 'Сияние звезды в интро',
   'start': 'Переход из интро',
@@ -22,6 +27,16 @@ const soundNames = {
   'confirm': 'Запрос разрешения',
   'saved': 'Запись в память',
 };
+
+const profiles = [
+  'Minimal',
+  'Crystal',
+  'Atlas',
+  'Pulse',
+  'Space',
+  'Mechanical',
+  'Silent',
+];
 
 class Personal {
   static const key = 'atlas.personal.v1';
@@ -50,17 +65,31 @@ class Personal {
   OrbLook get look => lookWith(index('color', 0, 4));
   OrbLook lookWith(int tint) => OrbLook(
     tint: tint,
+    material: index('material', 0, 6),
+    speed: fraction('speed', .55),
+    glow: fraction('glow', .55),
+    wave: data['waveMode'] == true,
+    primary: data['autoColor'] == true
+        ? customColor.value
+        : data['rgb'] is int
+        ? Color(data['rgb'])
+        : null,
+    secondary: data['secondary'] is int ? Color(data['secondary']) : null,
     shape: index('wave'),
     size: [.8, 1.0, 1.16][index('size', 1)],
     intensity: fraction('energy', .55),
   );
   double get volume => fraction('gain', .55);
-  bool enabled(String id) => data['on.$id'] != false;
+  int tone(String id) => index('tone.$id', index('profile', 0, 6), 6);
+  bool enabled(String id) =>
+      index('profile', 0, 6) != 6 &&
+      tone(id) != 6 &&
+      (data['on.$id'] ??
+              !['listen', 'heard', 'wake', 'hide', 'job'].contains(id)) ==
+          true;
   Future<void> play(AudioPlayer audio, String id) async {
-    await audio.play(
-      AssetSource('tones/${index('profile')}-$id.wav'),
-      volume: volume,
-    );
+    if (tone(id) == 6 || index('profile', 0, 6) == 6) return;
+    await audio.play(AssetSource('tones/${tone(id)}-$id.wav'), volume: volume);
   }
 
   List<int> get cards {
@@ -422,6 +451,10 @@ class _PersonalPanelState extends State<PersonalPanel> {
         return;
       }
       setState(() => audition = id);
+      if (p.tone(id) == 6 || p.index('profile', 0, 6) == 6) {
+        endSample();
+        return;
+      }
       await p.play(sample!, id);
       if (mounted && warning != null) setState(() => warning = null);
     } catch (_) {
@@ -494,7 +527,32 @@ class _PersonalPanelState extends State<PersonalPanel> {
   Widget sounds() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      strip('profile', 'Набор звуков', ['Minimal', 'Glass', 'Futuristic']),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final (i, label) in profiles.indexed)
+            Press(
+              () => change('profile', i),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: surfaceStyle(
+                  24,
+                  p.index('profile', 0, 6) == i ? cobalt : null,
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: p.index('profile', 0, 6) == i ? Colors.white : ink,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
       slider('gain', 'Громкость эффектов'),
       caption(
         widget.allowSounds
@@ -502,6 +560,21 @@ class _PersonalPanelState extends State<PersonalPanel> {
             : 'Для прослушивания включи звук в меню чата и «Звуки действий» в настройках.',
       ),
       for (final id in soundNames.keys) ...[
+        DropdownButton<int>(
+          value: p.index('tone.$id', 7, 7),
+          isDense: true,
+          underline: const SizedBox(),
+          items: [
+            for (final (v, t) in [...profiles, 'Из набора'].indexed)
+              DropdownMenuItem(
+                value: v,
+                child: Text(t, style: TextStyle(color: blue, fontSize: 13)),
+              ),
+          ],
+          onChanged: (v) {
+            if (v != null) change('tone.$id', v);
+          },
+        ),
         Row(
           children: [
             Expanded(

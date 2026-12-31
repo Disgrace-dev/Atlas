@@ -103,6 +103,7 @@ object Desk {
             b.addAction(action(c,id,"later","+15 минут"))
         }
         nm.notify(number(id),b.build())
+        Windows.pulse(c)
     }
     fun add(t:JSONObject,role:String,text:String){
         val a=t.getJSONArray("messages")
@@ -138,6 +139,12 @@ object Desk {
         s.remove("threads")
         jobs(c).cancel(SEND)
     }
+    fun budget(s:JSONObject):Boolean{
+        val today=java.text.SimpleDateFormat("yyyyMMdd",java.util.Locale.US).format(java.util.Date())
+        if(s.optString("countDay")!=today)s.put("countDay",today).put("countPing",0)
+        return s.optInt("countPing")<s.optInt("dailyLimit",3).coerceIn(1,8)
+    }
+    fun count(s:JSONObject){s.put("countPing",s.optInt("countPing")+1)}
     fun tick(c:Context,s:JSONObject){
         if(!s.optBoolean("active")||!enabled(c))return
         val now=System.currentTimeMillis()
@@ -151,7 +158,7 @@ object Desk {
                 try{
                     val message=Ambient.check(c,s,r)
                     r.put("done",true).put("due",0)
-                    if(message!=null)send(c,s,message,r)
+                    if(message!=null){send(c,s,message,r);Windows.job(c)}
                 }catch(_:Exception){
                     if(!r.optBoolean("retried"))r.put("retried",true).put("due",now+600000L)
                     else{r.put("done",true).put("due",0);send(c,s,"Не удалось проверить прогноз после повторной попытки.",r)}
@@ -166,10 +173,11 @@ object Desk {
         }
         schedule(c,s)
         val power=c.getSystemService(BatteryManager::class.java)
+        Windows.update(c,s)
         Routines.tick(c,s,day,hour*60+cal.get(Calendar.MINUTE),power.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),power.isCharging)
         val start=s.optInt("from",9)
         val end=s.optInt("until",21)
-        if(!s.optBoolean("proactive",true))return
+        if(!s.optBoolean("proactive",true)||!budget(s))return
         if(due.isNotEmpty()){s.put("last",now);save(c,s);return}
         if(!PromptPolicy.canAsk(hour,start,end,now,s.optLong("last"),s.optInt("gap",4)))return
         val battery=c.getSystemService(BatteryManager::class.java)
@@ -179,8 +187,29 @@ object Desk {
         val name=s.optString("name").takeIf{it.isNotBlank()}?.let{it+", "} ?: ""
         val todo=open.filter{it.optString("kind") in listOf("Покупка","Привычка","Задача")}
         val stale=todo.firstOrNull{it.optString("kind")=="Задача" && it.optLong("created",now)<now-7*86400000L && !it.optBoolean("reviewed")}
+        val tomorrow=Calendar.getInstance().apply{add(Calendar.DAY_OF_YEAR,1);set(Calendar.HOUR_OF_DAY,5);set(Calendar.MINUTE,0)}
+        val early=if(s.optBoolean("earlyAlarm")&&hour==end-1&&s.optInt("earlyDay")!=day) (0..3).firstNotNullOfOrNull{Devices.nextEvent(c,tomorrow.timeInMillis+it*3600000L)} else null
+        val rain=s.optString("rainCity")
+        if(s.optBoolean("rainAlerts")&&rain.isNotBlank()&&s.optInt("rainDay")!=day){
+            s.put("rainDay",day)
+            save(c,s)
+            network.execute{
+                val report=runCatching{Ambient.check(c,s,JSONObject().put("job","rain").put("city",rain))}.getOrNull()
+                queue.execute{
+                    val latest=load(c)
+                    val time=System.currentTimeMillis()
+                    if(report!=null&&latest.optBoolean("active")&&latest.optBoolean("rainAlerts")&&latest.optBoolean("proactive",true)&&latest.optString("rainCity")==rain&&budget(latest)&&PromptPolicy.canAsk(Calendar.getInstance().get(Calendar.HOUR_OF_DAY),latest.optInt("from",9),latest.optInt("until",21),time,latest.optLong("last"),latest.optInt("gap",4))){
+                        count(latest);latest.put("last",time)
+                        send(c,latest,"$report. Возможны осадки. Напомнить про зонт через 15 минут?")
+                    }
+                }
+            }
+            return
+        }
         val summaryKey=if(hour==start)"morning" else "evening"
         when{
+            early!=null->{s.put("earlyDay",day);send(c,s,"Завтра рано утром $early. Проверьте будильник перед сном.")}
+            s.optBoolean("focusTasks")&&stale!=null->{stale.put("reviewed",true);send(c,s,"Уже неделю открыта задача «"+stale.optString("text")+"». Хотите разбить её на короткие шаги?")}
             s.optBoolean("weekly") && cal.get(Calendar.DAY_OF_WEEK)==Calendar.SUNDAY && hour>=end-3 && s.optInt("week")!=day->{
                 s.put("week",day)
                 val completed=items(s).count{it.optString("kind")=="Задача" && it.optBoolean("done") && it.optLong("completed")>now-604800000L}
@@ -217,6 +246,7 @@ object Desk {
             }
             else -> return
         }
+        count(s)
         s.put("last",now)
         save(c,s)
     }
@@ -261,7 +291,7 @@ object Desk {
                 val due=System.currentTimeMillis()+delay
                 if(delay<1)"Укажите время больше нуля."
                 else{
-                    val text=match?.second.orEmpty().ifBlank{item?.getString("text")?:first.substringBefore(". Напомнить")}
+                    val text=match?.second.orEmpty().ifBlank{item?.getString("text")?:if(first.endsWith("про зонт через 15 минут?"))"Возьмите зонт перед выходом" else first.substringBefore(". Напомнить")}
                     if(item!=null && !item.optBoolean("daily") && !t.optBoolean("closed") && match?.second.isNullOrBlank()){
                         item.put("due",due).put("done",false)
                     }else create(s,"Напоминание",text,due)

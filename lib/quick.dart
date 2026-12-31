@@ -8,6 +8,8 @@ import 'router.dart' show Json, valid;
       .trim()
       .replaceFirst(RegExp(r'^(?:атлас[, ]+)?(?:пожалуйста[, ]+)?'), '')
       .replaceFirst(RegExp(r'[.!]$'), '');
+  final advanced = phoneCommand(q, raw.trim(), DateTime.now());
+  if (advanced != null) return advanced;
   final task = backgroundJob(q);
   if (task != null) return ('agent_job', task);
   for (final (pattern, name, key) in [
@@ -394,4 +396,109 @@ String untilDate(String raw, DateTime now) {
       : days < 0
       ? 'Дней с этой даты — ${-days}'
       : 'Осталось дней — $days';
+}
+
+(String, Json)? phoneCommand(String q, String raw, DateTime now) {
+  const simple = {
+    'где я оставил машину': 'parking',
+    'где моя машина': 'parking',
+    'запомни где я припарковался': 'park',
+    'запомни, где я припарковался': 'park',
+    'запомни парковку': 'park',
+    'включи режим кино': 'cinema',
+    'режим кино': 'cinema',
+    'что я пропустил': 'notifications',
+    'кто мне чаще всего звонит': 'frequent_callers',
+    'очисти старые скриншоты': 'old_captures',
+    'сколько я сегодня сидел в телефоне': 'screen_today',
+    'покажи экранное время': 'screen_today',
+    'какие приложения я редко использую': 'rare_apps',
+    'покажи последний пропущенный звонок': 'missed_one',
+    'сделай коллаж': 'collage',
+    'прочитай новые сообщения': 'read_new',
+    'покажи расход интернета': 'traffic_today',
+  };
+  final action = simple[q];
+  if (action != null) return (action, {});
+  final wake = RegExp(
+    r'^разбуди меня через (два|один|три|четыре|пять|шесть|семь|восемь|\d+) (час(?:а|ов)?|минут[уы]?)$',
+  ).firstMatch(q);
+  if (wake != null) {
+    final amount =
+        int.tryParse(wake[1]!) ??
+        [
+          '',
+          'один',
+          'два',
+          'три',
+          'четыре',
+          'пять',
+          'шесть',
+          'семь',
+          'восемь',
+        ].indexOf(wake[1]!);
+    final minutes = amount * (wake[2]!.startsWith('час') ? 60 : 1);
+    if (minutes < 1 || minutes >= 1440) return null;
+    final at = now.add(Duration(minutes: minutes));
+    return ('alarm', {'hour': at.hour, 'minute': at.minute});
+  }
+  final match = RegExp(r'^найди (?:фото|фотографию) (.{1,160})$').firstMatch(q);
+  if (match != null) return ('photo_match', {'query': match[1]!});
+  if (RegExp('^(?:отправь мо[её] местоположение|поделись местоположением)')
+      .hasMatch(q)) {
+    return ('send_position', {});
+  }
+  final qr = RegExp(
+    r'создай qr[- ]?код(?: для| из)?[: ]+(.{1,180})$',
+    caseSensitive: false,
+  ).firstMatch(raw);
+  if (qr != null && q.startsWith('создай qr')) {
+    return ('qr_create', {'text': qr[1]!});
+  }
+  final home = RegExp(
+    r'^напомни(?: мне)?(?:,? когда я буду дома| дома)[,: ]+(.{1,140})$',
+  ).firstMatch(q);
+  if (home != null) return ('home_note', {'text': home[1]!});
+  final charge = RegExp(r'^следи за зарядкой(?: до (\d{1,3}) ?%?)?$')
+      .firstMatch(q);
+  if (charge != null) {
+    final v = int.parse(charge[1] ?? '80');
+    if (v > 0 && v <= 100) return ('charge_watch', {'percent': v});
+  }
+  if (q.contains('стоимость поездки')) {
+    final numbers = RegExp(r'\d+(?:[.,]\d+)?')
+        .allMatches(q)
+        .map((m) => double.parse(m[0]!.replaceAll(',', '.')))
+        .toList();
+    if (numbers.length == 3) {
+      return (
+        'trip_cost',
+        {'km': numbers[0], 'litres': numbers[1], 'price': numbers[2]},
+      );
+    }
+  }
+  final go = RegExp(
+    r'^когда (?:мне )?выходить.*?(\d\d?:\d\d).*?(\d+) мин(?:ут[ы]?)?(?:.*?(\d+) мин(?:ут[ы]?)?)?$',
+  ).firstMatch(q);
+  if (go != null) {
+    final args = <String, dynamic>{
+      'arrival': go[1],
+      'ride': int.parse(go[2]!),
+      'reserve': int.parse(go[3] ?? '0'),
+    };
+    if (valid('leave_time', args)) return ('leave_time', args);
+  }
+  return null;
+}
+
+String leaveAt(Json a) {
+  final match = RegExp(r'^([01]?\d|2[0-3]):([0-5]\d)$')
+      .firstMatch(a['arrival']);
+  if (match == null) return 'Укажите время прибытия в формате ЧЧ:ММ.';
+  final n =
+      int.parse(match[1]!) * 60 +
+      int.parse(match[2]!) -
+      (a['ride'] as int) -
+      (a['reserve'] as int);
+  return 'Выйти в ${(n % 1440 ~/ 60).toString().padLeft(2, '0')}:${(n % 60).toString().padLeft(2, '0')}${n < 0 ? ' накануне.' : '.'}';
 }

@@ -1,3 +1,4 @@
+import 'package:jarvis/studio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'dart:convert';
@@ -79,6 +80,9 @@ void main() {
     final font = FontLoader('Inter')
       ..addFont(rootBundle.load('assets/Inter.ttf'));
     await t.runAsync(font.load);
+    final fixed = FontLoader('monospace')
+      ..addFont(rootBundle.load('assets/Nunito.ttf'));
+    await t.runAsync(fixed.load);
     final rounded = FontLoader('Nunito')
       ..addFont(rootBundle.load('assets/Nunito.ttf'));
     await t.runAsync(rounded.load);
@@ -330,5 +334,34 @@ void main() {
     await tap('Что нового');
     await tap('Позже');
     expect(await decision, isFalse);
+    await settle();
+    nav.push(MaterialPageRoute(builder: (_) => Studio(home.personal)));
+    await settle();
+    expect(find.text('Студия'), findsOneWidget);
+    await t.tap(find.text('Ядро'));
+    await settle();
+    await snap('Studio50');
+    await t.tap(find.text('Нейроны'));
+    await settle();
+    await snap('Neural50');
+    await tap('Металл');
+    await settle();
+    await t.drag(find.byType(ListView).last, const Offset(0, -510));
+    await settle();
+    await snap('Palette50');
+    nav.pop();
+    await settle();
+    home.rows.clear();
+    home.add(<String, dynamic>{
+      'role': 'user',
+      'text': 'Сравни две поездки на машине',
+    });
+    home.add(<String, dynamic>{
+      'role': 'assistant',
+      'text': '## Расходы на топливо\nПри расходе 7 л на 100 км и цене 65 ₽ за литр получается\n\nМаршрут | Литры | Стоимость\n---|---|---\n120 км | 8,4 | 546 ₽\n200 км | 14 | 910 ₽\n\n**Разница — 364 ₽.**\n\n```dart\nfinal cost = km * 7 * 65 / 100;\n```',
+    });
+    home.latest = null;
+    await settle();
+    await snap('Tables50');
   });
 }

@@ -1,3 +1,4 @@
+import 'answer.dart';
 import 'message_text.dart';
 
 import 'dart:async';
@@ -127,13 +128,16 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
                     ),
                   if (state == Phase.working)
                     CustomPaint(painter: _Rings(-p * 2, widget.compact)),
-                  if (state == Phase.thinking)
+                  if (state == Phase.thinking) ...[
                     CustomPaint(painter: _Rings(p, widget.compact)),
+                    CustomPaint(painter: _Rings(-p * 2, widget.compact)),
+                  ],
                   if (widget.compact && power < .001 && state == Phase.idle)
                     widget.look.apply(
                       CustomPaint(
                         painter: Field(
                           const AlwaysStoppedAnimation(0.0),
+                          look: widget.look,
                           shape: widget.look.shape,
                           intensity: widget.look.intensity,
                         ),
@@ -254,7 +258,7 @@ class _WordAnswerState extends State<WordAnswer> {
 
   @override
   Widget build(BuildContext context) => end >= widget.text.length
-      ? messageText(widget.text, selectable: true, style: widget.style)
+      ? Answer(widget.text, selectable: true, style: widget.style)
       : GestureDetector(
           onTap: () {
             timer?.cancel();

@@ -1,4 +1,6 @@
+import 'answer.dart';
 import 'agent.dart';
+import 'studio.dart';
 import 'chat42.dart';
 import 'chat41.dart';
 import 'plans.dart';
@@ -40,7 +42,13 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final prefs = await SharedPreferences.getInstance();
-  accentIndex.value = Personal(prefs.getString(Personal.key)).look.tint;
+  unawaited(
+    applyAppearance(
+      Personal(prefs.getString(Personal.key)),
+      audible:
+          prefs.getBool('muted') != true && prefs.getBool('effects') != false,
+    ),
+  );
   wakeEnabled.value = prefs.getBool('wake') ?? false;
   final mode = prefs.getString('appearance') ?? 'system';
   dark.value = mode == 'system'
@@ -89,7 +97,13 @@ class Atlas extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([dark, accentIndex]),
+    listenable: Listenable.merge([
+      dark,
+      accentIndex,
+      customColor,
+      trueBlack,
+      typeChoice,
+    ]),
     builder: (_, child) => MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Атлас',
@@ -100,7 +114,7 @@ class Atlas extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         brightness: dark.value ? Brightness.dark : Brightness.light,
-        fontFamily: 'Inter',
+        fontFamily: ['Inter', 'Nunito', 'sans-serif'][typeChoice.value],
         textTheme: const TextTheme(
           bodyMedium: TextStyle(letterSpacing: -.26, height: 1.36),
           bodyLarge: AtlasType.body,
@@ -245,6 +259,12 @@ class _HomeState extends State<Home>
       if (dialogue && playing != null) endDialogue();
       await stop();
     }
+    unawaited(applyAppearance(personal, audible: speak && effects));
+    if (!speak) {
+      try {
+        await phone.invokeMethod('stopInbox');
+      } catch (_) {}
+    }
     await widget.prefs.setBool('muted', !speak);
   }
 
@@ -266,6 +286,7 @@ class _HomeState extends State<Home>
   Future<void> settle(double target) async {
     final shrinking = target == 0;
     if (shrinking) {
+      unawaited(cue("hide"));
       pendingTone = null;
       FocusScope.of(context).unfocus();
     }
@@ -1998,11 +2019,43 @@ class _HomeState extends State<Home>
                                         update(
                                           () => draftStyle.data['color'] = i,
                                         );
+                                        draftStyle.data.remove('rgb');
+                                        draftStyle.data.remove('secondary');
+                                        draftStyle.data['autoColor'] = false;
+                                        customColor.value = null;
                                         accentIndex.value = i;
                                         if (mounted) {
                                           setState(() {});
                                         }
                                       }),
+                                      TextButton(
+                                        onPressed: () async {
+                                          final changed =
+                                              await Navigator.push<bool>(
+                                                c,
+                                                MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      Studio(draftStyle),
+                                                ),
+                                              );
+                                          if (changed == true &&
+                                              mounted &&
+                                              c.mounted) {
+                                            update(() {});
+                                            customColor.value =
+                                                draftStyle.look.primary;
+                                            trueBlack.value =
+                                                draftStyle.data['black'] ==
+                                                true;
+                                            typeChoice.value = draftStyle.index(
+                                              'font',
+                                            );
+                                          }
+                                        },
+                                        child: const Text(
+                                          'Студия · сфера, цвета и виджеты',
+                                        ),
+                                      ),
                                       ThemePicker(
                                         mode,
                                         (v) => update(() => mode = v),
@@ -2510,7 +2563,7 @@ class _HomeState extends State<Home>
       ),
     );
     if (ok != true || !mounted) {
-      accentIndex.value = personal.look.tint;
+      unawaited(applyAppearance(personal, audible: speak && effects));
       await player?.setVolume(volume);
       return;
     }
@@ -2573,7 +2626,7 @@ class _HomeState extends State<Home>
         await widget.prefs.remove(key);
       }
       personal = Personal();
-      accentIndex.value = 0;
+      unawaited(applyAppearance(personal, audible: speak && effects));
       final book = memory;
       if (book != null) {
         await saveMemory(
@@ -2603,7 +2656,7 @@ class _HomeState extends State<Home>
       return;
     }
     if (!await widget.prefs.setString(Personal.key, draftStyle.encode())) {
-      accentIndex.value = personal.look.tint;
+      unawaited(applyAppearance(personal, audible: speak && effects));
       notify('Не удалось сохранить персонализацию');
       return;
     }
@@ -2611,7 +2664,7 @@ class _HomeState extends State<Home>
     if (overlay) {
       settle(resting);
     }
-    accentIndex.value = personal.look.tint;
+    unawaited(applyAppearance(personal, audible: speak && sounds));
     await widget.prefs.setDouble('volume', level);
     await widget.prefs.setString('appearance', mode);
     wakeEnabled.value = listenForAtlas;
@@ -2914,6 +2967,11 @@ class _HomeState extends State<Home>
   }) async {
     if (!mounted) return 'Отменено';
     if ({
+      'send_position',
+      'old_captures',
+      'cinema',
+      'read_new',
+      'park',
       'answer_call',
       'export_vcf',
       'recorder',
@@ -2960,6 +3018,11 @@ class _HomeState extends State<Home>
       };
     }
     final detail = switch (name) {
+      'old_captures' => 'До 50 скриншотов старше 30 дней. Подтвердите перенос в корзину в Android.',
+      'send_position' => 'Выберите приложение и получателя в Android. Проверьте адресата перед отправкой.',
+      'read_new' => 'Прочитать доступные уведомления голосом устройства без отправки в OpenRouter.',
+      'cinema' =>
+        'Яркость 16%, громкость 20%. Повтор команды вернёт исходные значения.',
       'agent_job' =>
         '${a["delay"]} мин · ${const {"rain": "Предупредить об осадках", "weather": "Погода", "battery": "Заряд", "summary": "Сводка"}[a["mode"]]} ${a["city"]}',
       'ocr_copy' => 'Отправить выбранный снимок в OpenRouter и скопировать распознанный текст',
@@ -3065,6 +3128,24 @@ class _HomeState extends State<Home>
         if (yes != true || !mounted) return finish('Отменено пользователем');
       }
       if (localOutputs.contains(name)) localMessages = true;
+      if (name == 'trip_cost') {
+        return finish(
+          'Топливо · ${(a["km"] * a["litres"] * a["price"] / 100).toStringAsFixed(2)} ₽',
+        );
+      }
+      if (name == 'leave_time') return finish(leaveAt(a));
+      if (name == 'read_new') {
+        if (!speak) return finish('Сначала включите звук.');
+        return finish(
+          await phone.invokeMethod<String>('speakInbox') ??
+              'Нет новых сообщений.',
+        );
+      }
+      if (name == 'old_captures') {
+        final grant = await phone.invokeMethod<String>('grant', 'pictures');
+        if (grant != 'ok') return finish('Нет разрешения на чтение фото.');
+      }
+      if (!mounted) return finish('Отменено');
       if (name == 'agent_job' &&
           ['weather', 'rain'].contains(a['mode']) &&
           (a['city'] as String).trim().isEmpty) {
@@ -3446,6 +3527,7 @@ class _HomeState extends State<Home>
   Future<void> send() async {
     if (busy || listening || picking || clearing || editing) return;
     if (attaching) showTray(false);
+    final additions = List<Json>.of(extraFiles);
     final document = file;
     final image = photo;
     final wasFrame = reviewFrame;
@@ -3457,6 +3539,21 @@ class _HomeState extends State<Home>
         ? 'Что на фото?'
         : '';
     if (question.isEmpty) return;
+    if (image == null && document == null && interpreting == null) {
+      final ask = {
+        'создай qr-код': 'Какой текст или ссылку записать в код?',
+        'создай qr код': 'Какой текст или ссылку записать в код?',
+        'вычисли стоимость поездки': 'Добавьте расстояние в км, расход на 100 км и цену литра. Например 120 км, 7 л, 65 ₽.',
+        'когда мне выходить': 'Укажите время прибытия, время в пути и запас. Например к 09:20, дорога 40 минут, запас 15 минут.',
+        'напомни, когда я буду дома': 'Что напомнить по возвращении домой?',
+      }[question.toLowerCase().replaceAll('?', '')];
+      if (ask != null) {
+        input.text = '${question.replaceAll('?', '')} ';
+        input.selection = TextSelection.collapsed(offset: input.text.length);
+        notify(ask);
+        return;
+      }
+    }
     if (interpreting != null &&
         RegExp(
           r'^(стоп|хватит|заверши перевод)[.!]?$',
@@ -3512,7 +3609,11 @@ class _HomeState extends State<Home>
         );
         return;
       }
-      outgoing = quickCommand(question)?.$1 == 'share_document'
+      outgoing =
+          {
+            'share_document',
+            'send_position',
+          }.contains(quickCommand(question)?.$1)
           ? null
           : delivery(question, previous: lastDelivery, choose: true);
       if (outgoing != null && outgoing.app.isEmpty) {
@@ -3617,7 +3718,10 @@ class _HomeState extends State<Home>
         : null;
     if (!mounted) return;
     final temporaryRequest = Memory.temporary(question) != null;
-    final scan = image != null && quickCommand(question)?.$1 == 'read_qr';
+    final scan =
+        additions.isEmpty &&
+        image != null &&
+        quickCommand(question)?.$1 == 'read_qr';
     final direct = interpreting != null
         ? null
         : scan
@@ -3658,6 +3762,7 @@ class _HomeState extends State<Home>
     reviewFrame = false;
     photo = null;
     file = null;
+    extraFiles.clear();
     attaching = false;
     add({
       'role': 'user',
@@ -3665,6 +3770,7 @@ class _HomeState extends State<Home>
       if (interpreting != null || temporaryRequest || localMessages)
         'skipHistory': true,
       'image': image,
+      if (additions.isNotEmpty) 'extras': additions,
       'quote': ?citation,
       if (document != null && !document.containsKey('audio'))
         'document': document,
@@ -3769,6 +3875,7 @@ class _HomeState extends State<Home>
               contextual,
               image,
               document: document?['text'],
+              additional: additions,
               media: document,
             );
       if (!mounted) return;
@@ -3851,6 +3958,9 @@ class _HomeState extends State<Home>
         quote = citation;
         file = document;
         photo = image;
+        extraFiles
+          ..clear()
+          ..addAll(additions);
         reviewFrame = wasFrame;
         if (input.text.trim().isEmpty) input.text = question;
       }
@@ -4024,6 +4134,48 @@ class _HomeState extends State<Home>
           640;
   Widget titleBar() {
     final compact = rows.isNotEmpty || smallSphere;
+    if (dialogue && personal.data['island'] == true) {
+      return Expanded(
+        child: Center(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 320),
+            width: listening ? 155 : 188,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: Colors.black,
+              borderRadius: BorderRadius.circular(26),
+            ),
+            child: Row(
+              children: [
+                SizedBox.square(
+                  dimension: 41,
+                  child: Pulse(
+                    phase,
+                    amplitude,
+                    tapSphere,
+                    toggleDialogue,
+                    look: activeLook,
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    listening
+                        ? 'Слушаю'
+                        : playing != null
+                        ? 'Говорю'
+                        : 'Думаю…',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final label = switch (phase) {
       Phase.listening => 'Слушаю…',
       Phase.thinking => activity,
@@ -4043,7 +4195,10 @@ class _HomeState extends State<Home>
         children: [
           SizedBox.square(
             key: headKey,
-            dimension: compact ? 46 : 0,
+            dimension:
+                compact && !(rows.isNotEmpty && personal.data['noOrb'] == true)
+                ? 46
+                : 0,
             child: compact
                 ? AnimatedBuilder(
                     animation: flight,
@@ -4226,6 +4381,7 @@ class _HomeState extends State<Home>
         ...rows.skip(max(0, rows.length - 150)),
       ])
         Map.of(r)
+          ..remove('extras')
           ..remove('image')
           ..remove('document'),
     ]);
@@ -4280,7 +4436,23 @@ class _HomeState extends State<Home>
       }
     } catch (_) {}
     if (rows.isNotEmpty) bottom();
+    WidgetsBinding.instance.addPostFrameCallback((_) => shortcut());
     phone.setMethodCallHandler((call) async {
+      if (call.method == 'shortcut') {
+        await shortcut();
+        return;
+      }
+      if (call.method == 'dropped' &&
+          mounted &&
+          !busy &&
+          !editing &&
+          !listening) {
+        for (final bytes in (call.arguments as List).cast<Uint8List>()) {
+          final jpg = await phone.invokeMethod<Uint8List>('jpeg', bytes);
+          if (mounted && jpg != null) attachItem(bytes: jpg);
+        }
+        return;
+      }
       if (!mounted) return;
       if (call.method == 'overlay') {
         Navigator.of(context).popUntil((route) => route.isFirst);
@@ -4295,6 +4467,10 @@ class _HomeState extends State<Home>
             await heardWake(call.arguments.toString());
           }
         }
+        return;
+      }
+      if (call.method == 'bands') {
+        spectrum.value = (call.arguments as List).cast<double>();
         return;
       }
       if (!listening) return;
@@ -4318,6 +4494,7 @@ class _HomeState extends State<Home>
           }
           if (call.method == 'final') {
             setState(() => listening = false);
+            unawaited(cue('heard'));
             if ((dialogue ||
                     (autoSend &&
                         !reviewFrame &&
@@ -4422,6 +4599,7 @@ class _HomeState extends State<Home>
       await stop();
       return;
     }
+    unawaited(cue("wake"));
     final command = text.substring(5).trim();
     if (command.isEmpty) {
       await dictate();
@@ -4452,6 +4630,13 @@ class _HomeState extends State<Home>
     });
     try {
       await cues?.stop();
+      if (personal.enabled('listen') && effects && speak) {
+        cues ??= AudioPlayer();
+        try {
+          await personal.play(cues!, 'listen');
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+      }
       if (!mounted || !listening) return;
       await phone.invokeMethod('dictate', offline);
     } catch (_) {
@@ -4492,7 +4677,93 @@ class _HomeState extends State<Home>
     }
   }
 
+  final extraFiles = <Json>[];
+  void attachItem({Uint8List? bytes, Map<String, String>? doc}) {
+    if ((file?.containsKey('audio') == true ||
+            doc?.containsKey('audio') == true) &&
+        (file != null || photo != null)) {
+      notify('Аудиозапись отправляется отдельно');
+      return;
+    }
+    if (extraFiles.length >= 4) {
+      notify('До пяти вложений за раз');
+      return;
+    }
+    final size =
+        (bytes?.length ?? 0) +
+        (photo?.length ?? 0) +
+        (doc?.toString().length ?? 0) +
+        (file?.toString().length ?? 0) +
+        extraFiles.fold<int>(
+          0,
+          (n, e) =>
+              n +
+              (e['image'] as Uint8List? ?? Uint8List(0)).length +
+              (e['doc']?.toString().length ?? 0),
+        );
+    if (size > 12000000) {
+      notify('Выберите вложения общим размером до 12 МБ');
+      return;
+    }
+    setState(() {
+      if (photo != null || file != null) {
+        extraFiles.add({'image': photo, 'doc': file});
+      }
+      file = doc;
+      photo = bytes;
+      reviewFrame = false;
+    });
+  }
+
+  void removeCurrent() {
+    setState(() {
+      if (extraFiles.isEmpty) {
+        file = null;
+        photo = null;
+      } else {
+        final last = extraFiles.removeLast();
+        file = last['doc'];
+        photo = last['image'];
+      }
+    });
+  }
+
   bool reviewFrame = false;
+  Future<void> shortcut() async {
+    try {
+      final id = await phone.invokeMethod<int>('shortcut');
+      if (id == null ||
+          id < 0 ||
+          !mounted ||
+          editing ||
+          busy ||
+          introPending ||
+          listening ||
+          dialogue ||
+          input.text.isNotEmpty) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 330));
+      if (!mounted || busy || editing || !foreground) return;
+      switch (id) {
+        case 0:
+          await dictate();
+        case 1:
+          await openDesk();
+        case 2:
+          await openPanel(true);
+        case 3:
+          await pick(ImageSource.camera);
+        case 4:
+          await pick(ImageSource.gallery);
+        case 5:
+          await pick();
+        case 6:
+          input.text = 'Агент, ';
+      }
+    } catch (_) {}
+  }
+
   Future<void> pick([ImageSource? source]) async {
     if (picking || busy || listening || clearing || dialogue) return;
     if (attaching) showTray(false);
@@ -4506,12 +4777,23 @@ class _HomeState extends State<Home>
           'document',
         );
         if (selected != null && mounted) {
-          setState(() {
-            photo = null;
-            file = selected;
-            reviewFrame = false;
-          });
+          attachItem(doc: selected);
         }
+        return;
+      }
+      if (source == ImageSource.gallery) {
+        final selected = await ImagePicker().pickMultiImage(
+          maxWidth: 1280,
+          maxHeight: 1280,
+          imageQuality: 91,
+        );
+        for (final item in selected.take(5)) {
+          final original = await item.readAsBytes();
+          if (original.length > 18000000) continue;
+          final jpg = await phone.invokeMethod<Uint8List>('jpeg', original);
+          if (mounted && jpg != null) attachItem(bytes: jpg);
+        }
+        if (selected.length > 5) notify('Можно отправить до пяти вложений.');
         return;
       }
       final f = await ImagePicker().pickImage(
@@ -4535,11 +4817,7 @@ class _HomeState extends State<Home>
         return;
       }
       if (mounted) {
-        setState(() {
-          file = null;
-          photo = bytes;
-          reviewFrame = false;
-        });
+        attachItem(bytes: bytes);
       }
     } catch (e) {
       if (mounted) {
@@ -4609,6 +4887,7 @@ class _HomeState extends State<Home>
         draft = '';
         photo = null;
         file = null;
+        extraFiles.clear();
         attaching = false;
         notice = null;
       });
@@ -4621,89 +4900,98 @@ class _HomeState extends State<Home>
     }
   }
 
-  Widget welcome() => LayoutBuilder(
-    builder: (c, box) {
-      final small = smallSphere;
-      return SingleChildScrollView(
-        physics: BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: box.maxHeight),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (!small)
-                SizedBox.square(
-                  key: bigKey,
-                  dimension: min(box.maxHeight * .41, 267),
-                  child: Tilt(
-                    sharedOrb(
-                      Pulse(
-                        phase,
-                        amplitude,
-                        tapSphere,
-                        toggleDialogue,
-                        look: activeLook,
-                      ),
-                      activeLook,
-                    ),
-                  ),
-                ),
-              Text('Чем помочь?', style: AtlasType.display),
-              if (keyValue.isEmpty)
-                Press(
-                  () => connect(context),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Mark(I.lock, color: blue, size: 17),
-                      SizedBox(width: 7),
-                      Text(
-                        'Подключить OpenRouter',
-                        style: AtlasType.action.copyWith(color: blue),
-                      ),
-                    ],
-                  ),
-                )
-              else if (!small)
-                Padding(
-                  padding: EdgeInsets.only(top: 8, bottom: 13),
-                  child: Text(
-                    'Коснитесь сферы, чтобы говорить',
-                    style: TextStyle(color: muted, fontSize: 15),
-                  ),
-                ),
-              SizedBox(height: small ? 8 : 24),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20),
-                child: LayoutBuilder(
-                  builder: (c, b) => Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      for (final (i, entry) in personal.home(deck).indexed)
-                        SizedBox(
-                          width: (b.maxWidth - 12) / 2,
-                          child: SuggestionCard(
-                            key: ValueKey('$deck/$i'),
-                            entry: entry,
-                            index: i,
-                            onTap: () {
-                              input.text = entry.$4;
-                            },
+  Widget welcome() => overlay && personal.index('mini') != 0
+      ? Center(
+          child: personal.index('mini') == 2
+              ? Press(tapSphere, Mark(I.mic_fill, color: blue, size: 46))
+              : Text('Атлас', style: TextStyle(fontSize: 26, color: ink)),
+        )
+      : LayoutBuilder(
+          builder: (c, box) {
+            final small = smallSphere;
+            return SingleChildScrollView(
+              physics: BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (!small)
+                      SizedBox.square(
+                        key: bigKey,
+                        dimension: min(box.maxHeight * .41, 267),
+                        child: Tilt(
+                          sharedOrb(
+                            Pulse(
+                              phase,
+                              amplitude,
+                              tapSphere,
+                              toggleDialogue,
+                              look: activeLook,
+                            ),
+                            activeLook,
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                    Text('Чем помочь?', style: AtlasType.display),
+                    if (keyValue.isEmpty)
+                      Press(
+                        () => connect(context),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Mark(I.lock, color: blue, size: 17),
+                            SizedBox(width: 7),
+                            Text(
+                              'Подключить OpenRouter',
+                              style: AtlasType.action.copyWith(color: blue),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (!small)
+                      Padding(
+                        padding: EdgeInsets.only(top: 8, bottom: 13),
+                        child: Text(
+                          'Коснитесь сферы, чтобы говорить',
+                          style: TextStyle(color: muted, fontSize: 15),
+                        ),
+                      ),
+                    SizedBox(height: small ? 8 : 24),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 20),
+                      child: LayoutBuilder(
+                        builder: (c, b) => Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [
+                            for (final (i, entry)
+                                in personal.home(deck).indexed)
+                              SizedBox(
+                                width: (b.maxWidth - 12) / 2,
+                                child: SuggestionCard(
+                                  key: ValueKey('$deck/$i'),
+                                  entry: entry,
+                                  index: i,
+                                  onTap: () {
+                                    input.text = entry.$4;
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 14),
+                  ],
                 ),
               ),
-              SizedBox(height: 14),
-            ],
-          ),
-        ),
-      );
-    },
-  );
+            );
+          },
+        );
   final deleting = <Json>{};
   Future<void> openShelf() async {
     changeMenu(false);
@@ -4826,6 +5114,17 @@ class _HomeState extends State<Home>
                     ],
                   ),
                 ),
+              for (final extra in row['extras'] ?? [])
+                if (extra['image'] != null)
+                  ChatPhoto(extra['image'])
+                else
+                  TextButton(
+                    onPressed: () => showDocument(context, extra['doc']),
+                    child: Text(
+                      extra['doc']['name'],
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ),
               if (row['image'] != null) ChatPhoto(row['image']),
               messageText(
                 text,
@@ -4877,7 +5176,7 @@ class _HomeState extends State<Home>
             !MediaQuery.accessibleNavigationOf(context))
           WordAnswer(text, AtlasType.message, onStep: followAnswer)
         else
-          messageText(text, selectable: true, style: AtlasType.message),
+          Answer(text, selectable: true, style: AtlasType.message),
         if (identical(previewRow, row) && pendingDelivery != null)
           deliveryButtons(),
         Sources(text),
@@ -5084,7 +5383,9 @@ class _HomeState extends State<Home>
                             36 * ((1 - amount) / (1 - resting)).clamp(0, 1),
                           ),
                         ),
-                        child: DecoratedBox(
+                        child: BackdropScene(
+                          style: personal,
+                          mini: overlay,
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
@@ -5305,6 +5606,49 @@ class _HomeState extends State<Home>
                                                     child:
                                                         CupertinoActivityIndicator(),
                                                   ),
+                                                if (extraFiles.isNotEmpty &&
+                                                    !attaching)
+                                                  SizedBox(
+                                                    height: 49,
+                                                    child: ListView(
+                                                      scrollDirection:
+                                                          Axis.horizontal,
+                                                      children: [
+                                                        for (final (i, e)
+                                                            in extraFiles
+                                                                .indexed)
+                                                          Padding(
+                                                            padding:
+                                                                const EdgeInsets.only(
+                                                                  left: 12,
+                                                                ),
+                                                            child: InputChip(
+                                                              label:
+                                                                  e['image'] !=
+                                                                      null
+                                                                  ? Image.memory(
+                                                                      e['image'],
+                                                                      width: 38,
+                                                                      height:
+                                                                          31,
+                                                                      fit: BoxFit
+                                                                          .cover,
+                                                                    )
+                                                                  : Text(
+                                                                      e['doc']['name'],
+                                                                    ),
+                                                              onDeleted: () =>
+                                                                  setState(
+                                                                    () => extraFiles
+                                                                        .removeAt(
+                                                                          i,
+                                                                        ),
+                                                                  ),
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
                                                 if (file != null && !attaching)
                                                   PopIn(
                                                     child: Padding(
@@ -5348,9 +5692,7 @@ class _HomeState extends State<Home>
                                                           iconTap(
                                                             'Убрать файл',
                                                             I.xmark_circle,
-                                                            () => setState(
-                                                              () => file = null,
-                                                            ),
+                                                            removeCurrent,
                                                           ),
                                                         ],
                                                       ),
@@ -5376,7 +5718,7 @@ class _HomeState extends State<Home>
                                                         'Убрать фото',
                                                         I.xmark_circle,
                                                         () => setState(() {
-                                                          photo = null;
+                                                          removeCurrent();
                                                           reviewFrame = false;
                                                         }),
                                                       ),

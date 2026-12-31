@@ -22,7 +22,8 @@ class Messages:NotificationListenerService(){
             val now=System.currentTimeMillis()
             if(now-s.optLong("earTime")<12*3600000L)return@runCatching
             if(!PromptPolicy.canAsk(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),s.optInt("from",9),s.optInt("until",21),now,s.optLong("last"),s.optInt("gap",4)))return@runCatching
-            s.put("last",now).put("earTime",now)
+            if(!Desk.budget(s))return@runCatching
+            Desk.count(s);s.put("last",now).put("earTime",now)
             Desk.send(c,s,"Судя по уведомлению телефона, у наушников осталось $percent% заряда. Пора зарядить?")
         }}
     }

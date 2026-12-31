@@ -40,6 +40,23 @@ const vl = 'nvidia/nemotron-3.5-super-vl:free',
     fast = 'nvidia/nemotron-3.5-lightning:free',
     fish = 'fish-audio/s2.1-pro-free:free';
 const localOutputs = {
+  'park',
+  'parking',
+  'cinema',
+  'frequent_callers',
+  'old_captures',
+  'screen_today',
+  'rare_apps',
+  'home_note',
+  'charge_watch',
+  'send_position',
+  'missed_one',
+  'collage',
+  'qr_create',
+  'trip_cost',
+  'leave_time',
+  'read_new',
+  'traffic_today',
   'answer_call',
   'last_contact_call',
   'storage_report',
@@ -66,6 +83,23 @@ const localOutputs = {
   'notifications',
 };
 const labels = {
+  'park': 'Сохранить парковку',
+  'parking': 'Найти машину',
+  'cinema': 'Режим кино',
+  'frequent_callers': 'Частые входящие звонки',
+  'old_captures': 'Старые скриншоты в корзину',
+  'screen_today': 'Экранное время',
+  'rare_apps': 'Редко используемые приложения',
+  'home_note': 'Напомнить дома',
+  'charge_watch': 'Следить за зарядкой',
+  'send_position': 'Поделиться местоположением',
+  'missed_one': 'Последний пропущенный звонок',
+  'collage': 'Коллаж из фото',
+  'qr_create': 'Создать QR-код',
+  'trip_cost': 'Стоимость поездки',
+  'leave_time': 'Время выхода',
+  'read_new': 'Прочитать новые сообщения',
+  'traffic_today': 'Расход интернета',
   'agent_job': 'Фоновое задание',
   'answer_call': 'Принять звонок',
   'last_contact_call': 'Последний звонок с контактом',
@@ -179,6 +213,33 @@ const bound = {
   'maximum': 1000000000,
 };
 const specs = <String, Json>{
+  'park': {},
+  'parking': {},
+  'cinema': {},
+  'frequent_callers': {},
+  'old_captures': {},
+  'screen_today': {},
+  'rare_apps': {},
+  'home_note': {'text': shortText},
+  'charge_watch': {
+    'percent': {'type': 'integer', 'minimum': 1, 'maximum': 100},
+  },
+  'send_position': {},
+  'missed_one': {},
+  'collage': {},
+  'qr_create': {'text': shortText},
+  'trip_cost': {
+    'km': {'type': 'number', 'minimum': 0},
+    'litres': {'type': 'number', 'minimum': 0},
+    'price': {'type': 'number', 'minimum': 0},
+  },
+  'leave_time': {
+    'arrival': shortText,
+    'ride': {'type': 'integer', 'minimum': 1, 'maximum': 1440},
+    'reserve': {'type': 'integer', 'minimum': 0, 'maximum': 240},
+  },
+  'read_new': {},
+  'traffic_today': {},
   'agent_job': {
     'mode': {
       'type': 'string',
@@ -451,6 +512,24 @@ const specs = <String, Json>{
   },
 };
 const descriptions = {
+  'park': 'Сохранить парковку по запросу пользователя',
+  'parking': 'Найти машину по запросу пользователя',
+  'cinema': 'Режим кино по запросу пользователя',
+  'frequent_callers': 'Частые входящие звонки по запросу пользователя',
+  'old_captures': 'Старые скриншоты в корзину по запросу пользователя',
+  'screen_today': 'Экранное время по запросу пользователя',
+  'rare_apps': 'Редко используемые приложения по запросу пользователя',
+  'home_note': 'Напомнить дома по запросу пользователя',
+  'charge_watch': 'Следить за зарядкой по запросу пользователя',
+  'send_position': 'Поделиться местоположением по запросу пользователя',
+  'missed_one': 'Последний пропущенный звонок по запросу пользователя',
+  'collage': 'Коллаж из фото по запросу пользователя',
+  'qr_create': 'Создать QR-код по запросу пользователя',
+  'trip_cost': 'Стоимость поездки по запросу пользователя. Расход литров на 100 км и цена за литр',
+  'leave_time':
+      'Время выхода по запросу пользователя. Прибытие ЧЧ:ММ и время в минутах',
+  'read_new': 'Прочитать новые сообщения по запросу пользователя',
+  'traffic_today': 'Расход интернета по запросу пользователя',
   'agent_job': 'Проверка заряда, сводка, прогноз или осадки от 50%. Задержка в минутах. Для погоды укажи город.',
   'answer_call': 'Принять звонок по прямой команде пользователя',
   'last_contact_call':
@@ -735,6 +814,7 @@ class Router {
     Uint8List? jpeg, {
     String? document,
     Map<String, String>? media,
+    List<Json> additional = const [],
   }) async {
     if (protectedRequest(question)) return privateReply;
     var model = vl;
@@ -767,6 +847,34 @@ class Router {
                 'role': 'user',
                 'content': [
                   {'type': 'text', 'text': question},
+                  for (final e in additional) ...[
+                    if (e['image'] != null)
+                      {
+                        'type': 'image_url',
+                        'image_url': {
+                          'url':
+                              'data:image/jpeg;base64,${base64Encode(e["image"])}',
+                        },
+                      },
+                    if (e['doc'] != null) ...[
+                      {
+                        'type': 'text',
+                        'text': jsonEncode({
+                          'файл': e['doc']['name'],
+                          'данные': e['doc']['text'],
+                        }),
+                      },
+                      for (int i = 0; i < 6; i++)
+                        if (e['doc']['page$i'] != null)
+                          {
+                            'type': 'image_url',
+                            'image_url': {
+                              'url':
+                                  'data:image/jpeg;base64,${e["doc"]["page$i"]}',
+                            },
+                          },
+                    ],
+                  ],
                   if (document != null)
                     {
                       'type': 'text',

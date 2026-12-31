@@ -18,6 +18,7 @@ import java.text.SimpleDateFormat
 
 object Devices {
     fun permissions(group:String):Array<String> = when(group){
+        "pictures"->if(Build.VERSION.SDK_INT>=33)arrayOf(READ_MEDIA_IMAGES) else arrayOf(READ_EXTERNAL_STORAGE)
         "contacts"-> arrayOf(READ_CONTACTS)
         "calls"-> arrayOf(CALL_PHONE)
         "sms"->arrayOf(SEND_SMS)
@@ -120,7 +121,7 @@ object Devices {
                             s.put("active",active)
                             if(!active){Desk.clear(c,s);s.remove("topic");s.remove("key")}
                         }
-                        for(k in listOf("from","until","gap","weekly","batteryPing","taskPing","summary","follow","earbuds","agenda","proactive","name"))if(call.hasArgument(k))s.put(k,call.argument<Any>(k))
+                        for(k in listOf("from","until","gap","weekly","dailyLimit","earlyAlarm","rainCity","rainAlerts","focusTasks","batteryPing","taskPing","summary","follow","earbuds","agenda","proactive","name"))if(call.hasArgument(k))s.put(k,call.argument<Any>(k))
                         if(!s.optBoolean("follow")||!s.optBoolean("proactive",true))s.remove("topic")
                         if(call.hasArgument("key")){
                             if(str("key")!=s.optString("key"))Desk.clear(c,s)
@@ -134,7 +135,7 @@ object Devices {
                         s.put("name",str("name"))
                     }
                     "clear"->{Desk.clear(c,s);s.remove("topic");s.remove("name")}
-                    "reset"->{Desk.clear(c,s);for(k in listOf("earbuds","undo","rules","key","name","topic","follow","agenda","proactive","from","until","gap","weekly","batteryPing","taskPing","summary"))s.remove(k);s.put("active",false)}
+                    "reset"->{Desk.clear(c,s);for(k in listOf("earbuds","undo","rules","key","name","topic","follow","agenda","proactive","from","until","gap","weekly","dailyLimit","earlyAlarm","rainCity","rainAlerts","focusTasks","batteryPing","taskPing","summary"))s.remove(k);s.put("active",false)}
                     "add"-> Desk.create(s,str("kind"),str("text"),call.argument<Number>("due")?.toLong()?:0L,call.argument<Boolean>("daily")==true).also{details(it)}
                     "part"->{
                         val row=Desk.items(s).single{it.getString("id")==str("id")}
@@ -178,9 +179,10 @@ object Devices {
                     else->error("operation")
                 }
                 if(str("op")!="state"){Desk.save(c,s);Desk.schedule(c,s)}
+                Windows.update(c,s)
                 val view=JSONObject(s.toString())
                 view.optJSONArray("rules")?.let{a->for(i in 0 until a.length()){a.getJSONObject(i).remove("lat");a.getJSONObject(i).remove("lng")}}
-                view.remove("threads");view.remove("key")
+                view.remove("places");view.remove("parking");view.remove("threads");view.remove("key")
                 view.put("ai",s.optString("key").isNotEmpty())
                 view.put("allowed",Desk.enabled(c))
                 for(group in listOf("contacts","calls","sms","history","city","agenda","alerts","mic","torch"))view.put("has_"+group,has(c,group))
@@ -340,6 +342,9 @@ object Devices {
             "forecast"->{
                 val place=get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=ru&name="+Uri.encode(str("city"))).getJSONArray("results").getJSONObject(0)
                 val data=get("https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=5&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&latitude="+place.getDouble("latitude")+"&longitude="+place.getDouble("longitude")).getJSONObject("daily")
+                val brief=place.getString("name")+" · "+data.getJSONArray("temperature_2m_max").getString(0)+" °C макс. · "+data.getJSONArray("precipitation_probability_max").getString(0)+"% осадков"
+                c.getSharedPreferences("window50",0).edit().putString("forecast",brief).putLong("forecastTime",System.currentTimeMillis()).apply()
+                Windows.update(c,s)
                 return place.getString("name")+"\n"+(0..4).joinToString("\n"){i->
                     fun value(k:String)=data.getJSONArray(k).getString(i)
                     value("time")+": "+value("temperature_2m_min")+"…"+value("temperature_2m_max")+" °C, осадки "+value("precipitation_probability_max")+"%"

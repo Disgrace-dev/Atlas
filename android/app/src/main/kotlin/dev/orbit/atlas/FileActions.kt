@@ -51,6 +51,7 @@ class FileActions(private val a:Activity,private val speech:QuietSpeech){
     private var mode=""
     private var output:File?=null
     private fun finish(text:String){
+        payload=""
         output?.delete()
         output=null
         val r=reply
@@ -85,18 +86,20 @@ class FileActions(private val a:Activity,private val speech:QuietSpeech){
         return "● Идёт запись до 15 минут. Напишите «Останови диктофон» для сохранения. При выходе запись остановится."
     }
     fun close(){halt();take?.delete();handler.removeCallbacks(dim);finish("Операция прервана.")}
-    fun pick(op:String,result:MethodChannel.Result){
+    private var payload=""
+    fun pick(op:String,result:MethodChannel.Result,content:String=""){
         if(reply!=null){result.success("Сначала завершите выбор файла.");return}
+        payload=content
         mode=op
         reply=result
-        if(op=="recorder"||op=="export_vcf"){
+        if(op in listOf("recorder","export_vcf","qr_create","chat_txt","chat_pdf")){
             if(op=="recorder")halt()
             this.result(841,Activity.RESULT_OK,Intent().setData(android.provider.ContactsContract.Contacts.CONTENT_URI))
             return
         }
         val page=Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
         page.type=when(op){"pack_zip"->"*/*";"merge_pdf"->"application/pdf";"unpack_zip"->"application/zip";"transcript"->"audio/*";"subtitles","extract_audio"->"video/*";"apk_info"->"*/*";else->"image/*"}
-        if(op in listOf("pack_zip","duplicate_photos","merge_pdf","make_pdf"))page.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+        if(op in listOf("collage","pack_zip","duplicate_photos","merge_pdf","make_pdf"))page.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
         try{a.startActivityForResult(page,841)}catch(_:Exception){finish("Нет приложения для выбора файлов.")}
     }
     fun result(request:Int,code:Int,intent:Intent?){
@@ -127,11 +130,38 @@ class FileActions(private val a:Activity,private val speech:QuietSpeech){
                 op=="unpack_zip"->kit.unpack(requireNotNull(archive),uri)
                     op=="apk_info"->apk(uri)
                     else->{
-                        val ext=when(op){"make_pdf","merge_pdf"->"pdf";"compress_image","jpeg"->"jpg";"png"->"png";"pack_zip"->"zip";"export_vcf"->"vcf";"subtitles"->"srt";"transcript"->"txt";else->"m4a"}
+                        val ext=when(op){"chat_txt"->"txt";"chat_pdf"->"pdf";"collage","qr_create"->"png";"make_pdf","merge_pdf"->"pdf";"compress_image","jpeg"->"jpg";"png"->"png";"pack_zip"->"zip";"export_vcf"->"vcf";"subtitles"->"srt";"transcript"->"txt";else->"m4a"}
                         val dest=File.createTempFile("atlas-","."+ext,a.cacheDir)
                         tmp=dest
                         when(op){
-                        "make_pdf"->pdf(uris,dest)
+                        "chat_txt"->dest.writeText(payload)
+                    "chat_pdf"->PhoneKit.export(dest,payload)
+                    "qr_create"->{
+                        val bits=MultiFormatWriter().encode(payload,BarcodeFormat.QR_CODE,800,800,mapOf(EncodeHintType.CHARACTER_SET to "UTF-8"))
+                        val pixels=IntArray(640000){if(bits[it%800,it/800])Color.BLACK else Color.WHITE}
+                        val bitmap=Bitmap.createBitmap(pixels,800,800,Bitmap.Config.ARGB_8888)
+                        dest.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+                        bitmap.recycle()
+                    }
+                    "collage"->{
+                        require(uris.size>=2)
+                        val columns=kotlin.math.ceil(kotlin.math.sqrt(uris.size.toDouble())).toInt()
+                        val size=1800/columns
+                        val bitmap=Bitmap.createBitmap(size*columns,size*((uris.size+columns-1)/columns),Bitmap.Config.ARGB_8888)
+                        val canvas=Canvas(bitmap)
+                        canvas.drawColor(Color.WHITE)
+                        uris.forEachIndexed{i,u->
+                            val img=this.bitmap(u)
+                            val edge=minOf(img.width,img.height)/2
+                            val x=img.width/2;val y=img.height/2
+                            val left=i%columns*size;val top=i/columns*size
+                            canvas.drawBitmap(img,Rect(x-edge,y-edge,x+edge,y+edge),Rect(left+4,top+4,left+size-4,top+size-4),Paint(Paint.FILTER_BITMAP_FLAG))
+                            img.recycle()
+                        }
+                        dest.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+                        bitmap.recycle()
+                    }
+                    "make_pdf"->pdf(uris,dest)
                         "merge_pdf"->kit.merge(uris,dest)
                         "pack_zip"->kit.pack(uris,dest)
                         "export_vcf"->kit.contacts(dest)

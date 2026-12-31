@@ -15,6 +15,42 @@ class ChatShelf extends StatefulWidget {
 }
 
 class _Shelf extends State<ChatShelf> {
+  Future<void> export() async {
+    final type = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: paper,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final ext in ['PDF', 'TXT'])
+              ListTile(
+                title: Text('Сохранить переписку · $ext'),
+                onTap: () => Navigator.pop(c, ext.toLowerCase()),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (type == null || !mounted) return;
+    final text = widget.messages
+        .where((m) => ['user', 'assistant'].contains(m['role']))
+        .map((r) => '${r['role'] == 'user' ? 'Вы' : 'Атлас'}\n${r['text']}')
+        .join('\n\n');
+    if (text.length > 180000) {
+      setState(() => notice = 'Чат слишком большой для экспорта.');
+      return;
+    }
+    try {
+      final result = await const MethodChannel('jarvis/actions')
+          .invokeMethod<String>('chat_$type', {'text': text});
+      if (mounted) setState(() => notice = result);
+    } catch (_) {
+      if (mounted) setState(() => notice = 'Не удалось сохранить файл');
+    }
+  }
+
+  String? notice;
   String query = '';
   bool pins = false;
   final selection = <Message>{};
@@ -38,6 +74,7 @@ class _Shelf extends State<ChatShelf> {
           height: MediaQuery.sizeOf(context).height * .74,
           child: Column(
             children: [
+              if (notice != null) Text(notice!, style: TextStyle(color: blue)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
                 child: Row(
@@ -54,6 +91,12 @@ class _Shelf extends State<ChatShelf> {
                         ),
                       ),
                     ),
+                    if (selection.isEmpty)
+                      IconButton(
+                        tooltip: 'Экспорт переписки',
+                        onPressed: export,
+                        icon: Mark(I.share, size: 20, color: ink),
+                      ),
                     if (selection.isEmpty)
                       IconButton(
                         tooltip: 'Закреплённые',

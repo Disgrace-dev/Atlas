@@ -29,9 +29,16 @@ const pressScale = 1.19,
     buttonRadius = 22.0,
     padding = 14.0;
 const openDuration = 250, closeDuration = 100;
+final customColor = ValueNotifier<Color?>(null);
+final trueBlack = ValueNotifier(false);
+final typeChoice = ValueNotifier(0);
+final spectrum = ValueNotifier<List<double>>([0, 0, 0]);
 final dark = ValueNotifier(true);
-Color get paper =>
-    dark.value ? const Color(0xff101923) : const Color(0xfff3f6fb);
+Color get paper => dark.value && trueBlack.value
+    ? Colors.black
+    : dark.value
+    ? const Color(0xff101923)
+    : const Color(0xfff3f6fb);
 Color get ink => dark.value ? const Color(0xfff3f7ff) : const Color(0xff15243b);
 Color get muted =>
     dark.value ? const Color(0xffb0bfd1) : const Color(0xff596b82);
@@ -50,9 +57,19 @@ const accentLights = [
   Color(0xffff93ad),
   Color(0xffced7e5),
 ];
-Color get cobalt => accentFills[accentIndex.value];
-Color get blue => dark.value ? accentLights[accentIndex.value] : cobalt;
-Color get accentGlow => OrbLook.swatches[accentIndex.value];
+Color get cobalt {
+  final c = customColor.value;
+  if (c == null) return accentFills[accentIndex.value];
+  return c.computeLuminance() > .32 ? Color.lerp(c, Colors.black, .34)! : c;
+}
+
+Color get blue => customColor.value != null && dark.value
+    ? Color.lerp(customColor.value, Colors.white, .36)!
+    : dark.value
+    ? accentLights[accentIndex.value]
+    : cobalt;
+Color get accentGlow =>
+    customColor.value ?? OrbLook.swatches[accentIndex.value];
 const ease = Cubic(.23, 1, .32, 1);
 Color get tile => dark.value ? const Color(0xff202f43) : Colors.white;
 BoxDecoration surfaceStyle([double r = 28, Color? tint]) => BoxDecoration(
@@ -589,7 +606,17 @@ Widget iconTap(
 );
 
 class OrbLook {
+  final int material;
+  final double speed, glow;
+  final bool wave;
+  final Color? primary, secondary;
   const OrbLook({
+    this.material = 0,
+    this.speed = .55,
+    this.glow = .55,
+    this.wave = false,
+    this.primary,
+    this.secondary,
     this.tint = 0,
     this.shape = 0,
     this.intensity = .55,
@@ -605,10 +632,13 @@ class OrbLook {
     Color(0xff98a8bf),
   ];
   Widget apply(Widget child) {
-    final c = swatches[tint];
+    final c = primary ?? customColor.value ?? swatches[tint];
     // Map the blue channel to the highlight and preserve the white rim.
     List<double> mix(double channel) => [1 - channel, 0, channel, 0, 0];
-    final paint = tint == 0
+    final paint =
+        secondary != null ||
+            material > 0 ||
+            (tint == 0 && primary == null && customColor.value == null)
         ? child
         : ColorFiltered(
             colorFilter: ColorFilter.matrix([
@@ -659,29 +689,50 @@ class _OrbState extends State<Orb> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    finger.dispose();
     anim.dispose();
     super.dispose();
   }
 
+  final finger = ValueNotifier<Offset?>(null);
+  void point(PointerEvent e) {
+    final size = context.size;
+    if (size != null) {
+      finger.value =
+          (e.localPosition - size.center(Offset.zero)) *
+          (250 / size.shortestSide);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => widget.look.apply(
-    RepaintBoundary(
-      child: CustomPaint(
-        painter: Field(
-          anim,
-          shape: widget.look.shape,
-          intensity: widget.look.intensity,
-          flow: widget.flow,
-          energy: widget.energy,
-          speaking: widget.speaking,
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: point,
+    onPointerMove: point,
+    onPointerCancel: (_) => finger.value = null,
+    onPointerUp: (_) => finger.value = null,
+    child: widget.look.apply(
+      RepaintBoundary(
+        child: CustomPaint(
+          painter: Field(
+            anim,
+            look: widget.look,
+            finger: finger,
+            shape: widget.look.shape,
+            intensity: widget.look.intensity,
+            flow: widget.flow,
+            energy: widget.energy,
+            speaking: widget.speaking,
+          ),
+          size: const Size.square(250),
         ),
-        size: const Size.square(250),
       ),
     ),
   );
 }
 
 class Field extends CustomPainter {
+  final OrbLook look;
+  final ValueNotifier<Offset?>? finger;
   final Animation<double> t;
   final double flow, energy;
   final bool speaking;
@@ -689,12 +740,14 @@ class Field extends CustomPainter {
   final double intensity;
   Field(
     this.t, {
+    this.look = const OrbLook(),
+    this.finger,
     this.shape = 0,
     this.intensity = .55,
     this.flow = 0,
     this.energy = 0,
     this.speaking = false,
-  }) : super(repaint: t);
+  }) : super(repaint: Listenable.merge([t, spectrum, ?finger]));
   void currents(Canvas canvas, Rect bounds, bool mini) {
     // All motion stays inside the same spherical silhouette.
     final wave = speaking ? -flow : flow;
@@ -771,7 +824,61 @@ class Field extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(size.shortestSide / 250);
-    final phase = t.value * 2 * pi;
+    final phase = t.value * 2 * pi * (1 + (look.speed * 5).round());
+    final a = look.primary ?? customColor.value ?? OrbLook.swatches[look.tint],
+        b = look.secondary ?? Color.lerp(a, Colors.white, .70)!;
+    final pointer = finger?.value;
+    final bands = spectrum.value;
+    final level = energy.clamp(0.0, 1.0);
+    final flatten = look.wave ? (level * 2).clamp(0.0, 1.0) : 0.0;
+    if (flatten > 0) {
+      for (int line = 0; line < 4; line++) {
+        final path = Path();
+        for (int i = 0; i <= 100; i++) {
+          final x = i / 50 - 1;
+          final y =
+              flatten *
+              (1 - x * x) *
+              (28 + level * 42 + bands[line % 3] * 14) *
+              sin(x * 6 + flow + line * .74) *
+              cos(x * 3 - flow * .5);
+          if (i == 0) {
+            path.moveTo(114 * x, y);
+          } else {
+            path.lineTo(114 * x, y);
+          }
+        }
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2 + line * .5
+            ..strokeCap = StrokeCap.round
+            ..color = Color.lerp(
+              a,
+              b,
+              line / 3,
+            )!.withValues(alpha: flatten * .92),
+        );
+      }
+      if (flatten >= .999) return;
+      canvas.scale(1 + .15 * flatten, 1 - flatten);
+    }
+    if (look.glow > .02) {
+      canvas.drawCircle(
+        Offset.zero,
+        104,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              Colors.transparent,
+              a.withValues(alpha: .5 * look.glow),
+              Colors.transparent,
+            ],
+            stops: const [.65, .89, 1],
+          ).createShader(const Rect.fromLTWH(-107, -107, 214, 214)),
+      );
+    }
     if (energy > .001) {
       for (int ring = 0; ring < 2; ring++) {
         final path = Path();
@@ -823,71 +930,200 @@ class Field extends CustomPainter {
       stops: [0, .35, .64, .85, 1],
     ).createShader(rect);
     canvas.drawRect(rect, p);
-    for (int layer = 0; layer < 3; layer++) {
-      canvas.save();
-      canvas.rotate(
-        [-.56, .42, -.19][layer] +
-            (.04 + intensity * .26) * sin(phase + layer) +
-            (shape == 1
-                ? layer * .62
-                : shape == 2
-                ? phase
-                : 0) +
-            energy * (speaking ? .67 : .43) * sin(flow + layer * 2),
-      );
-      final ribbon = Path();
-      final stroke = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = .74
-        ..color = const Color(0x70ffffff);
-      for (int i = 0; i < 32; i++) {
-        final k = i / 31;
-        final y =
-            layer * 18 -
-            33 +
-            (2 + intensity * 13) * sin(phase + layer) +
-            k * 40;
-        final bend = shape == 1
-            ? 1.4
-            : shape == 2
-            ? .38
-            : 1.0;
-        final path = Path()
-          ..moveTo(-110, y - 20)
-          ..cubicTo(
-            -14,
-            y + bend * (-104 + 85 * k + (6 + intensity * 25) * cos(phase)),
-            -25,
-            y + bend * (122 - 95 * k),
-            110,
-            y - 25,
-          );
-        if (i == 0) {
-          ribbon.addPath(path, Offset.zero);
-          ribbon.lineTo(110, 120);
-          ribbon.lineTo(-110, 120);
-          ribbon.close();
-          p.shader = LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              const Color(0x15ffffff),
-              [
-                const Color(0xc2096bff),
-                const Color(0xa6b8fcff),
-                const Color(0xbd0054ea),
-              ][layer],
-              const Color(0x44ffffff),
-            ],
-          ).createShader(rect);
-          canvas.drawPath(ribbon, p);
-        }
-        stroke.color = Colors.white.withValues(
-          alpha: i == 0 ? 0.85 : .34 * (1 - k),
-        );
-        canvas.drawPath(path, stroke);
+    if (look.material != 0 || look.secondary != null) {
+      final style = look.material;
+      final deep = Color.lerp(a, Colors.black, .55)!;
+      p.shader = RadialGradient(
+        center: Alignment(
+          pointer == null ? -.28 : pointer.dx / 115,
+          pointer == null ? -.38 : pointer.dy / 115,
+        ),
+        radius: .85,
+        colors: [b, a, deep, b],
+        stops: const [0, .45, .79, 1],
+      ).createShader(rect);
+      canvas.drawRect(rect, p);
+      if (style == 2) {
+        p.shader = SweepGradient(
+          transform: GradientRotation(phase),
+          colors: [deep, Colors.white, a, Colors.white, deep, b, deep],
+        ).createShader(rect);
+        canvas.drawRect(rect, p);
       }
-      canvas.restore();
+      if (style == 4 || style == 5) {
+        final nodes = <Offset>[];
+        for (int i = 0; i < (style == 4 ? 50 : 165); i++) {
+          final angle = i * 2.39996 + phase * (i % 3 + 1);
+          final r =
+              (9 +
+                  82 * sqrt((i + 1) / (style == 4 ? 50 : 165)) +
+                  4 * sin(phase + i)) *
+              (1 + level * .10 * bands[i % 3]);
+          final point = Offset.fromDirection(angle, r);
+          if (style == 4) {
+            for (final n in nodes) {
+              if ((n - point).distanceSquared < 720) {
+                canvas.drawLine(
+                  n,
+                  point,
+                  Paint()
+                    ..color = b.withValues(alpha: .54)
+                    ..strokeWidth = .8,
+                );
+              }
+            }
+          }
+          nodes.add(point);
+          canvas.drawCircle(
+            point,
+            .72 + (i % 4) * .43 + level * bands[i % 3],
+            Paint()..color = Colors.white.withValues(alpha: .78),
+          );
+        }
+      } else if (style == 6) {
+        for (int i = 0; i < 9; i++) {
+          canvas.save();
+          canvas.rotate(phase + i * .69);
+          canvas.drawOval(
+            Rect.fromCenter(
+              center: Offset.zero,
+              width: 168,
+              height: 52 + 22 * sin(phase + i),
+            ),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.6
+              ..color = b.withValues(alpha: .72),
+          );
+          canvas.restore();
+        }
+        canvas.drawCircle(
+          Offset.zero,
+          22 + 8 * sin(phase * 3) + 8 * level,
+          Paint()..color = Colors.white,
+        );
+      } else {
+        for (int i = 0; i < 54; i++) {
+          final k = i / 54;
+          final line = Path();
+          for (int x = -98; x <= 98; x += 4) {
+            final y =
+                (k - .5) * (style == 3 ? 138 : 85) +
+                (style == 2 ? 10 : 23) * sin(x * .037 + k * 5 + phase) +
+                (9 + level * 18 * bands[i % 3]) * cos(x * .059 - phase + k * 7);
+            if (x == -98) {
+              line.moveTo(x.toDouble(), y);
+            } else {
+              line.lineTo(x.toDouble(), y);
+            }
+          }
+          canvas.drawPath(
+            line,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = style == 3 ? 3 : .95
+              ..color = Color.lerp(
+                b,
+                Colors.white,
+                k,
+              )!.withValues(alpha: style == 2 ? .18 : .44),
+          );
+        }
+      }
+    } else {
+      for (int layer = 0; layer < 3; layer++) {
+        canvas.save();
+        canvas.rotate(
+          [-.56, .42, -.19][layer] +
+              (.04 + intensity * .26) * sin(phase + layer) +
+              (shape == 1
+                  ? layer * .62
+                  : shape == 2
+                  ? phase
+                  : 0) +
+              energy * (speaking ? .67 : .43) * sin(flow + layer * 2),
+        );
+        final ribbon = Path();
+        final stroke = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = .74
+          ..color = const Color(0x70ffffff);
+        for (int i = 0; i < 32; i++) {
+          final k = i / 31;
+          final y =
+              layer * 18 -
+              33 +
+              (2 + intensity * 13) * sin(phase + layer) +
+              k * 40;
+          final bend = shape == 1
+              ? 1.4
+              : shape == 2
+              ? .38
+              : 1.0;
+          final path = Path()
+            ..moveTo(-110, y - 20)
+            ..cubicTo(
+              -14,
+              y + bend * (-104 + 85 * k + (6 + intensity * 25) * cos(phase)),
+              -25,
+              y + bend * (122 - 95 * k),
+              110,
+              y - 25,
+            );
+          if (i == 0) {
+            ribbon.addPath(path, Offset.zero);
+            ribbon.lineTo(110, 120);
+            ribbon.lineTo(-110, 120);
+            ribbon.close();
+            p.shader = LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                const Color(0x15ffffff),
+                [
+                  const Color(0xc2096bff),
+                  const Color(0xa6b8fcff),
+                  const Color(0xbd0054ea),
+                ][layer],
+                const Color(0x44ffffff),
+              ],
+            ).createShader(rect);
+            canvas.drawPath(ribbon, p);
+          }
+          stroke.color = Colors.white.withValues(
+            alpha: i == 0 ? 0.85 : .34 * (1 - k),
+          );
+          canvas.drawPath(path, stroke);
+        }
+        canvas.restore();
+      }
+    }
+    if (pointer != null) {
+      canvas.drawCircle(
+        pointer,
+        50,
+        Paint()
+          ..shader = const RadialGradient(
+            colors: [Color(0x99ffffff), Colors.transparent],
+          ).createShader(Rect.fromCircle(center: pointer, radius: 50)),
+      );
+    }
+    if (energy > .01) {
+      for (int i = 0; i < 19; i++) {
+        final x = (i - 9) * 8.0;
+        final h =
+            level *
+            (6 + bands[i % 3] * 18 + 9 * sin(i + flow).abs()) *
+            (1 - x.abs() / 100);
+        canvas.drawLine(
+          Offset(x, -h),
+          Offset(x, h),
+          Paint()
+            ..strokeWidth = 3
+            ..strokeCap = StrokeCap.round
+            ..color = Colors.white.withValues(alpha: level * .75),
+        );
+      }
     }
     if (energy > .001) currents(canvas, rect, size.shortestSide < 90);
     p.shader = const RadialGradient(
@@ -905,6 +1141,7 @@ class Field extends CustomPainter {
 
   @override
   bool shouldRepaint(Field old) =>
+      old.look != look ||
       old.t != t ||
       old.shape != shape ||
       old.intensity != intensity ||

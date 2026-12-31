@@ -91,6 +91,12 @@ class QuietSpeech(private val context: Context, private val emit: (String, Any) 
                             total += n
                             var sum = 0.0
                             for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
+                            val bands=listOf(200.0,720.0,2100.0).map{freq->
+                                var re=0.0;var im=0.0
+                                for(i in 0 until n){val phase=i*freq*2*Math.PI/16000;re+=buf[i]*kotlin.math.cos(phase);im+=buf[i]*kotlin.math.sin(phase)}
+                                (sqrt(re*re+im*im)/(n*90)).coerceAtMost(1.0)
+                            }
+                            post("bands",bands)
                             post("level", (sqrt(sum/n)/220).coerceAtMost(10.0))
                             if (decoder.acceptWaveForm(buf,n)) {
                                 result = JSONObject(decoder.result).optString("text").trim()

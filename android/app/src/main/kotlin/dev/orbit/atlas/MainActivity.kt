@@ -19,6 +19,29 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var inboxVoice:android.speech.tts.TextToSpeech?=null
+    private fun inbox(reply:MethodChannel.Result){
+        if(inboxVoice!=null){reply.success("Дождитесь окончания чтения.");return}
+        val text=Messages.summary(this)
+        if(text.isBlank()){reply.success("Нет доступных сообщений.");return}
+        inboxVoice=android.speech.tts.TextToSpeech(this){status->
+            val voice=inboxVoice
+            if(voice==null||status!=0){inboxVoice?.shutdown();inboxVoice=null;reply.success("Синтез речи Android недоступен.")}
+            else{
+                val ru=voice.voices?.firstOrNull{!it.isNetworkConnectionRequired&&it.locale.language=="ru"}
+                if(ru==null){voice.shutdown();inboxVoice=null;reply.success("Установите русский голос офлайн в настройках синтеза речи Android.")}
+                else{
+                    voice.voice=ru
+                    voice.setOnUtteranceProgressListener(object:android.speech.tts.UtteranceProgressListener(){
+                        override fun onStart(id:String?){}
+                        override fun onDone(id:String?){runOnUiThread{voice.shutdown();inboxVoice=null}}
+                        override fun onError(id:String?){onDone(id)}
+                    })
+                    if(voice.speak(text.take(3200),0,null,"inbox")==0)reply.success("Читаю сводку уведомлений.") else {voice.shutdown();inboxVoice=null;reply.success("Не удалось запустить чтение.")}
+                }
+            }
+        }
+    }
     private val fileActions by lazy { FileActions(this,localSpeech) }
     private val chatApps=mapOf("Telegram" to "org.telegram.messenger","WhatsApp" to "com.whatsapp","VK" to "com.vkontakte.android","MAX" to "ru.oneme.app")
     private var sharing:Pair<String,MethodChannel.Result>?=null
@@ -171,6 +194,7 @@ class MainActivity : FlutterActivity() {
         override fun onAudioDevicesRemoved(removedDevices:Array<out android.media.AudioDeviceInfo>){changed()}
     }
     override fun onDestroy(){
+        inboxVoice?.shutdown();inboxVoice=null
         fileActions.close()
         getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(devices)
         sharing?.second?.success("Отправка отменена");sharing=null
@@ -203,6 +227,7 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(next:Intent){
         super.onNewIntent(next)
         setIntent(next)
+        if(::bridge.isInitialized&&next.hasExtra("shortcut"))bridge.invokeMethod("shortcut",null)
         if(::bridge.isInitialized) bridge.invokeMethod("overlay",next.action==Intent.ACTION_ASSIST)
     }
     private fun endSpeech(){
@@ -213,6 +238,7 @@ class MainActivity : FlutterActivity() {
         r?.destroy()
     }
     override fun onStop(){
+        inboxVoice?.stop();inboxVoice?.shutdown();inboxVoice=null
         fileActions.halt()
         if(localSpeech.active || recognizer!=null){endSpeech();bridge.invokeMethod("failure","Запись остановлена")}
         super.onStop()
@@ -334,9 +360,56 @@ class MainActivity : FlutterActivity() {
             override fun onCancel(args:Any?){stopTilt()}
         })
         bridge=MethodChannel(engine.dartExecutor.binaryMessenger,"jarvis/actions")
+        window.decorView.setOnDragListener{_,event->
+            when(event.action){
+                android.view.DragEvent.ACTION_DRAG_STARTED->event.clipDescription?.hasMimeType("image/*")==true
+                android.view.DragEvent.ACTION_DROP->{
+                    val permission=requestDragAndDropPermissions(event)
+                    val clip=event.clipData
+                    kotlin.concurrent.thread{
+                        try{
+                            val photos=mutableListOf<ByteArray>()
+                            var left=12000000
+                            for(n in 0 until minOf(5,clip.itemCount)){
+                                val uri=clip.getItemAt(n).uri?:continue
+                                if(uri.scheme!="content"||uri.authority?.startsWith(packageName)==true)continue
+                                runCatching{
+                                    if(contentResolver.getType(uri)?.startsWith("image/")!=true)return@runCatching
+                                    contentResolver.openInputStream(uri)?.use{input->
+                                        val data=java.io.ByteArrayOutputStream()
+                                        val buf=ByteArray(32768)
+                                        while(true){
+                                            val read=input.read(buf)
+                                            if(read<0)break
+                                            left-=read
+                                            require(left>=0)
+                                            data.write(buf,0,read)
+                                        }
+                                        photos.add(data.toByteArray())
+                                    }
+                                }
+                            }
+                            if(photos.isNotEmpty())runOnUiThread{if(!isDestroyed)bridge.invokeMethod("dropped",photos)}
+                        }finally{permission?.release()}
+                    }
+                    true
+                }
+                else->true
+            }
+        }
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "stopInbox"->{inboxVoice?.stop();inboxVoice?.shutdown();inboxVoice=null;result.success(null)}
+                    "speakInbox"->inbox(result)
+                    "appearance"->result.success(Windows.configure(this,call))
+                    "floating"->result.success(Windows.floating(this))
+                    "shortcut"->{val v=Windows.readShortcut(this,intent);intent.removeExtra("shortcut");result.success(v)}
+                    "chat_txt","chat_pdf","qr_create","collage"->fileActions.pick(call.method,result,call.argument<String>("text").orEmpty())
+                    "park","parking","send_position","traffic_today","screen_today","rare_apps","frequent_callers","missed_one","cinema","old_captures","home_note","charge_watch"->Desk.queue.execute{
+                        val text=runCatching{PhoneKit.action(this,call)}.getOrElse{"Не удалось выполнить действие. Проверьте разрешения Android."}
+                        runOnUiThread{result.success(text)}
+                    }
                     "quiet_for","last_contact_call","storage_report","speed_test","ambient","place","agent_job"->(if(call.method=="speed_test")Desk.network else Desk.queue).execute{
                         val answer=runCatching{Ambient.run(this,call)}.getOrElse{"Не удалось выполнить действие. Проверьте разрешения и подключение."}
                         runOnUiThread{result.success(answer)}

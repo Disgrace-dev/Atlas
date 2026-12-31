@@ -23,7 +23,7 @@ object Routines {
             for(i in 0 until list.length()){
                 val r=list.getJSONObject(i)
                 if(r.getString("id")!=id)continue
-                if(call.hasArgument("enabled"))r.put("enabled",call.argument<Boolean>("enabled")==true).remove("inside")
+                if(call.hasArgument("enabled")){r.put("enabled",call.argument<Boolean>("enabled")==true).remove("inside");r.remove("pendingAt")}
                 else list.remove(i)
                 return
             }
@@ -33,9 +33,17 @@ object Routines {
         val r=JSONObject().put("id",UUID.randomUUID().toString()).put("enabled",true)
         for(k in listOf("trigger","condition","effect","minute","level")){
             val v=call.argument<Int>(k)!!
-            require(v in 0..when(k){"minute"->1439;"level"->100;"condition"->3;"trigger"->5;else->6})
+            require(v in 0..when(k){"minute"->1439;"level"->100;"condition"->7;"trigger"->7;else->9})
             r.put(k,v)
         }
+        for(k in listOf("second","except","later","delay")){
+            val v=call.argument<Int>(k)?:0
+            require(v in 0..when(k){"delay"->180;"later"->10;else->7})
+            r.put(k,v)
+        }
+        r.put("any",call.argument<Boolean>("any")==true)
+        r.put("volume",(call.argument<Int>("volume")?:20).coerceIn(0,100))
+        r.put("nextText",call.argument<String>("nextText").orEmpty().take(140))
         r.put("text",call.argument<String>("text").orEmpty().take(140))
         if(r.optInt("trigger")==4){
             val pos=fix(c)?:error("location")
@@ -48,7 +56,7 @@ object Routines {
         val now=System.currentTimeMillis()
         return (0 until list.length()).mapNotNull{ i->
             val r=list.getJSONObject(i)
-            if(r.optInt("trigger")!=0||!r.optBoolean("enabled"))null else Calendar.getInstance().apply{
+            if(!r.optBoolean("enabled"))null else if(r.has("pendingAt"))r.optLong("pendingAt") else if(r.optInt("trigger")!=0)null else Calendar.getInstance().apply{
                 set(Calendar.HOUR_OF_DAY,r.optInt("minute")/60)
                 set(Calendar.MINUTE,r.optInt("minute")%60)
                 set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)
@@ -61,12 +69,19 @@ object Routines {
         val audio=c.getSystemService(AudioManager::class.java)
         val outputs=audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val phones=outputs.any{it.type in listOf(3,4,7,8,22,26)}
+        val net=c.getSystemService(android.net.ConnectivityManager::class.java)
+        val wifi=net.getNetworkCapabilities(net.activeNetwork)?.hasTransport(1)==true
         val bt=outputs.any{it.type in listOf(7,8,26)}
         for(i in 0 until list.length())runCatching {
             val r=list.getJSONObject(i)
             if(!r.optBoolean("enabled"))return@runCatching
             val trigger=r.optInt("trigger")
-            val inside=when(trigger){
+            val pending=r.optLong("pendingAt")
+            val retry=pending>0
+            if(retry&&pending>System.currentTimeMillis())return@runCatching
+            val inside=retry||when(trigger){
+                6->wifi
+                7->charging&&charge>=r.optInt("level")
                 0->minute-r.optInt("minute") in 0..59 && r.optInt("day")!=day
                 1->charge in 1..r.optInt("level") && !charging
                 2->charging
@@ -80,19 +95,38 @@ object Routines {
                 else->bt && outputs.any{it.type in listOf(7,8,26)&&it.productName.toString().contains(r.optString("text"),true)}
             }
             if(!inside){r.put("inside",false);return@runCatching}
-            if(trigger!=0&&r.optBoolean("inside"))return@runCatching
+            if(!retry&&trigger!=0&&r.optBoolean("inside"))return@runCatching
             if(trigger==4 && !r.has("inside")){r.put("inside",true);return@runCatching}
-            val ok=when(r.optInt("condition")){
+            fun matches(n:Int):Boolean=when(n){
+                4->wifi
+                5->phones
+                6->minute>=1380||minute<420
+                7->charging
                 1->minute in 480..1319
                 2->!charging
                 3->Desk.items(s).any{!it.optBoolean("done")&&it.optString("kind")=="Покупка"}
                 else->true
             }
-            if(!ok)return@runCatching
+            val first=matches(r.optInt("condition"))
+            val second=r.optInt("second")
+            val ok=if(second==0)first else if(r.optBoolean("any"))first||matches(second) else first&&matches(second)
+            val exclude=r.optInt("except")
+            if((exclude!=0&&matches(exclude))||(!retry&&!ok)){
+                if(retry)r.remove("pendingAt")
+                return@runCatching
+            }
+            if(retry)r.remove("pendingAt")
             r.put("inside",true).put("day",day).put("last",System.currentTimeMillis())
             Desk.save(c,s)
-            val note=r.optString("text")
-            when(val effect=r.optInt("effect")){
+            val note=if(retry)r.optString("nextText")else r.optString("text")
+            val action=if(retry)r.optInt("later")-1 else r.optInt("effect")
+            when(val effect=action){
+                7->Desk.send(c,s,"Заряд — $charge%. "+if(charging)"Телефон на зарядке." else "Зарядка отключена.")
+                8->Desk.send(c,s,Devices.nextEvent(c,System.currentTimeMillis())?:"На ближайший час встреч нет.")
+                9->{
+                    val level=audio.getStreamMaxVolume(3)*r.optInt("volume",20)/100
+                    audio.setStreamVolume(3,level,0)
+                }
                 1,2->{
                     val key=if(effect==1)KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
                     for(a in 0..1)audio.dispatchMediaKeyEvent(KeyEvent(a,key))
@@ -101,7 +135,7 @@ object Routines {
                 4->Desk.send(c,s,Desk.items(s).filter{!it.optBoolean("done")&&it.optString("kind")=="Покупка"}.take(8).joinToString(", ","Купить: "){it.getString("text")}.takeIf{it.length>8}?:"В списке покупок пока пусто.")
                 5->{
                     val tasks=Desk.items(s).filter{!it.optBoolean("done") && it.optString("kind")=="Задача"}.take(3).joinToString(" · "){it.getString("text")}
-                    val place=note.takeIf{trigger!=5}.orEmpty()
+                    val place=note.takeIf{trigger!=5||retry}.orEmpty()
                     val id=r.getString("id")
                     Desk.network.execute{
                         val report=if(place.isBlank())"" else runCatching{Devices.process(c,MethodCall("forecast",mapOf("city" to place))).lines().take(2).joinToString(" ")}.getOrDefault("Прогноз недоступен.")
@@ -114,10 +148,20 @@ object Routines {
                     }
                 }
                 6->Desk.send(c,s,"В дороге? Откройте карты, чтобы выбрать маршрут. https://maps.google.com/")
-                else->Desk.send(c,s,if(trigger==5)"Подключено устройство: $note" else note.ifBlank{"Пора проверить планы."})
+                else->Desk.send(c,s,if(trigger==5&&!retry)"Подключено устройство: $note" else note.ifBlank{"Пора проверить планы."})
             }
+            if(!retry&&r.optInt("later")>0)r.put("pendingAt",System.currentTimeMillis()+maxOf(2000L,r.optLong("delay")*60000))
+            if(r.optBoolean("once"))r.put("enabled",false)
+            log(s,listOf("Сообщение","Музыка","Пауза","Звонок","Покупки","Сводка","Маршрут","Заряд","Встречи","Громкость")[action]+" · выполнено",r)
             r.remove("problem")
-        }.onFailure{list.getJSONObject(i).put("problem",true)}
+        }.onFailure{val failed=list.getJSONObject(i);failed.remove("pendingAt");failed.put("problem",true);log(s,"Не удалось выполнить",failed)}
         Desk.save(c,s)
+        Desk.schedule(c,s)
+    }
+    private fun log(s:JSONObject,status:String,r:JSONObject){
+        val history=s.optJSONArray("historyRules")?:JSONArray()
+        history.put(JSONObject().put("time",System.currentTimeMillis()).put("trigger",r.optInt("trigger")).put("status",status))
+        while(history.length()>20)history.remove(0)
+        s.put("historyRules",history)
     }
 }
