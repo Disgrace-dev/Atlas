@@ -5,6 +5,58 @@ import 'package:jarvis/personal.dart';
 import 'package:jarvis/studio.dart';
 
 void main() {
+  testWidgets(
+    'Accent follows the selected segment and long studio labels stay centered on a compact screen',
+    (t) async {
+      final old = accentIndex.value;
+      addTearDown(() => accentIndex.value = old);
+      for (final accent in [1, 2, 3, 4]) {
+        accentIndex.value = accent;
+        await t.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 270,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OptionStrip(
+                      'Размер сферы',
+                      const ['Меньше', 'Обычный', 'Больше'],
+                      1,
+                      (_) {},
+                    ),
+                    StyleChoices(
+                      const ['Обычный', 'Динамичный', 'Снимок'],
+                      1,
+                      (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pump(const Duration(milliseconds: 400));
+        final fills = t.widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(OptionStrip),
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        expect(
+          fills.any(
+            (b) => (b.decoration as BoxDecoration).color == accentFills[accent],
+          ),
+          isTrue,
+        );
+        expect(
+          t.getCenter(find.text('Динамичный')).dy,
+          closeTo(t.getCenter(find.text('Снимок')).dy, 1),
+        );
+      }
+    },
+  );
   test(
     'Legacy custom colors apply only to the orb, both survive switching back',
     () {

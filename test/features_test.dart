@@ -25,6 +25,9 @@ void main() {
     SharedPreferences.setMockInitialValues({'confirm.remember': false});
     final prefs = await SharedPreferences.getInstance();
     await t.pumpWidget(Atlas(keyValue: '', prefs: prefs));
+    await t.tap(find.byKey(const Key('composer-surface')));
+    await t.pump();
+    await t.pump();
     await t.enterText(
       find.byType(EditableText),
       'запомни что меня зовут андрей',

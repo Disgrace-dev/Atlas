@@ -365,7 +365,7 @@ void main() {
     await settle();
     expect(find.text('Выбрать снимок'), findsOneWidget);
     expect(find.text('Удалить'), findsOneWidget);
-    await tap('В движении');
+    await tap('Динамичный');
     await settle();
     expect(find.text('Выбрать снимок'), findsNothing);
     expect(find.text('Удалить'), findsNothing);

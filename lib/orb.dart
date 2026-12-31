@@ -1461,7 +1461,8 @@ class _Side extends CustomClipper<Rect> {
 }
 
 class SideFade extends StatefulWidget {
-  const SideFade(this.child, {super.key});
+  const SideFade(this.child, {super.key, this.blurEdges = false});
+  final bool blurEdges;
   final Widget child;
   @override
   State<SideFade> createState() => _SideFadeState();
@@ -1498,7 +1499,10 @@ class _SideFadeState extends State<SideFade> {
           child: ShaderMask(
             blendMode: BlendMode.dstIn,
             shaderCallback: (r) {
-              final f = (18 / max(1, r.width)).clamp(0.0, .22);
+              final f = ((widget.blurEdges ? 30 : 18) / max(1, r.width)).clamp(
+                0.0,
+                .22,
+              );
               return LinearGradient(
                 colors: [
                   Colors.white.withValues(alpha: 1 - before),
@@ -1509,7 +1513,33 @@ class _SideFadeState extends State<SideFade> {
                 stops: [0, f, 1 - f, 1],
               ).createShader(r);
             },
-            child: widget.child,
+            child: !widget.blurEdges
+                ? widget.child
+                : Stack(
+                    children: [
+                      widget.child,
+                      for (final left in [true, false])
+                        if ((left ? before : after) > 0)
+                          Positioned(
+                            top: 0,
+                            bottom: 0,
+                            left: left ? 0 : null,
+                            right: left ? null : 0,
+                            width: 20,
+                            child: IgnorePointer(
+                              child: ClipRect(
+                                child: BackdropFilter(
+                                  filter: ui.ImageFilter.blur(
+                                    sigmaX: 3 * (left ? before : after),
+                                    sigmaY: 2 * (left ? before : after),
+                                  ),
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                            ),
+                          ),
+                    ],
+                  ),
           ),
         ),
       );
@@ -1853,8 +1883,10 @@ class OptionStrip extends StatefulWidget {
     this.choices,
     this.index,
     this.select, {
+    this.bottomGap = 16,
     super.key,
   });
+  final double bottomGap;
   final String title;
   final List<String> choices;
   final int index;
@@ -1882,7 +1914,7 @@ class _StripState extends State<OptionStrip> {
     final reduced = MediaQuery.disableAnimationsOf(context);
     final position = hover ?? widget.index.toDouble();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: EdgeInsets.only(bottom: widget.bottomGap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1931,7 +1963,7 @@ class _StripState extends State<OptionStrip> {
                             duration: Duration(milliseconds: reduced ? 0 : 150),
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                color: tile,
+                                color: cobalt,
                                 borderRadius: BorderRadius.circular(17),
                                 boxShadow: [
                                   BoxShadow(
@@ -1956,26 +1988,34 @@ class _StripState extends State<OptionStrip> {
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: () => widget.select(i),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 11,
-                                    horizontal: 2,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minHeight: 40,
                                   ),
-                                  child: AnimatedDefaultTextStyle(
-                                    duration: Duration(
-                                      milliseconds: reduced ? 0 : 125,
-                                    ),
-                                    style: DefaultTextStyle.of(context).style
-                                        .copyWith(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: widget.index == i
-                                              ? blue
-                                              : muted,
+                                  child: Center(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 11,
+                                        horizontal: 2,
+                                      ),
+                                      child: AnimatedDefaultTextStyle(
+                                        duration: Duration(
+                                          milliseconds: reduced ? 0 : 125,
                                         ),
-                                    child: Text(
-                                      widget.choices[i],
-                                      textAlign: TextAlign.center,
+                                        style: DefaultTextStyle.of(context)
+                                            .style
+                                            .copyWith(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: position.round() == i
+                                                  ? Colors.white
+                                                  : muted,
+                                            ),
+                                        child: Text(
+                                          widget.choices[i],
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -2181,13 +2221,19 @@ Future<void> atlasSheet(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
                   children: [
+                    const SizedBox(width: 46),
                     Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(
-                          color: ink,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w700,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
@@ -2350,7 +2396,20 @@ class StyleChoices extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                     color: on ? Colors.white : ink,
                   ),
-                  child: Text(labels[i], textAlign: TextAlign.center),
+                  child: horizontal
+                      ? Text(labels[i], textAlign: TextAlign.center)
+                      : SizedBox(
+                          width: double.infinity,
+                          height: MediaQuery.textScalerOf(context).scale(20),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              labels[i],
+                              maxLines: 1,
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
                 ),
               ],
             ),

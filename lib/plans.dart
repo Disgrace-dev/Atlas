@@ -298,8 +298,9 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       Press(
         action,
         Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(26),
             color: main ? cobalt : blue.withValues(alpha: .12),
@@ -308,6 +309,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
             widthFactor: 1,
             child: Text(
               title,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: main ? Colors.white : blue,
                 fontSize: 15,
@@ -1575,13 +1577,16 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         for (int i = 0; i < titles.length; i += 2)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                category(i),
-                const SizedBox(width: 12),
-                category(i + 1),
-              ],
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+
+                children: [
+                  category(i),
+                  const SizedBox(width: 12),
+                  category(i + 1),
+                ],
+              ),
             ),
           ),
       ];
@@ -1673,12 +1678,15 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
                     Column(
                       children: [
                         widget.accessOnly
-                            ? Text(
-                                'Доступы',
-                                style: TextStyle(
-                                  color: ink,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 21,
+                            ? Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Text(
+                                  'Доступы',
+                                  style: TextStyle(
+                                    color: ink,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 21,
+                                  ),
                                 ),
                               )
                             : tab == 1 && kind >= 0
@@ -1711,31 +1719,52 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
                                   ),
                                 ],
                               )
-                            : OptionStrip(
-                                'Планы',
-                                ['Сообщения', 'Списки', 'Правила'],
-                                tab,
-                                (i) => setState(() {
-                                  tab = i;
-                                  notice = null;
-                                }),
+                            : Column(
+                                children: [
+                                  Text(
+                                    'Планы',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: ink,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 21,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  OptionStrip(
+                                    '',
+
+                                    ['Сообщения', 'Списки', 'Правила'],
+                                    tab,
+                                    (i) => setState(() {
+                                      tab = i;
+                                      notice = null;
+                                    }),
+                                    bottomGap: 0,
+                                  ),
+                                ],
                               ),
                         if (notice != null)
                           Text(notice!, style: TextStyle(color: blue)),
                         Expanded(
                           child: pageSlide(
                             ValueKey(tab),
-                            ListView(
-                              controller: kind >= 0 ? list : null,
-                              key: ValueKey((tab, kind)),
-                              padding: const EdgeInsets.only(bottom: 28),
-                              children: widget.accessOnly
-                                  ? permissions
-                                  : tab == 0
-                                  ? alerts
-                                  : tab == 2
-                                  ? rules
-                                  : tasks,
+                            EdgeFade(
+                              ListView(
+                                controller: kind >= 0 ? list : null,
+                                key: ValueKey((tab, kind)),
+                                padding: const EdgeInsets.only(
+                                  top: 18,
+                                  bottom: 28,
+                                ),
+                                children: widget.accessOnly
+                                    ? permissions
+                                    : tab == 0
+                                    ? alerts
+                                    : tab == 2
+                                    ? rules
+                                    : tasks,
+                              ),
                             ),
                           ),
                         ),

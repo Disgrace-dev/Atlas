@@ -5,7 +5,7 @@
 
 **Голосовой помощник для Android с памятью и 145 командами**
 
-[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v5.4.0/Atlas-5.4.0.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
+[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v5.4.1/Atlas-5.4.1.apk) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
 
 <img src="docs/screens/Welcome.png" alt="Приветствие" width="30%"> &nbsp; <img src="docs/screens/Chat.png" alt="Команды в чате" width="30%"> &nbsp; <img src="docs/screens/Dialogue.png" alt="Голосовой диалог" width="30%">
 </div>
@@ -14,13 +14,13 @@
 
 По умолчанию русскую речь распознаёт Vosk на самом устройстве. После отправки текст запроса получает OpenRouter. В настройках можно вернуться к системной диктовке, выбрать размер шрифта и способ появления ответов.
 
-## Атлас 5.4
+## Атлас 5.4.1
 
 Откройте **Настройки → Оформление → Студия**. Прокручивайте настройки и смотрите, как меняется пример в верхней части экрана. Галочка сразу сохраняет правки студии. Крестик отменяет их.
 
-<img src="docs/screens/agent54.png" width="30%" alt="Режим агента"> <img src="docs/screens/tint54.png" width="30%" alt="Цвет сферы"> <img src="docs/screens/season54.png" width="30%" alt="Размытие и календарные темы">
+<img src="docs/screens/agent541.png" width="30%" alt="Режим агента"> <img src="docs/screens/scene541.png" width="30%" alt="Варианты фона"> <img src="docs/screens/plans541.png" width="30%" alt="Планы">
 
-Начните сообщение с «Агент,» или выберите «Составить план» в меню чата. Крестик рядом с меткой возвращает обычный режим и сохраняет набранную цель. [Все изменения 5.4](docs/releases/v5.4.0.md)
+Начните сообщение с «Агент,» или выберите «Составить план» в меню чата. Крестик рядом с меткой возвращает обычный режим и сохраняет набранную цель. [Все изменения 5.4.1](docs/releases/v5.4.1.md)
 
 ## Обновления внутри Атласа
 
@@ -111,7 +111,7 @@
 
 ## Установка
 
-1. Скачайте [Атлас 5.4.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.4.0) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
+1. Скачайте [Атлас 5.4.1](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.4.1) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
 2. После приветствия нажмите «Настроить» → «Подключить OpenRouter». Вставьте [ключ OpenRouter](https://openrouter.ai/keys) и нажмите «Сохранить ключ». Этот шаг можно отложить.
 3. Коснитесь сферы для диктовки или напишите сообщение. Чтобы вызывать Атлас поверх приложений, выберите его в Android как цифрового помощника по умолчанию. Жест зависит от устройства.
 

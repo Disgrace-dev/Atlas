@@ -73,6 +73,9 @@ void main() {
         await state.decideDelivery(true);
         expect(calls.single.arguments, args);
       } else {
+        await t.tap(find.byKey(const Key('composer-surface')));
+        await t.pump();
+        await t.pump();
         await t.enterText(find.byType(EditableText), text);
         await t.pump();
         await t.tap(find.bySemanticsLabel('Отправить'));

@@ -212,6 +212,7 @@ class _Studio extends State<Studio> {
       Expanded(
         child: Text(t, style: TextStyle(color: ink)),
       ),
+      const SizedBox(width: 12),
       Liquid(p.data[k] == true ? 1 : 0, (v) => change(k, v > .5), toggle: true),
     ],
   );
@@ -538,6 +539,7 @@ class _Studio extends State<Studio> {
                     children: [
                       area(0, 'Сфера', [
                         choice('material', modes),
+                        const SizedBox(height: 16),
                         slider('glow', 'Свечение', .55),
                         slider('speed', 'Скорость потоков', .55),
                         sw('waveMode', 'Превращать в волну при разговоре'),
@@ -616,7 +618,8 @@ class _Studio extends State<Studio> {
                         ),
                       ]),
                       area(1, 'Фон', [
-                        choice('scene', ['Обычный', 'В движении', 'Снимок']),
+                        choice('scene', ['Обычный', 'Динамичный', 'Снимок']),
+                        const SizedBox(height: 12),
                         reveal(switch (p.index('scene')) {
                           0 => KeyedSubtree(
                             key: const ValueKey('plain'),
@@ -660,6 +663,7 @@ class _Studio extends State<Studio> {
                         slider('blur', 'Размытие фона под объектами', .55),
                         heading('Календарные темы'),
                         choice('season', seasonNames),
+                        const SizedBox(height: 8),
                         sw('holidays', 'Оформление в праздники'),
                         reveal(
                           p.index('season', 0, 5) != 0 ||

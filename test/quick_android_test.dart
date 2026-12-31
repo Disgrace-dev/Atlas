@@ -28,6 +28,9 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(phone, null));
       await t.pumpWidget(Atlas(keyValue: '', prefs: prefs));
+      await t.tap(find.byKey(const Key('composer-surface')));
+      await t.pump();
+      await t.pump();
       await t.enterText(find.byType(EditableText), text);
       await t.pump();
       await t.tap(find.bySemanticsLabel('Отправить'));

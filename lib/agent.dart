@@ -281,7 +281,7 @@ class AgentBadge extends StatelessWidget {
       onTap: remove,
       child: Container(
         margin: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
-        padding: const EdgeInsets.fromLTRB(11, 7, 9, 7),
+        padding: const EdgeInsets.fromLTRB(13, 9, 10, 9),
         decoration: BoxDecoration(
           color: blue.withValues(alpha: .14),
           borderRadius: BorderRadius.circular(26),
@@ -296,13 +296,13 @@ class AgentBadge extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: blue,
-                  fontSize: 14,
+                  fontSize: 16,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ),
             const SizedBox(width: 6),
-            MotionIcon(I.close, color: blue, size: 14),
+            MotionIcon(I.close, color: blue, size: 17),
           ],
         ),
       ),

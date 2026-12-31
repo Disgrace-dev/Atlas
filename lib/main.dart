@@ -257,6 +257,7 @@ class _HomeState extends State<Home>
 
   bool get reduced => MediaQuery.disableAnimationsOf(context);
   void changeMenu(bool show) {
+    if (show) closeComposer();
     setState(() {
       menuOpen = show;
       if (show && attaching) {
@@ -645,8 +646,33 @@ class _HomeState extends State<Home>
     debugLabel: 'Atlas composer',
     skipTraversal: true,
   );
+  bool composerActive = false;
+  void activateComposer() {
+    if (listening || composerActive) return;
+    setState(() => composerActive = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !composerActive ||
+          listening ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      composerFocus.requestFocus();
+    });
+  }
+
+  void composerFocusChanged() {
+    if (mounted && !composerFocus.hasFocus && composerActive) {
+      setState(() => composerActive = false);
+    }
+  }
+
   void closeComposer() {
+    if (composerActive && mounted) {
+      setState(() => composerActive = false);
+    }
     composerFocus.unfocus();
+
     if (ModalRoute.of(context)?.isCurrent == true) {
       SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
     }
@@ -803,6 +829,7 @@ class _HomeState extends State<Home>
     audioRequest?.cancel();
     cues?.dispose();
     player?.dispose();
+    composerFocus.removeListener(composerFocusChanged);
     composerFocus.dispose();
     input.dispose();
     scroll.dispose();
@@ -1354,11 +1381,14 @@ class _HomeState extends State<Home>
                                       ),
                                     ]),
                                     const SizedBox(height: 10),
-                                    StyleChoices(
-                                      Memory.categories,
-                                      memoryTab,
-                                      (i) => update(() => memoryTab = i),
-                                      horizontal: true,
+                                    SideFade(
+                                      StyleChoices(
+                                        Memory.categories,
+                                        memoryTab,
+                                        (i) => update(() => memoryTab = i),
+                                        horizontal: true,
+                                      ),
+                                      blurEdges: true,
                                     ),
                                     const SizedBox(height: 10),
                                     if (original!.changes.isNotEmpty)
@@ -4361,7 +4391,7 @@ class _HomeState extends State<Home>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      composerFocus.unfocus();
+      if (mounted) closeComposer();
     }
     if (state == AppLifecycleState.resumed) {
       if (mounted) closeComposer();
@@ -4626,6 +4656,7 @@ class _HomeState extends State<Home>
   @override
   void initState() {
     super.initState();
+    composerFocus.addListener(composerFocusChanged);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !composerFocus.hasFocus) closeComposer();
@@ -5936,7 +5967,7 @@ class _HomeState extends State<Home>
                                                                   final narrow =
                                                                       constraints
                                                                               .maxWidth <
-                                                                          176 ||
+                                                                          196 ||
                                                                       MediaQuery.textScalerOf(
                                                                             context,
                                                                           ).scale(
@@ -5984,52 +6015,75 @@ class _HomeState extends State<Home>
                                                                     ],
                                                                   );
                                                                 },
-                                                                child: TextField(
-                                                                  key: const ValueKey(
-                                                                    'composer',
-                                                                  ),
-                                                                  controller:
-                                                                      input,
-                                                                  focusNode:
-                                                                      composerFocus,
+                                                                child: GestureDetector(
+                                                                  key:
+                                                                      const Key(
+                                                                        'composer-surface',
+                                                                      ),
+                                                                  behavior:
+                                                                      HitTestBehavior
+                                                                          .opaque,
+                                                                  onTap:
+                                                                      composerActive ||
+                                                                          listening
+                                                                      ? null
+                                                                      : activateComposer,
+                                                                  child: AbsorbPointer(
+                                                                    absorbing:
+                                                                        !composerActive,
+                                                                    child: TextField(
+                                                                      canRequestFocus:
+                                                                          composerActive &&
+                                                                          !listening,
+                                                                      key:
+                                                                          const ValueKey(
+                                                                            'composer',
+                                                                          ),
+                                                                      controller:
+                                                                          input,
+                                                                      focusNode:
+                                                                          composerFocus,
 
-                                                                  style:
-                                                                      AtlasType
+                                                                      style: AtlasType
                                                                           .body,
-                                                                  onTap: () {
-                                                                    if (attaching) {
-                                                                      setState(
-                                                                        () => attaching =
-                                                                            false,
-                                                                      );
-                                                                    }
-                                                                  },
-                                                                  readOnly:
-                                                                      listening,
-                                                                  minLines: 1,
-                                                                  maxLines: 4,
-                                                                  textInputAction:
-                                                                      TextInputAction
-                                                                          .send,
-                                                                  onTapOutside:
-                                                                      (
+                                                                      onTap: () {
+                                                                        if (attaching) {
+                                                                          setState(
+                                                                            () =>
+                                                                                attaching = false,
+                                                                          );
+                                                                        }
+                                                                      },
+                                                                      readOnly:
+                                                                          listening ||
+                                                                          !composerActive,
+
+                                                                      minLines:
+                                                                          1,
+                                                                      maxLines:
+                                                                          4,
+                                                                      textInputAction:
+                                                                          TextInputAction
+                                                                              .send,
+                                                                      onTapOutside:
+                                                                          (
+                                                                            _,
+                                                                          ) => FocusScope.of(
+                                                                            context,
+                                                                          ).unfocus(),
+                                                                      onSubmitted: (
                                                                         _,
-                                                                      ) => FocusScope.of(
-                                                                        context,
-                                                                      ).unfocus(),
-                                                                  onSubmitted: (
-                                                                    _,
-                                                                  ) => send(),
-                                                                  decoration: InputDecoration(
-                                                                    hintText: 'Сообщение',
-                                                                    hintStyle:
-                                                                        TextStyle(
+                                                                      ) => send(),
+                                                                      decoration: InputDecoration(
+                                                                        hintText: 'Сообщение',
+                                                                        hintStyle: TextStyle(
                                                                           color:
                                                                               muted,
                                                                         ),
-                                                                    border:
-                                                                        InputBorder
-                                                                            .none,
+                                                                        border:
+                                                                            InputBorder.none,
+                                                                      ),
+                                                                    ),
                                                                   ),
                                                                 ),
                                                               ),

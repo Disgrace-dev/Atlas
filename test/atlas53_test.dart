@@ -46,6 +46,13 @@ void main() {
 
       await wait();
       expect(t.testTextInput.isVisible, isFalse);
+      final editor = find.byType(EditableText);
+      final focus = t.widget<EditableText>(editor).focusNode;
+      expect(focus.canRequestFocus, isFalse);
+      focus.requestFocus();
+      await wait();
+      expect(focus.hasFocus, isFalse);
+      expect(t.testTextInput.isVisible, isFalse);
       await tap(find.bySemanticsLabel('Меню чата'));
       await tap(find.text('Составить план'));
       expect(find.byType(PlanHelp), findsOneWidget);
@@ -66,6 +73,11 @@ void main() {
       expect(find.text('Агент'), findsOneWidget);
       await tap(find.text('Агент'));
       expect(find.text('Агент'), findsNothing);
+      await t.tap(find.byKey(const Key('composer-surface')));
+      await t.pump();
+      await t.pump();
+      expect(focus.hasFocus, isTrue);
+      expect(t.testTextInput.isVisible, isTrue);
       await t.enterText(find.byType(EditableText), 'агент, план выходных');
       await wait();
       expect(find.text('Агент'), findsOneWidget);
@@ -83,7 +95,11 @@ void main() {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await wait();
       expect(t.testTextInput.isVisible, isFalse);
+      expect(focus.canRequestFocus, isFalse);
       expect(find.text('Агент'), findsOneWidget);
+      await t.tap(find.byKey(const Key('composer-surface')));
+      await t.pump();
+      await t.pump();
       await t.enterText(find.byType(EditableText), '');
       await wait();
       expect(find.text('Агент'), findsOneWidget);

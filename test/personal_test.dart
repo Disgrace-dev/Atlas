@@ -187,6 +187,9 @@ void main() {
       'Камера',
     );
     await snap('CustomHome');
+    await t.tap(find.byKey(const Key('composer-surface')));
+    await t.pump();
+    await t.pump();
     await t.enterText(
       find.byType(EditableText),
       'Агент, Подготовь меня к поездке',

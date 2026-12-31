@@ -159,6 +159,9 @@ void main() {
       );
       await step();
       expect(t.widget<Pulse>(find.byType(Pulse)).compact, false);
+      await t.tap(find.byKey(const Key('composer-surface')));
+      await t.pump();
+      await t.pump();
       await t.enterText(
         find.byType(EditableText),
         'Запомни, что меня зовут Андрей',

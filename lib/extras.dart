@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.4.0';
+const currentVersion = '5.4.1';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -707,17 +707,17 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.bolt,
-                '«Агент» в поле ввода. Напишите «Агент,» или выберите «Составить план».',
+                'Увеличена метка «Агент». Ввод сообщения включается по касанию.',
               ),
               (
                 I.slider_horizontal_3,
-                'Раздельные цвета сферы и интерфейса. Размытие и прозрачность регулируются отдельно.',
+                'Акцент выделяет выбранный вариант в студии, настройках и планах.',
               ),
               (
-                I.waveform,
-                'Проведите пальцем по вариантам в студии для быстрого выбора.',
+                I.memory,
+                'Края ленты категорий памяти плавно размываются при прокрутке.',
               ),
-              (I.calendar, 'Плавная смена сезонных и праздничных частиц.'),
+              (I.calendar, 'Выровнены заголовки, карточки и кнопки в планах.'),
             ])
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
