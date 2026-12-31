@@ -11,7 +11,7 @@ import org.json.*
 import io.flutter.plugin.common.MethodCall
 
 object Routines {
-    private fun fix(c:Context):Location?=runCatching {
+    fun fix(c:Context):Location?=runCatching {
         if(!Devices.has(c,"city"))return null
         c.getSystemService(LocationManager::class.java).getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
             ?.takeIf{System.currentTimeMillis()-it.time in 0..900000L}

@@ -19,13 +19,14 @@ import kotlin.concurrent.thread
 
 class SleepReceiver:BroadcastReceiver(){
     override fun onReceive(c:Context,i:Intent){
+        if(i.action=="restoreSound"){Ambient.restore(c);return}
         val audio=c.getSystemService(AudioManager::class.java)
         if(audio.isMusicActive)for(action in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP))
             audio.dispatchMediaKeyEvent(KeyEvent(action,KeyEvent.KEYCODE_MEDIA_PAUSE))
     }
 }
 
-class FileActions(private val a:Activity){
+class FileActions(private val a:Activity,private val speech:QuietSpeech){
     private val cr=a.contentResolver
     private val handler=Handler(Looper.getMainLooper())
     private val dim=Runnable{a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}
@@ -56,14 +57,46 @@ class FileActions(private val a:Activity){
         reply=null
         r?.success(text)
     }
-    fun close(){handler.removeCallbacks(dim);finish("Операция прервана.")}
+    private var archive:Uri?=null
+    private val kit=Workshop(a)
+    private var record:MediaRecorder?=null
+    private var take:File?=null
+    fun halt(){
+        val rec=record?:return
+        record=null
+        runCatching{rec.stop()}.onFailure{take?.delete()}
+        rec.release()
+    }
+    fun start():String{
+        if(record!=null||take?.exists()==true)return "Сначала сохраните запись командой «Останови диктофон»."
+        val f=File.createTempFile("record-",".m4a",a.cacheDir)
+        take=f
+        val rec=MediaRecorder()
+        try{
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setOutputFile(f.path)
+            rec.setMaxDuration(900000)
+            rec.prepare()
+            rec.start()
+            record=rec
+        }catch(e:Exception){rec.release();f.delete();throw e}
+        return "● Идёт запись до 15 минут. Напишите «Останови диктофон» для сохранения. При выходе запись остановится."
+    }
+    fun close(){halt();take?.delete();handler.removeCallbacks(dim);finish("Операция прервана.")}
     fun pick(op:String,result:MethodChannel.Result){
         if(reply!=null){result.success("Сначала завершите выбор файла.");return}
         mode=op
         reply=result
+        if(op=="recorder"||op=="export_vcf"){
+            if(op=="recorder")halt()
+            this.result(841,Activity.RESULT_OK,Intent().setData(android.provider.ContactsContract.Contacts.CONTENT_URI))
+            return
+        }
         val page=Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-        page.type=when(op){"extract_audio"->"video/*";"apk_info"->"*/*";else->"image/*"}
-        if(op=="make_pdf")page.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+        page.type=when(op){"pack_zip"->"*/*";"merge_pdf"->"application/pdf";"unpack_zip"->"application/zip";"transcript"->"audio/*";"subtitles","extract_audio"->"video/*";"apk_info"->"*/*";else->"image/*"}
+        if(op in listOf("pack_zip","duplicate_photos","merge_pdf","make_pdf"))page.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
         try{a.startActivityForResult(page,841)}catch(_:Exception){finish("Нет приложения для выбора файлов.")}
     }
     fun result(request:Int,code:Int,intent:Intent?){
@@ -75,6 +108,11 @@ class FileActions(private val a:Activity){
         if(uris.isEmpty()||uris.any{it.scheme!="content"}||uris.size>20){finish("Выберите от 1 до 20 файлов.");return}
         val op=mode
         val uri=uris.first()
+        if(op=="unpack_zip"&&request==841){
+            archive=uri
+            try{a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),843)}catch(_:Exception){finish("Нет выбора папки.")}
+            return
+        }
         thread(name="atlas-local-file"){
             var tmp:File?=null
             val response=try{
@@ -82,17 +120,32 @@ class FileActions(private val a:Activity){
                     request==842->{
                         val src=requireNotNull(output)
                         requireNotNull(cr.openOutputStream(uri,"wt")).use{out->src.inputStream().use{it.copyTo(out)}}
-                        if(op=="make_pdf")"PDF сохранён." else "Аудиодорожка M4A сохранена."
+                        "Файл сохранён · "+src.extension.uppercase()
                     }
                     op=="read_qr"->decode(uri)
+                op=="duplicate_photos"->kit.duplicates(uris)
+                op=="unpack_zip"->kit.unpack(requireNotNull(archive),uri)
                     op=="apk_info"->apk(uri)
                     else->{
-                        val ext=if(op=="make_pdf")"pdf" else "m4a"
+                        val ext=when(op){"make_pdf","merge_pdf"->"pdf";"compress_image","jpeg"->"jpg";"png"->"png";"pack_zip"->"zip";"export_vcf"->"vcf";"subtitles"->"srt";"transcript"->"txt";else->"m4a"}
                         val dest=File.createTempFile("atlas-","."+ext,a.cacheDir)
                         tmp=dest
-                        if(op=="make_pdf")pdf(uris,dest) else extract(uri,dest)
+                        when(op){
+                        "make_pdf"->pdf(uris,dest)
+                        "merge_pdf"->kit.merge(uris,dest)
+                        "pack_zip"->kit.pack(uris,dest)
+                        "export_vcf"->kit.contacts(dest)
+                        "recorder"->{val f=requireNotNull(take);require(f.length()>0);f.copyTo(dest,true);f.delete();take=null}
+                        "transcript","subtitles"->kit.speech(uri,speech.load(),op=="subtitles",dest)
+                        "png","jpeg","compress_image"->{
+                            val b=bitmap(uri)
+                            dest.outputStream().use{require(b.compress(if(op=="png")Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,if(op=="compress_image")65 else 95,it))}
+                            b.recycle()
+                        }
+                        else->extract(uri,dest)
+                    }
                         val save=Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                            .setType(if(ext=="pdf")"application/pdf" else "audio/mp4")
+                            .setType(android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?:"application/octet-stream")
                             .putExtra(Intent.EXTRA_TITLE,"Atlas-"+System.currentTimeMillis()+"."+ext)
                         a.runOnUiThread{
                             if(reply==null)dest.delete() else {
@@ -105,6 +158,10 @@ class FileActions(private val a:Activity){
                 }
             }catch(_:NotFoundException){"QR-код не найден. Выберите более чёткое изображение."}
             catch(e:Exception){tmp?.delete();when(op){
+                "recorder"->"Нет готовой записи. Запустите диктофон и говорите несколько секунд."
+                "transcript","subtitles"->"Не удалось распознать русскую речь. Нужна запись до 15 минут."
+                "merge_pdf"->"Выберите два или больше PDF без пароля, всего до 30 страниц."
+                "pack_zip","unpack_zip"->"Проверьте архив и размер файлов. Лимит распаковки — 128 МБ и 200 записей."
                 "extract_audio"->"Нужен доступный видеофайл с дорожкой AAC размером до 256 МБ."
                 "apk_info"->"Не удалось прочитать APK. Выберите отдельный APK до 350 МБ."
                 else->"Не удалось прочитать или сохранить файл. Проверьте формат и свободное место."

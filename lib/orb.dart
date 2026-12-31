@@ -772,6 +772,34 @@ class Field extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(size.shortestSide / 250);
     final phase = t.value * 2 * pi;
+    if (energy > .001) {
+      for (int ring = 0; ring < 2; ring++) {
+        final path = Path();
+        for (int i = 0; i <= 96; i++) {
+          final a = i * pi / 48;
+          final r =
+              97 +
+              ring * 6 +
+              energy *
+                  (5 + 4 * sin(5 * a + flow) + 3 * cos(8 * a - flow * 1.5));
+          final x = r * cos(a), y = r * sin(a);
+          if (i == 0) {
+            path.moveTo(x, y);
+          } else {
+            path.lineTo(x, y);
+          }
+        }
+        canvas.drawPath(
+          path..close(),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..color = blue.withValues(
+              alpha: energy.clamp(0, 1) * (.46 - ring * .16),
+            ),
+        );
+      }
+    }
     const rect = Rect.fromLTWH(-94, -94, 188, 188);
     final p = Paint();
     canvas.drawOval(

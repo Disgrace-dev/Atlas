@@ -147,6 +147,17 @@ object Desk {
         val open=items(s).filter{!it.optBoolean("done")}.sortedByDescending{it.optInt("priority",1)}
         val due=open.filter{it.optLong("due") in 1..now}
         for(r in due){
+            if(r.has("job")){
+                try{
+                    val message=Ambient.check(c,s,r)
+                    r.put("done",true).put("due",0)
+                    if(message!=null)send(c,s,message,r)
+                }catch(_:Exception){
+                    if(!r.optBoolean("retried"))r.put("retried",true).put("due",now+600000L)
+                    else{r.put("done",true).put("due",0);send(c,s,"Не удалось проверить прогноз после повторной попытки.",r)}
+                }
+                continue
+            }
             val daily=r.optBoolean("daily")
             if(daily){
                 r.put("due",Agenda.next(r.getLong("due"),now,r.optInt("repeatIndex",1),r.optInt("anchor",1)))

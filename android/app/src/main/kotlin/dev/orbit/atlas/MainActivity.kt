@@ -19,7 +19,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private val fileActions by lazy { FileActions(this) }
+    private val fileActions by lazy { FileActions(this,localSpeech) }
     private val chatApps=mapOf("Telegram" to "org.telegram.messenger","WhatsApp" to "com.whatsapp","VK" to "com.vkontakte.android","MAX" to "ru.oneme.app")
     private var sharing:Pair<String,MethodChannel.Result>?=null
     private var searching:Pair<String,MethodChannel.Result>?=null
@@ -52,7 +52,7 @@ class MainActivity : FlutterActivity() {
     private var captureReply:MethodChannel.Result?=null
     private var picking: MethodChannel.Result? = null
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
-        if(requestCode==841||requestCode==842){fileActions.result(requestCode,resultCode,data);return}
+        if(requestCode==841||requestCode==842||requestCode==843){fileActions.result(requestCode,resultCode,data);return}
         if(requestCode==797){
             val (app,reply)=sharing?:return
             sharing=null
@@ -213,6 +213,7 @@ class MainActivity : FlutterActivity() {
         r?.destroy()
     }
     override fun onStop(){
+        fileActions.halt()
         if(localSpeech.active || recognizer!=null){endSpeech();bridge.invokeMethod("failure","Запись остановлена")}
         super.onStop()
     }
@@ -336,21 +337,34 @@ class MainActivity : FlutterActivity() {
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "quiet_for","last_contact_call","storage_report","speed_test","ambient","place","agent_job"->(if(call.method=="speed_test")Desk.network else Desk.queue).execute{
+                        val answer=runCatching{Ambient.run(this,call)}.getOrElse{"Не удалось выполнить действие. Проверьте разрешения и подключение."}
+                        runOnUiThread{result.success(answer)}
+                    }
+                    "usage_access"->{startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS));result.success("ok")}
+                    "transit"->{
+                        startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.google.com/maps/dir/?api=1&travelmode=transit&destination="+android.net.Uri.encode(call.argument<String>("destination")))))
+                        result.success("Открыт маршрут на общественном транспорте.")
+                    }
                     "read_qr"->{
                         val bytes=call.argument<ByteArray>("bytes")
                         if(bytes!=null)fileActions.scan(bytes,result)else fileActions.pick(call.method,result)
                     }
-                    "make_pdf","extract_audio","apk_info"->fileActions.pick(call.method,result)
+                    "convert_image"->fileActions.pick(if(call.argument<String>("format")=="png")"png" else "jpeg",result)
+                    "recorder"->if(call.argument<String>("mode")=="start")withGrant(arrayOf(android.Manifest.permission.RECORD_AUDIO),result){fileActions.start()}else fileActions.pick("recorder",result)
+                    "export_vcf"->if(Devices.has(this,"contacts"))fileActions.pick(call.method,result)else result.success("Разрешите контакты в разделе «Доступы».")
+                    "duplicate_photos","compress_image","merge_pdf","transcript","subtitles","pack_zip","unpack_zip","make_pdf","extract_audio","apk_info"->fileActions.pick(call.method,result)
                     "sleep_timer"->result.success(fileActions.sleep(call.argument<Int>("minutes")!!))
                     "keep_screen"->result.success(fileActions.screen(call.argument<Int>("minutes")!!))
                     "dismiss_messages"->result.success(Messages.dismissApp(call.argument<String>("app").orEmpty()))
-                    "reject_call"->{
+                    "answer_call","reject_call"->{
                         if(android.os.Build.VERSION.SDK_INT<28)result.success("На этой версии Android отклоните звонок вручную.")
                         else withGrant(arrayOf(android.Manifest.permission.READ_PHONE_STATE,android.Manifest.permission.ANSWER_PHONE_CALLS),result){
                             val phone=getSystemService(android.telephony.TelephonyManager::class.java)
                             val telecom=getSystemService(android.telecom.TelecomManager::class.java)
                             if(phone.callState!=android.telephony.TelephonyManager.CALL_STATE_RINGING)"Нет входящего звонка."
-                            else if(telecom.endCall())"Вызов отклонён." else "Android не разрешил отклонить звонок."
+                            else if(call.method=="answer_call"){telecom.acceptRingingCall();"Запрос на приём звонка передан Android."}
+                        else if(telecom.endCall())"Вызов отклонён." else "Android не разрешил отклонить звонок."
                         }
                     }
                     "grant" -> withGrant(Devices.permissions(call.arguments as String),result){"ok"}

@@ -290,6 +290,11 @@ void main() {
     home.latest = null;
     await settle();
     await snap('Agent');
+    home.openShelf();
+    await settle();
+    await snap('Shelf');
+    await t.tap(find.byTooltip('Закрыть').last);
+    await settle();
     await t.drag(find.byType(QuoteSwipe).last, const Offset(-130, 0));
     await settle();
     expect(find.byType(QuoteStrip), findsOneWidget);

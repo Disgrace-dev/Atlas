@@ -1,6 +1,7 @@
 import 'message_text.dart';
 
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -281,7 +282,7 @@ class _TiltState extends State<Tilt> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (!Platform.isAndroid || MediaQuery.disableAnimationsOf(context)) {
       sub?.cancel();
       sub = null;
       offset = Offset.zero;

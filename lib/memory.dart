@@ -57,6 +57,11 @@ class Memory {
       ...old.changes,
     ].take(30).toList();
     return Memory(
+      pins: pins.intersection(facts.toSet()),
+      reviewed: {
+        for (final f in facts)
+          f: reviewed[f] ?? DateTime.now().millisecondsSinceEpoch,
+      },
       enabled: enabled,
       learn: learn,
       continuity: continuity,
@@ -67,7 +72,47 @@ class Memory {
   }
 
   final List<String> facts;
+  final Set<String> pins;
+  final Map<String, int> reviewed;
+  bool stale(String fact) =>
+      DateTime.now().millisecondsSinceEpoch - (reviewed[fact] ?? 0) >
+      const Duration(days: 30).inMilliseconds;
+  static bool linked(String a, String b) {
+    Set<String> words(String v) => normalize(v)
+        .split(RegExp('[^а-яёa-z0-9]+'))
+        .where(
+          (w) =>
+              w.length >= 4 &&
+              !{
+                'меня',
+                'зовут',
+                'живу',
+                'работаю',
+                'люблю',
+                'очень',
+                'есть',
+                'хочу',
+                'город',
+                'нравится',
+                'каждый',
+                'предпочитаю',
+              }.contains(w),
+        )
+        .toSet();
+    return a != b && words(a).intersection(words(b)).isNotEmpty;
+  }
+
+  static bool conflict(String a, String b) =>
+      normalize(a) != normalize(b) && slot(a) != null && slot(a) == slot(b);
+  bool protectedChange(Iterable<String> next) =>
+      pins.any((v) => current(v) && !next.contains(v));
+  List<String> get ordered => [
+    ...facts.where(pins.contains),
+    ...facts.where((e) => !pins.contains(e)),
+  ];
   const Memory({
+    this.pins = const {},
+    this.reviewed = const {},
     this.changes = const [],
     this.enabled = true,
     this.continuity = true,
@@ -116,6 +161,8 @@ class Memory {
     bool enabled,
     bool learn,
     Iterable<String> entries, {
+    Set<String> pins = const {},
+    Map<String, int> reviewed = const {},
     bool continuity = true,
     List<String> changes = const [],
     List<String> conversations = const [],
@@ -130,8 +177,14 @@ class Memory {
               s.length <= length &&
               seen.add(normalize(s)),
         )
-        .take(limit);
+        .take(limit)
+        .toList();
     return Memory(
+      pins: pins.intersection(facts.toSet()),
+      reviewed: {
+        for (final f in facts)
+          f: reviewed[f] ?? DateTime.now().millisecondsSinceEpoch,
+      },
       enabled: enabled,
       continuity: continuity,
       changes: List.unmodifiable(changes.take(30)),
@@ -147,6 +200,8 @@ class Memory {
       map['enabled'] as bool,
       map['learn'] as bool,
       (map['facts'] as List).cast<String>(),
+      pins: (map['pins'] as List? ?? []).cast<String>().toSet(),
+      reviewed: (map['reviewed'] as Map? ?? {}).cast<String, int>(),
       continuity: map['continuity'] as bool? ?? true,
       changes: (map['changes'] as List? ?? []).cast<String>(),
       conversations: (map['conversations'] as List? ?? []).cast<String>(),
@@ -157,6 +212,8 @@ class Memory {
     'enabled': enabled,
     'learn': learn,
     'facts': facts,
+    'pins': pins.toList(),
+    'reviewed': reviewed,
     'continuity': continuity,
     if (changes.isNotEmpty) 'changes': changes,
     'conversations': conversations,
@@ -268,6 +325,7 @@ class Memory {
       slot(fact) != null && facts.any((s) => slot(s) == slot(fact));
   Memory remember(String fact) {
     final key = slot(fact);
+    if (pins.any((f) => conflict(f, fact))) return this;
     return withFacts([
       for (final old in facts)
         if (key == null || key != slot(old)) old,
@@ -302,6 +360,8 @@ class Memory {
     learn,
     values,
     continuity: continuity,
+    pins: pins,
+    reviewed: reviewed,
     changes: changes,
     conversations: conversations,
   );
@@ -331,6 +391,8 @@ class Memory {
       enabled,
       learn,
       facts,
+      pins: pins,
+      reviewed: reviewed,
       changes: changes,
       conversations: [thread, ...conversations.where((s) => s != thread)],
     );

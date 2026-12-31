@@ -8,7 +8,65 @@ import 'router.dart' show Json, valid;
       .trim()
       .replaceFirst(RegExp(r'^(?:атлас[, ]+)?(?:пожалуйста[, ]+)?'), '')
       .replaceFirst(RegExp(r'[.!]$'), '');
+  final task = backgroundJob(q);
+  if (task != null) return ('agent_job', task);
+  for (final (pattern, name, key) in [
+    (
+      r'^(?:последний звонок с|когда я звонил) (.+)$',
+      'last_contact_call',
+      'contact',
+    ),
+    (
+      r'^(?:переводчик на|переводи на|переводи всё на) (.+)$',
+      'interpreter',
+      'language',
+    ),
+    (r'^(?:сколько )?дней до (.+)$', 'date_distance', 'date'),
+    (
+      r'^(?:на общественном транспорте до|как доехать на автобусе до|маршрут на транспорте до) (.+)$',
+      'transit',
+      'destination',
+    ),
+    (
+      r'^(?:без звука|выключи звук|тихий режим) на (\d{1,4}) мин(?:ут[ыу]?)?$',
+      'quiet_for',
+      'minutes',
+    ),
+    (
+      r'^(?:конвертируй|переведи) (?:фото|картинку) в (png|jpeg|jpg)$',
+      'convert_image',
+      'format',
+    ),
+  ]) {
+    final value = RegExp(pattern).firstMatch(q)?[1];
+    if (value != null) {
+      final args = <String, dynamic>{
+        key: key == 'minutes'
+            ? int.parse(value)
+            : value == 'jpg'
+            ? 'jpeg'
+            : value,
+      };
+      if (valid(name, args)) return (name, args);
+    }
+  }
   final actions = <String, (String, Json)>{
+    'прими звонок': ('answer_call', {}),
+    'ответь на звонок': ('answer_call', {}),
+    'что занимает место': ('storage_report', {}),
+    'анализ хранилища': ('storage_report', {}),
+    'найди дубликаты фото': ('duplicate_photos', {}),
+    'сожми фото': ('compress_image', {}),
+    'объедини pdf': ('merge_pdf', {}),
+    'скопируй текст с фото': ('ocr_copy', {}),
+    'сделай субтитры': ('subtitles', {}),
+    'расшифруй аудио': ('transcript', {}),
+    'включи диктофон': ('recorder', {'mode': 'start'}),
+    'останови диктофон': ('recorder', {'mode': 'stop'}),
+    'экспортируй контакты': ('export_vcf', {}),
+    'создай zip': ('pack_zip', {}),
+    'распакуй zip': ('unpack_zip', {}),
+    'проверь скорость интернета': ('speed_test', {}),
     'отклони звонок': ('reject_call', {}),
     'сбрось входящий': ('reject_call', {}),
     'отклони вызов': ('reject_call', {}),
@@ -268,4 +326,72 @@ import 'router.dart' show Json, valid;
     if (valid('set_volume', a)) return ('set_volume', a);
   }
   return null;
+}
+
+Json? backgroundJob(String q) {
+  final m = RegExp(
+    r'^(?:агент[, ]+)?(?:в фоне |через (\d{1,5}) (минут[уы]?|мин|час(?:а|ов)?) )(.+)$',
+  ).firstMatch(q);
+  if (m == null) return null;
+  final delay =
+      int.parse(m[1] ?? '0') * ((m[2] ?? '').startsWith('час') ? 60 : 1);
+  if (delay > 43200) return null;
+  final goal = m[3]!;
+  final city = RegExp(
+    r'^(проверь погоду|сообщи если дождь|предупреди об осадках) в ([а-яёa-z -]{2,80})$',
+  ).firstMatch(goal);
+  final mode = city != null
+      ? (city[1] == 'проверь погоду' ? 'weather' : 'rain')
+      : goal == 'проверь заряд'
+      ? 'battery'
+      : goal == 'сводка по телефону'
+      ? 'summary'
+      : null;
+  return mode == null
+      ? null
+      : {
+          'delay': delay,
+          'mode': mode,
+          'city':
+              const {
+                'брянске': 'Брянск',
+                'москве': 'Москва',
+                'санкт-петербурге': 'Санкт-Петербург',
+                'казани': 'Казань',
+                'новосибирске': 'Новосибирск',
+              }[city?[2]] ??
+              city?[2] ??
+              '—',
+        };
+}
+
+String untilDate(String raw, DateTime now) {
+  final parts = RegExp(r'^(\d{1,2})[./ ](\d{1,2}|[а-я]+)(?:[./ ](\d{4}))?$')
+      .firstMatch(raw);
+  final iso = RegExp(r'^\d{4}-\d\d-\d\d$').hasMatch(raw);
+  const invalid = 'Укажите дату, например 15 марта или 15.03.2027.';
+  if (parts == null && !iso) return invalid;
+  final day = int.parse(parts?[1] ?? raw.substring(8));
+  final month = parts == null
+      ? int.parse(raw.substring(5, 7))
+      : int.tryParse(parts[2]!) ??
+            1 +
+                'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'
+                    .split(' ')
+                    .indexOf(parts[2]!);
+  final year = iso
+      ? int.parse(raw.substring(0, 4))
+      : int.tryParse(parts?[3] ?? '');
+  final today = DateTime.utc(now.year, now.month, now.day);
+  var target = DateTime.utc(year ?? now.year, month, day);
+  if (year == null && target.isBefore(today)) {
+    target = DateTime.utc(now.year + 1, month, day);
+  }
+  if (target.day != day || target.month != month) return invalid;
+  final days = target.difference(today).inDays;
+  return days == 0
+      ? 'Сегодня.'
+      : days < 0
+      ? 'Дней с этой даты — ${-days}'
+      : 'Осталось дней — $days';
 }

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'orb.dart';
+import 'agent.dart' show wantsPlan;
 
 final wakeEnabled = ValueNotifier(false);
 const _phone = MethodChannel('jarvis/actions');
@@ -800,7 +801,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     'Сохраняйте мысли, адреса и короткие записи.',
     'Атлас напишет в шторку в выбранное время.',
     'Атлас может спросить о привычке раз в день, если включено «Писать первым».',
-    'Введите по одной команде в каждой строке. Нажмите на молнию у сохранённого сценария, чтобы запустить его.',
+    'Введите команды по одной на строку или одну цель «Агент, …». План будет построен заново. Нажмите на молнию у сохранённого сценария, чтобы запустить его.',
   ];
   final steps = <TextEditingController>[];
   void retire(TextEditingController c) {
@@ -899,7 +900,12 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
           .toList();
       if (v.contains('=') ||
           commands.isEmpty ||
-          commands.any((e) => e.contains(';') || quickCommand(e) == null)) {
+          commands.any(
+            (e) =>
+                e.contains(';') ||
+                (quickCommand(e) == null &&
+                    !(commands.length == 1 && wantsPlan(e))),
+          )) {
         info(
           'Используйте быстрые команды, например «Пауза» и «Громкость на 20%».',
         );

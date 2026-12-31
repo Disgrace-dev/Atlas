@@ -89,6 +89,16 @@ class Personal {
   int budget(bool words) =>
       (words ? [3200, 1600, 1000] : [4800, 3000, 1600])[index('pace', 1)];
   BoxDecoration bubble() => BoxDecoration(
+    gradient: index('finish') == 1
+        ? LinearGradient(
+            colors: [cobalt, Color.lerp(cobalt, const Color(0xff001437), .32)!],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          )
+        : null,
+    border: index('finish') == 2
+        ? Border.all(color: Colors.white.withValues(alpha: .58), width: 1.4)
+        : null,
     color: [
       cobalt,
       dark.value ? const Color(0xff344762) : const Color(0xff435872),
@@ -671,6 +681,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
             onStep: () {},
           ),
         const SizedBox(height: 18),
+        strip('finish', 'Поверхность', ['Ровная', 'Градиент', 'Кант']),
         strip('bubble', 'Мои сообщения', ['Акцент', 'Графит', 'Океан']),
         strip('spacing', 'Интервал между сообщениями', [
           'Плотный',

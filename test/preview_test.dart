@@ -212,7 +212,7 @@ void main() {
     expect(find.text('Имя ассистента'), findsNothing);
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
-      findsNWidgets(4),
+      findsNWidgets(9),
     );
     expect(find.byType(AccessChoice), findsNWidgets(labels.length));
     await tester.tap(find.bySemanticsLabel('Тише'));
@@ -247,10 +247,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 650));
     await tester.tap(find.bySemanticsLabel('Тише'));
     await tester.pump();
-    await tester.drag(
-      find.byWidgetPredicate((w) => w is Liquid && w.toggle).first,
-      const Offset(30, 0),
-    );
+    final firstSwitch = find
+        .byWidgetPredicate((w) => w is Liquid && w.toggle)
+        .first;
+    await Scrollable.ensureVisible(tester.element(firstSwitch), alignment: .66);
+    await tester.pump();
+    await tester.drag(firstSwitch, const Offset(30, 0));
     await tester.pump();
     await tester.drag(find.text('Громкость голоса'), const Offset(0, -360));
     await tester.pump();

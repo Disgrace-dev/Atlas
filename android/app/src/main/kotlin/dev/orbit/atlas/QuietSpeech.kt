@@ -29,7 +29,7 @@ class QuietSpeech(private val context: Context, private val emit: (String, Any) 
         worker.execute { model?.close(); model = null }
         worker.shutdown()
     }
-    private fun load(): Model {
+    @Synchronized fun load(): Model {
         model?.let { return it }
         val root = context.noBackupFilesDir
         val folder = File(root,"vosk-model-small-ru-0.22")
