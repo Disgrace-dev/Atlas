@@ -114,7 +114,7 @@ class _Format {
       final large = key == '#';
       return TextSpan(
         style: _weight(large ? 9 : 7).copyWith(
-          fontFamily: 'Nunito',
+          fontFamily: 'Inter',
           fontSize: size * (large ? 1.38 : 1.16),
           height: 1.36,
         ),

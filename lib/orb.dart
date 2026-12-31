@@ -31,7 +31,7 @@ const pressScale = 1.19,
 const openDuration = 250, closeDuration = 100;
 final customColor = ValueNotifier<Color?>(null);
 final trueBlack = ValueNotifier(false);
-final typeChoice = ValueNotifier(0);
+
 final spectrum = ValueNotifier<List<double>>([0, 0, 0]);
 final dark = ValueNotifier(true);
 Color get paper => dark.value && trueBlack.value
@@ -1580,7 +1580,10 @@ class _PromptPreviewState extends State<PromptPreview> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Системный промт', style: AtlasType.section),
+                      Text(
+                        'Системный промт',
+                        style: AtlasType.section.copyWith(fontSize: 16),
+                      ),
                       Text(
                         'Атлас  ·  Базовые правила',
                         style: AtlasType.caption.copyWith(color: muted),
@@ -1598,7 +1601,8 @@ class _PromptPreviewState extends State<PromptPreview> {
             ),
           ),
           SizedBox(height: 10),
-          Text(parts.first, style: AtlasType.prose.copyWith(color: ink)),
+          if (open)
+            Text(parts.first, style: AtlasType.prose.copyWith(color: ink)),
           AnimatedSize(
             duration: duration,
             alignment: Alignment.topLeft,

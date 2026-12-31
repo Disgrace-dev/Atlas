@@ -47,7 +47,7 @@ void main() {
       });
     expect(p.tone('reply'), 2);
     expect(Personal(p.encode()).look.material, 6);
-    expect(p.enabled('listen'), isFalse);
+    expect(p.enabled('listen'), isTrue);
     p.data['profile'] = 6;
     expect(p.enabled('reply'), isFalse);
     expect(Memory.category('Я люблю чай'), 7);

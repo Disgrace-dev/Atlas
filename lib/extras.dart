@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.0.1';
+const currentVersion = '5.1.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -40,12 +40,18 @@ Future<void> checkRelease(
       report?.call('Не удалось определить версию');
       return;
     }
-    final latest = await fetchJson(
-      Uri.https('api.github.com', '/repos/Disgrace-dev/Atlas/releases/latest'),
-    );
+    final beta = prefs.getBool('beta') == true;
+    final latest = beta
+        ? (await releaseHistory(true)).first
+        : await fetchJson(
+            Uri.https(
+              'api.github.com',
+              '/repos/Disgrace-dev/Atlas/releases/latest',
+            ),
+          );
     final v = (latest['tag_name'] as String).replaceFirst(RegExp('^v'), '');
     if (!newer(v, info['version'] as String) ||
-        latest['prerelease'] == true ||
+        (!beta && latest['prerelease'] == true) ||
         latest['draft'] == true) {
       report?.call('Установлена последняя версия');
       return;
@@ -55,10 +61,21 @@ Future<void> checkRelease(
             DateTime.now().millisecondsSinceEpoch) {
       return;
     }
-    final asset = UpdateAsset.fromRelease(latest, v);
+    final asset = UpdateAsset.fromRelease(latest, v, beta: beta);
     if (asset == null || info['personal'] == true) {
       report?.call('Нет совместимого APK для этой сборки');
       return;
+    }
+    if (prefs.getBool('wifiUpdate') == true &&
+        prefs.getString("skipAuto") != v) {
+      try {
+        await _phone.invokeMethod("updateSchedule", {
+          "version": v,
+          "sha": asset.sha,
+          "bytes": asset.bytes,
+          "wifi": true,
+        });
+      } catch (_) {}
     }
     final lines = changes(latest['body'] ?? '');
     if (!context.mounted || !available()) return;
@@ -74,7 +91,14 @@ Future<void> checkRelease(
           ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
           child: c,
         ),
-        pageBuilder: (c, _, _) => ReleaseView(v, lines, personal, asset: asset),
+        pageBuilder: (c, _, _) => ReleaseView(
+          v,
+          lines,
+          personal,
+          asset: asset,
+          prefs: prefs,
+          beta: latest['prerelease'] == true,
+        ),
       ),
     );
     if (go != true) {
@@ -92,11 +116,15 @@ class UpdateAsset {
   final String sha;
   final int bytes;
   const UpdateAsset(this.sha, this.bytes);
-  static UpdateAsset? fromRelease(Map latest, String version) {
+  static UpdateAsset? fromRelease(
+    Map latest,
+    String version, {
+    bool beta = false,
+  }) {
     if (!newer(version, '0.0.0') ||
         latest['tag_name'] != 'v$version' ||
         latest['draft'] == true ||
-        latest['prerelease'] == true ||
+        (!beta && latest['prerelease'] == true) ||
         latest['assets'] is! List) {
       return null;
     }
@@ -128,11 +156,15 @@ class ReleaseView extends StatefulWidget {
     this.lines,
     this.personal, {
     this.asset,
+    this.prefs,
+    this.beta = false,
     super.key,
   });
   final String version;
   final List<String> lines;
   final bool personal;
+  final SharedPreferences? prefs;
+  final bool beta;
   final UpdateAsset? asset;
   @override
   State<ReleaseView> createState() => _ReleaseState();
@@ -149,6 +181,10 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
   bool resumePending = false;
   String phase = 'idle', problem = '';
   bool get loading => phase == 'loading' || phase == 'checking';
+  bool get watching =>
+      phase == 'idle' &&
+      widget.prefs?.getBool('wifiUpdate') == true &&
+      widget.prefs?.getString('skipAuto') != version;
   bool get installing => phase == 'installing' || phase == 'staging';
   bool get active => loading || installing;
   String mb(int n) => (n / 1048576).toStringAsFixed(1).replaceAll('.', ',');
@@ -163,7 +199,7 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
   void dispose() {
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    if (loading) unawaited(command('cancel'));
+
     super.dispose();
   }
 
@@ -171,7 +207,9 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
     resumePending = foreground && pending;
-    if (foreground && !pending && (active || phase == 'permission')) {
+    if (foreground &&
+        !pending &&
+        (active || watching || phase == 'permission')) {
       unawaited(command('resume'));
     }
   }
@@ -189,6 +227,19 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
         'sha': asset.sha,
         'op': op,
       });
+      if (op == 'download' &&
+          widget.prefs != null &&
+          r?['state'] == 'loading') {
+        try {
+          await _phone.invokeMethod('updateSchedule', {
+            'version': version,
+            'bytes': asset.bytes,
+            'sha': asset.sha,
+            'wifi': false,
+          });
+        } catch (_) {}
+      }
+      if (op == 'cancel') await widget.prefs?.setString('skipAuto', version);
       if (!mounted) return;
       setState(() {
         phase = r?['state'] as String? ?? 'failed';
@@ -198,8 +249,11 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
           problem = 'Дождитесь завершения текущей установки.';
         }
       });
-      if (active && foreground) {
-        timer = Timer(const Duration(milliseconds: 240), () => command('poll'));
+      if ((active || watching) && foreground) {
+        timer = Timer(
+          Duration(milliseconds: watching ? 2500 : 240),
+          () => command('poll'),
+        );
       }
     } catch (_) {
       if (mounted) {
@@ -255,7 +309,8 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
       'permission' => 'Разрешите установку из Атласа',
       'ready' => 'Обновление загружено',
       'failed' => 'Не удалось загрузить обновление',
-      _ => 'Обновление приложения',
+      _ =>
+        watching ? 'Ожидание автозагрузки по Wi-Fi' : 'Обновление приложения',
     };
     return AnimatedSize(
       duration: const Duration(milliseconds: 260),
@@ -265,7 +320,7 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (asset != null && !personal) ...[
-            if (active || ready || problem.isNotEmpty) ...[
+            if (active || ready || watching || problem.isNotEmpty) ...[
               Row(
                 children: [
                   Expanded(
@@ -384,7 +439,9 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Доступна новая версия',
+                      widget.beta
+                          ? 'Бета-версия · возможны ошибки'
+                          : 'Доступна новая версия',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: muted, fontSize: 16),
                     ),
@@ -578,6 +635,198 @@ class Sources extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+Future<List<Map>> releaseHistory(bool beta) async {
+  final raw = await fetchFeed(
+    Uri.https('api.github.com', '/repos/Disgrace-dev/Atlas/releases', {
+      'per_page': '40',
+    }),
+  );
+  final releases = (raw as List).whereType<Map>().where((r) {
+    final v = r['tag_name'].toString().replaceFirst(RegExp('^v'), '');
+    return UpdateAsset.fromRelease(r, v, beta: beta) != null;
+  }).toList();
+  releases.sort((a, b) {
+    final x = a['tag_name'].substring(1) as String,
+        y = b['tag_name'].substring(1) as String;
+    return x == y
+        ? 0
+        : newer(x, y)
+        ? -1
+        : 1;
+  });
+  return releases;
+}
+
+Future<void> showNews(BuildContext c) async {
+  await showModalBottomSheet<void>(
+    context: c,
+    backgroundColor: paper,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Атлас  $currentVersion',
+              style: TextStyle(color: blue, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Что нового',
+              style: TextStyle(
+                color: ink,
+                fontSize: 28,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            for (final (icon, t) in [
+              (
+                I.slider_horizontal_3,
+                'Студия с палитрой, предпросмотром и темами по календарю',
+              ),
+              (
+                I.past,
+                'Фоновая загрузка, продолжение после обрыва и история версий',
+              ),
+              (I.mic_fill, 'Настройки пауз в диалоге и команды голосом'),
+              (I.memory, 'Дополнения в памяти и сценариях'),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Row(
+                  children: [
+                    Mark(icon, size: 22, color: blue),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        t,
+                        style: TextStyle(color: ink, fontSize: 16),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Продолжить'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class UpdateOptions extends StatefulWidget {
+  const UpdateOptions(this.prefs, {super.key});
+  final SharedPreferences prefs;
+  @override
+  State<UpdateOptions> createState() => _UpdateOptions();
+}
+
+class _UpdateOptions extends State<UpdateOptions> {
+  @override
+  Widget build(BuildContext context) {
+    final prefs = widget.prefs;
+    return DecoratedBox(
+      decoration: surfaceStyle(20),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Обновления',
+              style: TextStyle(
+                color: ink,
+                fontWeight: FontWeight.w700,
+                fontSize: 18,
+              ),
+            ),
+            for (final (key, label) in [
+              ('wifiUpdate', 'Автозагрузка по Wi-Fi'),
+              ('beta', 'Получать бета-версии'),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(label, style: TextStyle(color: ink)),
+                    ),
+                    Liquid(prefs.getBool(key) == true ? 1 : 0, (v) async {
+                      final enabled = v > .5;
+                      if (enabled == (prefs.getBool(key) ?? false)) return;
+                      await prefs.setBool(key, enabled);
+                      if (!enabled) {
+                        try {
+                          await _phone.invokeMethod('updateSchedule', {
+                            'off': true,
+                          });
+                        } catch (_) {}
+                      }
+                      if (mounted) setState(() {});
+                    }, toggle: true),
+                  ],
+                ),
+              ),
+            Text(
+              'После проверки версий · без автоматической установки',
+              style: TextStyle(color: muted, fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.tonal(
+              onPressed: () {
+                final list = releaseHistory(prefs.getBool('beta') == true);
+                showModalBottomSheet<void>(
+                  context: context,
+                  backgroundColor: paper,
+                  showDragHandle: true,
+                  builder: (_) => FutureBuilder<List<Map>>(
+                    future: list,
+                    builder: (_, snapshot) {
+                      if (snapshot.hasError) {
+                        return const Center(
+                          child: Text('Не удалось получить историю с GitHub'),
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      return ListView(
+                        padding: const EdgeInsets.all(12),
+                        children: [
+                          for (final v in snapshot.data!)
+                            ExpansionTile(
+                              title: Text(v['name'] ?? v['tag_name']),
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Text(
+                                    changes(v['body'] ?? '').join('\n\n'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                );
+              },
+              child: const Text('История версий'),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -51,7 +51,7 @@ class QuietSpeech(private val context: Context, private val emit: (String, Any) 
     }
 
     @android.annotation.SuppressLint("MissingPermission")
-    fun start() {
+    fun start(pause:Int=1,denoise:Boolean=true) {
         cancel()
         val id = ++generation
         finish = false
@@ -74,6 +74,7 @@ class QuietSpeech(private val context: Context, private val emit: (String, Any) 
                     require(min > 0)
                     val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
                         16000,mono,pcm,maxOf(min*2,16000))
+                    val suppressor=runCatching{if(denoise && android.media.audiofx.NoiseSuppressor.isAvailable())android.media.audiofx.NoiseSuppressor.create(mic.audioSessionId)?.apply{enabled=true} else null}.getOrNull()
                     try {
                         if (generation != id) return@execute
                         mic.startRecording()
@@ -101,11 +102,11 @@ class QuietSpeech(private val context: Context, private val emit: (String, Any) 
                             if (decoder.acceptWaveForm(buf,n)) {
                                 result = JSONObject(decoder.result).optString("text").trim()
                                 if(result.isNotEmpty()){
-                                    if(!Regex("(?:^| )(и|или|но|чтобы|потому что|через|для|в|на|к|с|а)$").containsMatchIn(result))break
+                                    if(pause==0|| (pause==1 && !Regex("(?:^| )(и|или|но|чтобы|потому что|через|для|в|на|к|с|а)$").containsMatchIn(result)))break
                                     pending.add(result)
                                     result=""
                                     partial=""
-                                    grace=total+24000
+                                    grace=total+if(pause==2)28000 else 16000
                                 }
                             } else {
                                 val next = JSONObject(decoder.partialResult).optString("partial")
@@ -124,7 +125,7 @@ class QuietSpeech(private val context: Context, private val emit: (String, Any) 
                         result=(pending+result).joinToString(" ").trim()
                         if (result.isEmpty()) post("failure","Не расслышал. Попробуй ещё раз")
                         else post("final", result)
-                    } finally { mic.release() }
+                    } finally { runCatching{suppressor?.release()};mic.release() }
                 }
             } catch (_: Exception) {
                 post("failure","Тихий ввод недоступен. Проверь микрофон или выбери системный ввод в настройках.")

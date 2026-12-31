@@ -348,6 +348,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     'Bluetooth по имени',
     'Подключён Wi-Fi',
     'Заряд достиг порога',
+    'Запущена игра',
   ];
   static const conditions = [
     'Без условий',
@@ -370,6 +371,9 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     'Показать заряд',
     'Встречи в течение часа',
     'Громкость мультимедиа',
+    'Тишина на 30 минут',
+    'Предложить открыть Spotify',
+    'Предложить включить Wi-Fi',
   ];
   int volumeLevel = 20;
   int second = 0, except = 0, later = 0, delay = 0;
@@ -607,6 +611,11 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
             setState(() => minute = t.hour * 60 + t.minute);
           }
         }),
+      if (trigger == 8)
+        Text(
+          'Нужен доступ к статистике. Реагирует на игры, которые Android пометил как игры, при очередной фоновой проверке.',
+          style: TextStyle(color: muted),
+        ),
       if (trigger == 7)
         Column(
           children: [
@@ -890,6 +899,8 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
             e.key == 'chatSend'
                 ? (data['chatSend'] == true
                       ? 'Включена · Telegram и WhatsApp'
+                      : data['chatEnabled'] == true
+                      ? 'Android не подключил службу. Выключите и включите её снова, затем вернитесь сюда. Если не помогло, проверьте ограничения работы в фоне.'
                       : data['chatInstalled'] == false
                       ? 'Android не видит службу. Проверьте версию Атласа и профиль пользователя.'
                       : 'Специальные возможности → Установленные приложения → Атлас · Отправка в чат. Иногда раздел называется «Скачанные сервисы».')
@@ -1739,5 +1750,117 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
         ),
       ),
     ),
+  );
+}
+
+List<String> voiceSteps(String text) {
+  final parts = text
+      .trim()
+      .toLowerCase()
+      .replaceFirst(RegExp(r'[.!]$'), '')
+      .split(
+        RegExp(
+          r'\s*(?:;|,\s*(?:а\s+)?затем\s+|\s+(?:а\s+потом|и\s+затем|и|потом|затем)\s+)\s*',
+        ),
+      );
+  const allowed = {
+    'torch',
+    'media',
+    'set_volume',
+    'set_brightness',
+    'relative_volume',
+    'channel_volume',
+    'get_volume',
+    'battery',
+    'time',
+    'dnd',
+  };
+  if (parts.length < 2 ||
+      parts.length > 6 ||
+      parts.any((s) => !allowed.contains(quickCommand(s)?.$1))) {
+    return [];
+  }
+  return parts;
+}
+
+(DeskMap, String)? naturalRule(String text) {
+  final s = text
+      .trim()
+      .replaceFirst(RegExp(r'[.!]$'), '')
+      .replaceFirst(
+        RegExp(
+          r'^(?:атлас[, ]+)?(?:создай правило[: ]+)?',
+          caseSensitive: false,
+        ),
+        '',
+      );
+  final m = RegExp(
+    r'^(каждое утро|каждый день|когда подключаю наушники|при подключении наушников|когда прихожу домой|когда запускаю игру|если заряд (?:меньше|ниже) \d{1,2}(?:\s*(?:%|процент(?:а|ов)?))?)(?: в (\d{1,2})(?::(\d\d))?)?[, ]+(.+)$',
+    caseSensitive: false,
+  ).firstMatch(s);
+  if (m == null) return null;
+  final t = m[1]!.toLowerCase(), body = m[4]!, a = body.toLowerCase();
+  final trig = t.contains('наушник')
+      ? 3
+      : t.contains('домой')
+      ? 4
+      : t.contains('заряд')
+      ? 1
+      : t.contains('игру')
+      ? 8
+      : 0;
+  final h = int.tryParse(m[2] ?? '') ?? 8, min = int.tryParse(m[3] ?? '') ?? 0;
+  if (h > 23 || min > 59 || trig != 0 && m[2] != null) return null;
+  final threshold = int.tryParse(RegExp(r'\d+').firstMatch(t)?[0] ?? '') ?? 15;
+  final hint = RegExp(
+    r'^напом(?:ни|инай)(?: мне)? (.+)$',
+    caseSensitive: false,
+  ).firstMatch(body);
+  final weather = RegExp(
+    r'^(?:расскажи|рассказывай|покажи|показывай) (?:мне )?(?:про )?(?:погоду|погода)(?: в ([а-яё -]+?))?(?: и планы)?$',
+    caseSensitive: false,
+  ).firstMatch(body);
+  final effect = switch (a) {
+    'открывай spotify' || 'открой spotify' || 'открывай спотифай' => 11,
+    'включай wi-fi' || 'включай вай фай' || 'включи wi-fi' => 12,
+    'отключай уведомления' || 'включай тишину' => 10,
+    'включи музыку' || 'включай музыку' => 1,
+    'ставь на паузу' => 2,
+    'напоминай о покупках' => 4,
+    _ =>
+      hint != null
+          ? 0
+          : weather != null
+          ? 5
+          : -1,
+  };
+  if (effect < 0 || threshold < 1) return null;
+  final note = hint?[1] ?? weather?[1] ?? '';
+  if (note.length > 140) return null;
+  final summary = switch (effect) {
+    11 => 'предложить открыть Spotify',
+    12 => 'предложить открыть Wi-Fi',
+    10 => 'отключить звук звонка на 30 минут',
+    5 =>
+      note.isEmpty
+          ? 'показать задачи без погоды (для прогноза укажите город)'
+          : 'погода и задачи · $note',
+    _ => body,
+  };
+  final time = trig == 0
+      ? ' в $h:${min.toString().padLeft(2, '0')}'
+      : trig == 4
+      ? ' (текущий район будет считаться домом)'
+      : '';
+  return (
+    {
+      'trigger': trig,
+      'minute': h * 60 + min,
+      'condition': 0,
+      'level': threshold,
+      'text': note,
+      'effect': effect,
+    },
+    '${m[1]!}$time → $summary',
   );
 }

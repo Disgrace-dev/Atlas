@@ -19,7 +19,6 @@ class BriefWidget:AppWidgetProvider(){
     override fun onUpdate(c:Context,m:AppWidgetManager,ids:IntArray){Windows.refresh(c)}
 }
 object Windows {
-    private var orb:ImageView?=null
     private fun prefs(c:Context)=c.getSharedPreferences("window50",0)
     @Synchronized private fun token(c:Context):String{
         val p=prefs(c)
@@ -85,43 +84,4 @@ object Windows {
             wm.updateAppWidget(ids,v)
         }
     }}
-    fun pulse(c:Context){
-        Handler(Looper.getMainLooper()).post{orb?.let{v->v.animate().scaleX(1.18f).scaleY(1.18f).setDuration(180).withEndAction{v.animate().scaleX(1f).scaleY(1f).setDuration(320).start()}.start()}}
-    }
-    fun floating(a:Activity):String{
-        val c=a.applicationContext
-        val wm=c.getSystemService(WindowManager::class.java)
-        orb?.let{wm.removeView(it);orb=null;return "Сфера скрыта"}
-        if(!Settings.canDrawOverlays(c)){
-            a.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+c.packageName)))
-            return "После разрешения нажмите ещё раз."
-        }
-        val screen=c.resources.displayMetrics
-        val dim=(62*screen.density).toInt()
-        val p=WindowManager.LayoutParams(dim,dim,if(Build.VERSION.SDK_INT>=26)2038 else 2002,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT)
-        p.gravity=Gravity.TOP or Gravity.LEFT
-        p.x=screen.widthPixels-dim;p.y=screen.heightPixels/2
-        val img=ImageView(c)
-        img.setImageResource(R.mipmap.ic_launcher)
-        img.contentDescription="Атлас. Коснитесь для вызова, удерживайте для закрытия."
-        img.setOnClickListener{c.startActivity(intent(c,-1))}
-        var dx=0f;var dy=0f;var ox=0;var oy=0
-        img.setOnTouchListener{v,e->
-            when(e.actionMasked){
-                0->{dx=e.rawX;dy=e.rawY;ox=p.x;oy=p.y}
-                2->{p.x=(ox+e.rawX-dx).toInt().coerceIn(0,screen.widthPixels-dim);p.y=(oy+e.rawY-dy).toInt().coerceIn(0,screen.heightPixels-dim);wm.updateViewLayout(v,p)}
-                1->{
-                    if(kotlin.math.abs(dx-e.rawX)+kotlin.math.abs(dy-e.rawY)<12*screen.density){
-                        if(e.eventTime-e.downTime>600){wm.removeView(v);orb=null}else v.performClick()
-                    }else{
-                        val end=if(p.x<screen.widthPixels/2)0 else screen.widthPixels-dim
-                        android.animation.ValueAnimator.ofInt(p.x,end).apply{duration=250;addUpdateListener{if(v.isAttachedToWindow){p.x=it.animatedValue as Int;wm.updateViewLayout(v,p)}};start()}
-                    }
-                }
-            }
-            true
-        }
-        wm.addView(img,p);orb=img
-        return "Перетащите сферу к краю. Удерживайте для закрытия."
-    }
 }

@@ -62,6 +62,9 @@ class Personal {
     return f is num ? f.clamp(0, 1).toDouble() : fallback;
   }
 
+  String get colorKey =>
+      data['separate'] == true ? (dark.value ? 'nightRgb' : 'dayRgb') : 'rgb';
+  int? get rgb => data[colorKey] as int? ?? data['rgb'] as int?;
   OrbLook get look => lookWith(index('color', 0, 4));
   OrbLook lookWith(int tint) => OrbLook(
     tint: tint,
@@ -71,8 +74,8 @@ class Personal {
     wave: data['waveMode'] == true,
     primary: data['autoColor'] == true
         ? customColor.value
-        : data['rgb'] is int
-        ? Color(data['rgb'])
+        : rgb != null
+        ? Color(rgb!)
         : null,
     secondary: data['secondary'] is int ? Color(data['secondary']) : null,
     shape: index('wave'),
@@ -82,11 +85,7 @@ class Personal {
   double get volume => fraction('gain', .55);
   int tone(String id) => index('tone.$id', index('profile', 0, 6), 6);
   bool enabled(String id) =>
-      index('profile', 0, 6) != 6 &&
-      tone(id) != 6 &&
-      (data['on.$id'] ??
-              !['listen', 'heard', 'wake', 'hide', 'job'].contains(id)) ==
-          true;
+      index('profile', 0, 6) != 6 && tone(id) != 6 && data['on.$id'] != false;
   Future<void> play(AudioPlayer audio, String id) async {
     if (tone(id) == 6 || index('profile', 0, 6) == 6) return;
     await audio.play(AssetSource('tones/${tone(id)}-$id.wav'), volume: volume);
@@ -533,7 +532,10 @@ class _PersonalPanelState extends State<PersonalPanel> {
         children: [
           for (final (i, label) in profiles.indexed)
             Press(
-              () => change('profile', i),
+              () => setState(() {
+                p.data['profile'] = i;
+                p.data.removeWhere((k, v) => k.startsWith('tone.'));
+              }),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -552,6 +554,9 @@ class _PersonalPanelState extends State<PersonalPanel> {
               ),
             ),
         ],
+      ),
+      caption(
+        'Выбор набора применит его ко всем событиям. Ниже можно назначить отдельный звук для каждого.',
       ),
       slider('gain', 'Громкость эффектов'),
       caption(

@@ -33,12 +33,12 @@ object Routines {
         val r=JSONObject().put("id",UUID.randomUUID().toString()).put("enabled",true)
         for(k in listOf("trigger","condition","effect","minute","level")){
             val v=call.argument<Int>(k)!!
-            require(v in 0..when(k){"minute"->1439;"level"->100;"condition"->7;"trigger"->7;else->9})
+            require(v in 0..when(k){"minute"->1439;"level"->100;"condition"->7;"trigger"->8;else->12})
             r.put(k,v)
         }
         for(k in listOf("second","except","later","delay")){
             val v=call.argument<Int>(k)?:0
-            require(v in 0..when(k){"delay"->180;"later"->10;else->7})
+            require(v in 0..when(k){"delay"->180;"later"->13;else->7})
             r.put(k,v)
         }
         r.put("any",call.argument<Boolean>("any")==true)
@@ -64,6 +64,19 @@ object Routines {
             }.timeInMillis
         }.minOrNull()
     }
+    private fun gameActive(c:Context):Boolean=runCatching{
+        val now=System.currentTimeMillis()
+        val events=c.getSystemService(android.app.usage.UsageStatsManager::class.java).queryEvents(now-3600000,now)
+        val e=android.app.usage.UsageEvents.Event()
+        var name:String?=null
+        while(events.hasNextEvent()){
+            events.getNextEvent(e)
+            if(e.eventType==1)name=e.packageName
+            if(e.eventType==2&&name==e.packageName)name=null
+        }
+        val app=c.packageManager.getApplicationInfo(name?:return false,0)
+        if(Build.VERSION.SDK_INT>=26)app.category==android.content.pm.ApplicationInfo.CATEGORY_GAME else app.flags and 0x02000000!=0
+    }.getOrDefault(false)
     fun tick(c:Context,s:JSONObject,day:Int,minute:Int,charge:Int,charging:Boolean){
         val list=s.optJSONArray("rules")?:return
         val audio=c.getSystemService(AudioManager::class.java)
@@ -81,6 +94,7 @@ object Routines {
             if(retry&&pending>System.currentTimeMillis())return@runCatching
             val inside=retry||when(trigger){
                 6->wifi
+                8->gameActive(c)
                 7->charging&&charge>=r.optInt("level")
                 0->minute-r.optInt("minute") in 0..59 && r.optInt("day")!=day
                 1->charge in 1..r.optInt("level") && !charging
@@ -121,6 +135,9 @@ object Routines {
             val note=if(retry)r.optString("nextText")else r.optString("text")
             val action=if(retry)r.optInt("later")-1 else r.optInt("effect")
             when(val effect=action){
+                10->Desk.send(c,s,Ambient.run(c,MethodCall("quiet_for",mapOf("minutes" to 30))))
+                11->Desk.send(c,s,"Открыть Spotify?",shortcut=11)
+                12->Desk.send(c,s,"Открыть настройки Wi-Fi?",shortcut=12)
                 7->Desk.send(c,s,"Заряд — $charge%. "+if(charging)"Телефон на зарядке." else "Зарядка отключена.")
                 8->Desk.send(c,s,Devices.nextEvent(c,System.currentTimeMillis())?:"На ближайший час встреч нет.")
                 9->{
@@ -152,7 +169,7 @@ object Routines {
             }
             if(!retry&&r.optInt("later")>0)r.put("pendingAt",System.currentTimeMillis()+maxOf(2000L,r.optLong("delay")*60000))
             if(r.optBoolean("once"))r.put("enabled",false)
-            log(s,listOf("Сообщение","Музыка","Пауза","Звонок","Покупки","Сводка","Маршрут","Заряд","Встречи","Громкость")[action]+" · выполнено",r)
+            log(s,listOf("Сообщение","Музыка","Пауза","Звонок","Покупки","Сводка","Маршрут","Заряд","Встречи","Громкость","Тишина","Spotify","Wi-Fi")[action]+" · выполнено",r)
             r.remove("problem")
         }.onFailure{val failed=list.getJSONObject(i);failed.remove("pendingAt");failed.put("problem",true);log(s,"Не удалось выполнить",failed)}
         Desk.save(c,s)

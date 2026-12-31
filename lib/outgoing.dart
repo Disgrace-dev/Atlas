@@ -34,9 +34,18 @@ class Delivery {
 }
 
 const _app =
-    r'(?:telegram|телеграм(?:м)?(?:е)?|телегу|телеге|тг|whatsapp|ватсап(?:е)?|ватсапп|вацап(?:е)?|вотсап|вк|vk|макс(?:е)?|max|смс|sms)';
+    r'(?:telegram|телеграм(?:м)?(?:е|у)?|телегу|телеге|тг|whatsapp|ватсап(?:е|у)?|ватсапп|вацап(?:е)?|вотсап|вк|vk|макс(?:е)?|max|смс|sms)';
+bool requestsDelivery(String text) =>
+    RegExp(
+      r'(^|[^а-яё])(?:напиши(?:те)?|отправ(?:ь|ить|ьте|ляй)|скинь|отошли|пошли|передай|сообщи|расскажи|ответь|поздравь|составь|скажи|объясни|придумай|написать|ответить|отослать)(?![а-яё])',
+      caseSensitive: false,
+    ).hasMatch(text) &&
+    !RegExp(
+      r'\bне\s+(?:пиши|отправ|надо)|(?:^|\s)не\s+(?:пиши|отправ|надо)',
+      caseSensitive: false,
+    ).hasMatch(text);
 final _start = RegExp(
-  r'^(?:(?:атлас|пожалуйста)[, ]+)?(напиши|отправь|пошли|передай|ответь|скажи|расскажи|объясни|сообщи|составь|придумай|поздравь)\s+(?:сообщение\s+)?',
+  r'^(?:(?:атлас|пожалуйста)[, ]+)?(напиши|отправь|скинь|отошли|пошли|передай|ответь|скажи|расскажи|объясни|сообщи|составь|придумай|поздравь)\s+(?:сообщение\s+)?',
   caseSensitive: false,
 );
 final _first = RegExp(
@@ -64,7 +73,13 @@ String _channel(String v) => switch (v.toLowerCase()) {
 };
 
 Delivery? delivery(String raw, {Delivery? previous, bool choose = false}) {
-  final text = raw.trim();
+  final text = raw.trim().replaceFirst(
+    RegExp(
+      r'^(?:атлас[, ]+)?(?:можешь|можно|прошу|попробуй)\s+(?:пожалуйста\s+)?(написать|отправить|ответить|отослать)\s+',
+      caseSensitive: false,
+    ),
+    'составь ',
+  );
   final verb = _start.firstMatch(text);
   if (verb == null) return null;
   var tail = text.substring(verb.end).trim();
@@ -142,6 +157,8 @@ Delivery? delivery(String raw, {Delivery? previous, bool choose = false}) {
             'напиши',
             'отправь',
             'пошли',
+            'скинь',
+            'отошли',
             'передай',
             'ответь',
             'сообщи',

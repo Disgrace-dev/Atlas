@@ -14,6 +14,7 @@ class ChatSend: AccessibilityService() {
     companion object {
         @Volatile var live:ChatSend?=null
             private set
+        fun enabled(c:android.content.Context)=runCatching{android.provider.Settings.Secure.getString(c.contentResolver,android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':').any { android.content.ComponentName.unflattenFromString(it)==android.content.ComponentName(c,ChatSend::class.java) }}.getOrDefault(false)
     }
     private val handler=Handler(Looper.getMainLooper())
     private data class Pending(val pkg:String,val header:String,val text:String,val until:Long,val finish:(String)->Unit)
@@ -41,7 +42,12 @@ class ChatSend: AccessibilityService() {
         request=null
         r.finish(message)
     }
-    override fun onServiceConnected(){live=this}
+    override fun onServiceConnected(){super.onServiceConnected();live=this}
+    override fun onUnbind(intent:android.content.Intent?):Boolean{
+        if(live===this)live=null
+        finish("Android отключил службу отправки. Повторно включите её в специальных возможностях.")
+        return super.onUnbind(intent)
+    }
     override fun onInterrupt(){finish("Отправка прервана")}
     override fun onDestroy(){
         finish("Автоотправка отключена")
@@ -49,8 +55,9 @@ class ChatSend: AccessibilityService() {
         super.onDestroy()
     }
     override fun onAccessibilityEvent(event:AccessibilityEvent?){
+        if(event==null)return
         val r=request?:return
-        if(event?.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName?.toString()!=r.pkg)
+        if(event.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName?.toString()!=r.pkg)
             finish("Чат изменился, отправка отменена.")
     }
     // Only toolbar navigation. Never click chat items, message actions or arbitrary labels.
@@ -113,7 +120,7 @@ class ChatSend: AccessibilityService() {
             if(!node.isEditable && rect.centerY()<toolbarBottom &&
                 (r.pkg=="org.telegram.messenger" || id in setOf("conversation_contact_name","conversation_header","contact_name","conversation_contact")))
                 title=title||node.text?.toString()?.trim().equals(r.header,true)||desc.equals(r.header,true)
-            if(node.isEditable && node.isEnabled && node.text?.toString()==r.text)draft=rect
+            if(node.isEditable && node.isEnabled && node.text?.toString()==r.text){if(draft!=null)return false; draft=rect}
             if(node.isEnabled && node.isClickable && (id=="send"||desc.lowercase() in setOf("отправить","отправить сообщение","send","send message")))buttons.add(node)
             for(i in 0 until node.childCount)node.getChild(i)?.let{todo.add(it)}
         }

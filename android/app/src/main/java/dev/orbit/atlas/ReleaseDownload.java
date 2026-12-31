@@ -43,6 +43,8 @@ public final class ReleaseDownload {
 
     public static void fetch(String version,File file,long size,String hash,Progress progress) throws IOException,GeneralSecurityException {
         URL url=release(version);
+        long offset=file.length();
+        if(offset>=size)offset=0;
         for(int redirects=0;redirects<5;redirects++){
             if(!allowed(url))throw new SecurityException("url");
             HttpURLConnection c=(HttpURLConnection)url.openConnection();
@@ -53,6 +55,7 @@ public final class ReleaseDownload {
                 c.setUseCaches(false);
                 c.setRequestProperty("Accept-Encoding","identity");
                 c.setRequestProperty("User-Agent","Atlas-Android-Updater");
+                if(offset>0)c.setRequestProperty("Range","bytes="+offset+"-");
                 int status=c.getResponseCode();
                 if(status==301||status==302||status==303||status==307||status==308){
                     String location=c.getHeaderField("Location");
@@ -60,12 +63,23 @@ public final class ReleaseDownload {
                     url=new URL(url,location);
                     continue;
                 }
-                if(status!=200)throw new IOException("http "+status);
+                if(status==200)offset=0;
+                else if(status!=206||offset==0||!("bytes "+offset+"-"+(size-1)+"/"+size).equals(c.getHeaderField("Content-Range")))throw new IOException("http "+status);
                 long length=c.getContentLengthLong();
-                if(length>=0&&length!=size)throw new SecurityException("size");
-                try(InputStream input=c.getInputStream();FileOutputStream output=new FileOutputStream(file)){
-                    verify(input,output,size,hash,progress);
+                if(length>=0&&length!=size-offset)throw new SecurityException("size");
+                try(InputStream input=c.getInputStream();FileOutputStream output=new FileOutputStream(file,offset>0)){
+                    byte[] data=new byte[65536];
+                    for(int n;(n=input.read(data))!=-1;){
+                        offset+=n;
+                        if(offset>size)throw new SecurityException("size");
+                        if(!progress.accept(offset))throw new InterruptedIOException("cancel");
+                        output.write(data,0,n);
+                    }
                     output.getFD().sync();
+                }
+                try(InputStream full=new FileInputStream(file)){
+                    final long downloaded=offset;
+                    verify(full,null,size,hash,n->progress.accept(downloaded));
                 }
                 return;
             }finally{c.disconnect();}

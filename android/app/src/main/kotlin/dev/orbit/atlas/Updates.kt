@@ -18,6 +18,7 @@ object Updates {
     @Volatile private var phase="idle"
     @Volatile private var received=0L
     @Volatile private var error=""
+    @Volatile private var discard=-1L
     @Volatile private var token=0L
     private fun prefs(c:Context)=c.getSharedPreferences("atlas.installer",0)
     private fun folder(c:Context)=File(c.cacheDir,"updates").apply{mkdirs()}
@@ -41,6 +42,17 @@ object Updates {
             code(candidate)<=code(current)||signers(current).isEmpty()||signers(candidate)!=signers(current))throw SecurityException("identity")
     }
 
+    @Synchronized fun background(c:Context,r:Map<String,Any>):String{
+        val candidate=Asset(r["version"] as String,(r["bytes"] as Number).toLong(),r["sha"] as String)
+        if(phase in listOf("permission","staging","installing"))return "busy"
+        if(phase=="loading"||phase=="checking")return if(asset==candidate)phase else "busy"
+        if(phase=="ready" && asset==candidate && apk(c).exists())return phase
+        asset=candidate
+        prepare(c,candidate,apk(c).length()==candidate.bytes)
+        return phase
+    }
+    @Synchronized fun status()=phase
+    @Synchronized fun pauseTransfer(){if(phase=="loading"){token++;state("idle")}}
     @Synchronized fun handle(a:Activity,m:MethodCall):Map<String,Any>{
         val c=a.applicationContext
         val release=Asset(m.argument<String>("version")!!,m.argument<Number>("bytes")!!.toLong(),m.argument<String>("sha")!!)
@@ -55,12 +67,15 @@ object Updates {
         }
         val file=apk(c)
         when(m.argument<String>("op")){
-            "probe"->if(phase=="idle"&&file.isFile&&file.length()==release.bytes)prepare(c,release,true)
+            "probe"->if(phase=="ready"&&!file.isFile)state("idle") else if(phase=="idle"&&file.isFile&&file.length()==release.bytes)prepare(c,release,true)
             "download"->if(phase in listOf("idle","failed"))prepare(c,release,false)
-            "cancel"->if(phase=="loading"||phase=="checking"){
+            "cancel"->{DownloadJob.cancel(c)
+                if(phase=="loading"||phase=="checking"){
+                discard=token
                 token++
                 received=0
                 state("idle")
+            }
             }
             "install"->if(phase=="ready"){
                 if(!file.isFile)state("failed","Файл удалён системой. Скачайте его снова.")
@@ -88,12 +103,16 @@ object Updates {
             val temp=File(folder(c),"download.part")
             try{
                 if(request!=token)return@execute
-                temp.delete()
+                val partial=c.getSharedPreferences("partialUpdate",0)
+                if(partial.getString("hash",null)!=r.sha){
+                    temp.delete()
+                    partial.edit().putString("hash",r.sha).commit()
+                }
                 if(cached){
                     target.inputStream().use{ReleaseDownload.verify(it,null,r.bytes,r.sha){request==token}}
                 }else{
                     target.delete()
-                    if(folder(c).usableSpace<r.bytes+16*1024*1024)throw java.io.IOException("storage")
+                    if(folder(c).usableSpace<r.bytes-temp.length()+16*1024*1024)throw java.io.IOException("storage")
                     ReleaseDownload.fetch(r.version,temp,r.bytes,r.sha){n->
                         if(request==token)received=n
                         request==token
@@ -113,6 +132,7 @@ object Updates {
                 synchronized(this){
                     if(request==token){
                         target.delete()
+                        if(e is SecurityException)temp.delete()
                         state("failed",when{
                             e is SecurityException->"Не совпала версия, подпись или контрольная сумма APK. Установка заблокирована."
                             e.message=="storage"->"Недостаточно места. Освободите память и повторите."
@@ -120,7 +140,7 @@ object Updates {
                         })
                     }
                 }
-            }finally{temp.delete()}
+            }finally{if(request!=token && discard==request)temp.delete()}
         }
     }
 

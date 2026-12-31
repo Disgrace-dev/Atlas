@@ -97,13 +97,19 @@ object Desk {
         b.setStyle(style).setSmallIcon(android.R.drawable.ic_dialog_email).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_MESSAGE)
             .setDeleteIntent(PendingIntent.getBroadcast(c,number(id),Intent(c,DeskReceiver::class.java).setAction("dismiss").putExtra("id",id),PendingIntent.FLAG_IMMUTABLE))
+        val shortcut=when(t.optInt("shortcut")){
+            11->c.packageManager.getLaunchIntentForPackage("com.spotify.music")?:Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://open.spotify.com/"))
+            12->Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
+            else->null
+        }
+        if(shortcut!=null)b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,"Открыть",PendingIntent.getActivity(c,number(id),shortcut,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
         if(!t.has("pending"))b.addAction(action(c,id,"reply","Ответить"))
         if(t.has("row") && !t.optBoolean("closed")){
             b.addAction(action(c,id,"done","Готово"))
             b.addAction(action(c,id,"later","+15 минут"))
         }
         nm.notify(number(id),b.build())
-        Windows.pulse(c)
+
     }
     fun add(t:JSONObject,role:String,text:String){
         val a=t.getJSONArray("messages")
@@ -111,9 +117,10 @@ object Desk {
         while(a.length()>10)a.remove(0)
     }
     fun threads(s:JSONObject):JSONObject=s.optJSONObject("threads")?:JSONObject().also{s.put("threads",it)}
-    fun send(c:Context,s:JSONObject,text:String,row:JSONObject?=null){
+    fun send(c:Context,s:JSONObject,text:String,row:JSONObject?=null,shortcut:Int=0){
         val id=UUID.randomUUID().toString()
         val t=JSONObject().put("id",id).put("messages",JSONArray())
+        if(shortcut!=0)t.put("shortcut",shortcut)
         if(row!=null)t.put("row",row.getString("id"))
         add(t,"assistant",text)
         val threads=threads(s)

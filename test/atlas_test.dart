@@ -179,6 +179,11 @@ void main() {
       }
 
       await tap(find.bySemanticsLabel('Настройки'));
+      final entry = find.textContaining('Доступ к функциям');
+      await Scrollable.ensureVisible(t.element(entry), alignment: .5);
+      await t.pump();
+      await tap(entry);
+      await t.pump(const Duration(milliseconds: 500));
       final access = find.byKey(const ValueKey('access.route'));
       await Scrollable.ensureVisible(t.element(access), alignment: .4);
       await t.pump();
@@ -187,6 +192,7 @@ void main() {
       await tap(
         find.descendant(of: access, matching: find.text('С подтверждением')),
       );
+      await tap(find.text('Готово'));
       await tap(find.bySemanticsLabel('Сохранить'));
       expect(prefs.getBool('confirm.route'), true);
       await tap(find.bySemanticsLabel('Настройки'));

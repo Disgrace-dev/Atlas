@@ -81,11 +81,8 @@ void main() {
       ..addFont(rootBundle.load('assets/Inter.ttf'));
     await t.runAsync(font.load);
     final fixed = FontLoader('monospace')
-      ..addFont(rootBundle.load('assets/Nunito.ttf'));
+      ..addFont(rootBundle.load('assets/Inter.ttf'));
     await t.runAsync(fixed.load);
-    final rounded = FontLoader('Nunito')
-      ..addFont(rootBundle.load('assets/Nunito.ttf'));
-    await t.runAsync(rounded.load);
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({'muted': true});
     final prefs = await SharedPreferences.getInstance();
@@ -349,6 +346,43 @@ void main() {
     await t.drag(find.byType(ListView).last, const Offset(0, -510));
     await settle();
     await snap('Palette50');
+    final spectrum = find.byType(Spectrum);
+    await t.dragFrom(
+      t.getTopLeft(spectrum) + const Offset(24, 50),
+      const Offset(164, 14),
+    );
+    await settle();
+    await snap('Palette51');
+    final listPosition = Scrollable.of(t.element(spectrum)).position;
+    for (
+      int i = 0;
+      i < 5 && find.text('Календарные темы').evaluate().isEmpty;
+      i++
+    ) {
+      listPosition.jumpTo(listPosition.pixels + 340);
+      await settle();
+    }
+    await settle();
+    await Scrollable.ensureVisible(
+      t.element(find.text('Календарные темы')),
+      alignment: .12,
+    );
+    await settle();
+    await tap('Осень');
+    await snap('Season51');
+    for (int i = 0; i < 5 && find.text('Виджеты').evaluate().isEmpty; i++) {
+      listPosition.jumpTo(listPosition.pixels + 340);
+      await settle();
+    }
+    await settle();
+    await Scrollable.ensureVisible(
+      t.element(find.text('Виджеты')),
+      alignment: .05,
+    );
+    await settle();
+    await snap('Widgets51');
+    await tap('Сбросить настройки студии');
+    await settle();
     nav.pop();
     await settle();
     home.rows.clear();

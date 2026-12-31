@@ -190,7 +190,7 @@ object Devices {
                 view.put("policy",c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted)
                 val services=c.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
                 view.put("chatInstalled",services.installedAccessibilityServiceList.any{it.resolveInfo.serviceInfo.let{v->v.packageName==c.packageName && v.name==ChatSend::class.java.name}})
-                view.put("chatSend",ChatSend.live!=null)
+                view.put("chatSend",ChatSend.live!=null).put("chatEnabled",ChatSend.enabled(c))
                 view.put("listener",Settings.Secure.getString(c.contentResolver,"enabled_notification_listeners").orEmpty().split(":").any{it.startsWith(c.packageName+"/")})
                 return view.toString()
             }

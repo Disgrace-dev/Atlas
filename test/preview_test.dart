@@ -212,9 +212,9 @@ void main() {
     expect(find.text('Имя ассистента'), findsNothing);
     expect(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle),
-      findsNWidgets(9),
+      findsNWidgets(12),
     );
-    expect(find.byType(AccessChoice), findsNWidgets(labels.length));
+    expect(find.byType(AccessChoice), findsNothing);
     await tester.tap(find.bySemanticsLabel('Тише'));
     await tester.pump();
     expect(find.text('75%'), findsOneWidget);
@@ -267,8 +267,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 420));
     await capture('Expanded');
+    final entry = find.textContaining('Доступ к функциям');
+    await Scrollable.ensureVisible(tester.element(entry), alignment: .5);
+    await tester.pump();
+    await tester.tap(entry);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(AccessChoice), findsNWidgets(labels.length));
     await Scrollable.ensureVisible(
-      tester.element(find.byType(AccessChoice).at(14)),
+      tester.element(find.byType(AccessChoice).at(4)),
       alignment: .4,
     );
     await tester.pump();
@@ -277,6 +284,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 540));
     await capture('Access');
+    await tester.tap(find.text('Готово'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     await Scrollable.ensureVisible(
       tester.element(find.text('Светлая')),
       alignment: .35,
@@ -287,6 +297,7 @@ void main() {
       const Offset(98, 0),
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.bySemanticsLabel('Сохранить'));
     await tester.pump();

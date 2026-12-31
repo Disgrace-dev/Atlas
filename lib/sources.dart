@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-Future<Map<String, dynamic>> fetchJson(Uri uri) async {
+Future<Map<String, dynamic>> fetchJson(Uri uri) async =>
+    (await fetchFeed(uri)) as Map<String, dynamic>;
+Future<dynamic> fetchFeed(Uri uri) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
   try {
     final req = await client.getUrl(uri);
@@ -18,7 +20,7 @@ Future<Map<String, dynamic>> fetchJson(Uri uri) async {
       if (data.length + chunk.length > 6000000) throw const FormatException();
       data.addAll(chunk);
     }
-    return jsonDecode(utf8.decode(data)) as Map<String, dynamic>;
+    return jsonDecode(utf8.decode(data));
   } finally {
     client.close(force: true);
   }

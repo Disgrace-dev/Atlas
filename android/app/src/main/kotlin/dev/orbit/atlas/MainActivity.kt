@@ -181,6 +181,8 @@ class MainActivity : FlutterActivity() {
     private lateinit var bridge: MethodChannel
     private var pending=false
     private var offline=true
+    private var voicePause=1
+    private var suppressNoise=true
     private val localSpeech by lazy { QuietSpeech(applicationContext) { name,data -> bridge.invokeMethod(name,data) } }
     private var popup:android.app.AlertDialog?=null
     private var tilt:android.hardware.SensorEventListener?=null
@@ -314,7 +316,7 @@ class MainActivity : FlutterActivity() {
     private fun beginSpeech(){
         try{
             endSpeech()
-            if(offline){localSpeech.start();return}
+            if(offline){localSpeech.start(voicePause,suppressNoise);return}
             if(!SpeechRecognizer.isRecognitionAvailable(this)) throw IllegalStateException()
             val r=SpeechRecognizer.createSpeechRecognizer(this)
             recognizer=r
@@ -338,6 +340,7 @@ class MainActivity : FlutterActivity() {
             r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU")
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,listOf(650L,1100L,2000L)[voicePause])
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true))
         }catch(e:Exception){endSpeech();bridge.invokeMethod("failure","Установите службу распознавания речи Android")}
     }
@@ -407,7 +410,6 @@ class MainActivity : FlutterActivity() {
                     "stopInbox"->{inboxVoice?.stop();inboxVoice?.shutdown();inboxVoice=null;result.success(null)}
                     "speakInbox"->inbox(result)
                     "appearance"->result.success(Windows.configure(this,call))
-                    "floating"->result.success(Windows.floating(this))
                     "shortcut"->{val v=Windows.readShortcut(this,intent);intent.removeExtra("shortcut");result.success(v)}
                     "chat_txt","chat_pdf","qr_create","collage"->fileActions.pick(call.method,result,call.argument<String>("text").orEmpty())
                     "park","parking","send_position","traffic_today","screen_today","rare_apps","frequent_callers","missed_one","cinema","old_captures","home_note","charge_watch"->Desk.queue.execute{
@@ -520,7 +522,8 @@ class MainActivity : FlutterActivity() {
                             result.success("Мессенджер не установлен или не поддерживает открытие такого чата.")
                             return@setMethodCallHandler
                         }
-                        if(service==null)result.success("Запрошено открытие чата. Для автоотправки без уведомления включите «Атлас · Отправка в чат» в специальных возможностях Android.")
+                        if(service==null && ChatSend.enabled(this))result.success("Чат открыт, сообщение не отправлено. Служба включена, но Android её не подключил. Выключите и снова включите «Атлас · Отправка в чат» в специальных возможностях.")
+                        else if(service==null)result.success("Запрошено открытие чата. Для автоотправки без уведомления включите «Атлас · Отправка в чат» в специальных возможностях Android.")
                         else service.begin(pkg,sender,text){result.success(it)}
                     }
                     "audio_devices"->{
@@ -543,6 +546,7 @@ class MainActivity : FlutterActivity() {
 
                         }
                     }
+                    "updateSchedule"->result.success(DownloadJob.schedule(this,call))
                     "updateApk"->result.success(Updates.handle(this,call))
                     "edition" -> result.success(mapOf("version" to packageManager.getPackageInfo(packageName,0).versionName,"personal" to (packageName!="dev.orbit.atlas")))
                     "browse" -> {
@@ -659,7 +663,11 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "dictate" -> {
-                        offline=call.arguments!=false
+                        if(call.arguments is Map<*,*>){
+                            offline=call.argument<Boolean>("offline")!=false
+                            voicePause=(call.argument<Int>("pause")?:1).coerceIn(0,2)
+                            suppressNoise=call.argument<Boolean>("noise")!=false
+                        }else offline=call.arguments!=false
                         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0){
                             pending=true
                             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO),742)
