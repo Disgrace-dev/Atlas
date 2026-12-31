@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'orb.dart';
 import 'personal.dart';
 import 'live.dart';
+import 'suggestions.dart';
 
 const modes = [
   'Классика',
@@ -28,15 +29,11 @@ Future<void> applyAppearance(Personal p, {bool audible = true}) async {
 
   accentIndex.value = p.look.tint;
   try {
-    final v = await bridge.invokeMethod<int>('appearance', {
-      'auto': p.data['autoColor'] == true,
+    await bridge.invokeMethod<int>('appearance', {
       'sound': p.tone('job'),
       'soundOn': audible && p.enabled('job'),
       'gain': p.volume,
     });
-    if (v != null && v != 0 && p.data['autoColor'] == true) {
-      customColor.value = Color(v);
-    }
   } catch (_) {}
 }
 
@@ -140,7 +137,7 @@ class _Studio extends State<Studio> {
   void setColor(int n, {bool field = true}) {
     setState(() {
       p.data[channel == 0 ? p.colorKey : 'secondary'] = 0xff000000 | n;
-      p.data['autoColor'] = false;
+
       current = 0;
       if (field) updateHex();
     });
@@ -153,34 +150,64 @@ class _Studio extends State<Studio> {
       style: TextStyle(color: ink, fontSize: 18, fontWeight: FontWeight.w700),
     ),
   );
-  Widget choice(String k, List<String> items) => Wrap(
-    spacing: 6,
-    runSpacing: 6,
-    children: [
-      for (final (i, t) in items.indexed)
-        Press(
-          () => change(k, i),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: p.index(k, 0, items.length - 1) == i
-                  ? cobalt
-                  : muted.withValues(alpha: .11),
-              borderRadius: BorderRadius.circular(26),
-            ),
-            child: Text(
-              t,
-              style: TextStyle(
-                color: p.index(k, 0, items.length - 1) == i
-                    ? Colors.white
-                    : ink,
-                fontWeight: FontWeight.w500,
+  Widget choice(String k, List<String> items) => StyleChoices(
+    items,
+    p.index(k, 0, items.length - 1),
+    (i) => change(k, i),
+    icons: (i, c) => switch (k) {
+      'material' => RepaintBoundary(
+        child:
+            OrbLook(
+              material: i,
+              primary: p.look.primary,
+              tint: p.look.tint,
+              secondary: p.look.secondary,
+            ).apply(
+              CustomPaint(
+                size: const Size.square(27),
+                painter: Field(
+                  const AlwaysStoppedAnimation(.26),
+                  look: OrbLook(
+                    material: i,
+                    primary: p.look.primary ?? accentFills[p.look.tint],
+                    secondary: p.look.secondary,
+                  ),
+                ),
               ),
             ),
-          ),
+      ),
+      'season' when i > 1 => CustomPaint(
+        size: const Size.square(23),
+        painter: _SeasonMark(i, c),
+      ),
+      'season' => Mark(
+        i == 0 ? I.xmark_circle : I.calendar,
+        color: c,
+        size: 22,
+      ),
+      _ => Mark(const [I.sun, I.waveform, I.photo][i], color: c, size: 22),
+    },
+  );
+  Widget reveal(Widget? child) => AnimatedSize(
+    alignment: Alignment.topCenter,
+    duration: Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 390,
+    ),
+    curve: ease,
+    child: AnimatedSwitcher(
+      duration: Duration(
+        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 260,
+      ),
+      transitionBuilder: (w, a) => FadeTransition(
+        opacity: a,
+        child: SizeTransition(
+          sizeFactor: a,
+          alignment: Alignment.topCenter,
+          child: w,
         ),
-    ],
+      ),
+      child: child ?? const SizedBox.shrink(),
+    ),
   );
   Widget sw(String k, String t) => Row(
     children: [
@@ -305,14 +332,18 @@ class _Studio extends State<Studio> {
         ),
       );
     }
-    Widget sample(Widget child) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        color: panelColor(tile, p.fraction('transparency', 0)),
-        border: Border.all(color: ink.withValues(alpha: .09)),
+    Widget sample(Widget child) => Frost(
+      radius: 20,
+      amount: p.fraction('transparency', 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          color: panelColor(tile, p.fraction('transparency', 0)),
+          border: Border.all(color: ink.withValues(alpha: .09)),
+        ),
+        child: child,
       ),
-      child: child,
     );
     final content = switch (current) {
       2 => Column(
@@ -334,14 +365,29 @@ class _Studio extends State<Studio> {
           studioReply(p, widget.font, widget.typing),
         ],
       ),
-      3 => Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        alignment: WrapAlignment.center,
-        children: [
-          for (final v in p.home(0))
-            sample(Text(v.$2, style: TextStyle(color: ink, fontSize: 12))),
-        ],
+      3 => IgnorePointer(
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox(
+            width: 390,
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final (i, entry) in p.home(0).indexed)
+                  SizedBox(
+                    width: 189,
+                    child: SuggestionCard(
+                      key: ValueKey((i, entry)),
+                      entry: entry,
+                      index: i,
+                      onTap: () {},
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
       4 => sample(
         Row(
@@ -396,7 +442,11 @@ class _Studio extends State<Studio> {
           decoration: chatBackdrop(p, tint),
           child: Padding(
             padding: const EdgeInsets.all(14),
-            child: Center(child: SingleChildScrollView(child: content)),
+            child: Center(
+              child: current == 3
+                  ? content
+                  : SingleChildScrollView(child: content),
+            ),
           ),
         ),
       ),
@@ -450,7 +500,7 @@ class _Studio extends State<Studio> {
                 ),
                 child: AnimatedSwitcher(
                   duration: Duration(milliseconds: reduce ? 0 : 350),
-                  reverseDuration: const Duration(milliseconds: 170),
+                  reverseDuration: Duration(milliseconds: reduce ? 0 : 280),
                   switchInCurve: ease,
                   transitionBuilder: (w, a) => FadeTransition(
                     opacity: a,
@@ -459,7 +509,20 @@ class _Studio extends State<Studio> {
                       child: w,
                     ),
                   ),
-                  child: KeyedSubtree(key: ValueKey(current), child: preview()),
+                  child: KeyedSubtree(
+                    key: ValueKey(switch (current) {
+                      0 => (0, p.look.material, p.look.shape, p.look.wave),
+                      1 => (
+                        1,
+                        p.index('scene'),
+                        p.index('wall'),
+                        p.data['backdrop'],
+                        themeFor(p, DateTime.now()),
+                      ),
+                      _ => current,
+                    }),
+                    child: preview(),
+                  ),
                 ),
               ),
             Expanded(
@@ -530,45 +593,58 @@ class _Studio extends State<Studio> {
                         ),
                         const SizedBox(height: 14),
                         Spectrum(color, (v) => setColor(v.toARGB32())),
-                        sw('autoColor', 'Акцент из обоев Android'),
                       ]),
                       area(1, 'Фон', [
                         choice('scene', ['Обычный', 'В движении', 'Снимок']),
-                        if (p.index('scene') == 0)
-                          OptionStrip(
-                            'Фон чата',
-                            const ['Сияние', 'Чистый', 'Закат'],
-                            p.index('wall'),
-                            (v) => change('wall', v),
+                        reveal(switch (p.index('scene')) {
+                          0 => KeyedSubtree(
+                            key: const ValueKey('plain'),
+                            child: OptionStrip(
+                              'Фон чата',
+                              const ['Сияние', 'Чистый', 'Закат'],
+                              p.index('wall'),
+                              (v) => change('wall', v),
+                            ),
                           ),
-                        if (p.index('scene') == 2 || p.data['backdrop'] != null)
-                          Wrap(
-                            spacing: 8,
+                          2 => Column(
+                            key: const ValueKey('photo'),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              StudioButton(
-                                onPressed: photo,
-                                child: const Text('Выбрать снимок'),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  StudioButton(
+                                    onPressed: photo,
+                                    child: const Text('Выбрать снимок'),
+                                  ),
+                                  if (p.data['backdrop'] != null)
+                                    StudioButton(
+                                      onPressed: () => setState(() {
+                                        p.data.remove('backdrop');
+                                        p.data['scene'] = 0;
+                                      }),
+                                      child: const Text('Удалить'),
+                                    ),
+                                ],
                               ),
-                              if (p.data['backdrop'] != null)
-                                StudioButton(
-                                  onPressed: () => setState(() {
-                                    p.data.remove('backdrop');
-                                    p.data['scene'] = 0;
-                                  }),
-                                  child: const Text('Удалить'),
-                                ),
+                              if (error != null)
+                                Text(error!, style: TextStyle(color: muted)),
                             ],
                           ),
-                        if (error != null)
-                          Text(error!, style: TextStyle(color: muted)),
+                          _ => null,
+                        }),
                         const SizedBox(height: 14),
                         slider('transparency', 'Прозрачность объектов', 0),
                         heading('Календарные темы'),
                         choice('season', seasonNames),
                         sw('holidays', 'Оформление в праздники'),
-                        if (p.index('season', 0, 5) != 0 ||
-                            p.data['holidays'] == true)
-                          slider('density', 'Количество частиц', .45),
+                        reveal(
+                          p.index('season', 0, 5) != 0 ||
+                                  p.data['holidays'] == true
+                              ? slider('density', 'Количество частиц', .45)
+                              : null,
+                        ),
                       ]),
                       area(2, 'Чат', [panel(3)]),
                       area(3, 'Карточки', [panel(2)]),
@@ -778,7 +854,7 @@ const seasonNames = ['Выкл', 'По сезону', 'Зима', 'Весна', 
 const studioKeys = {
   'rgb',
   'secondary',
-  'autoColor',
+
   'material',
   'glow',
   'speed',
@@ -1194,4 +1270,59 @@ Widget studioReply(Personal p, int font, int typing) {
           budget: p.budget(words),
           onStep: () {},
         );
+}
+
+extension StudioSettings on Personal {
+  void applyStudio(Personal source) {
+    bool managed(String k) => studioKeys.contains(k) || k.startsWith('on.');
+    data.removeWhere((k, v) => managed(k));
+    data.addEntries(source.data.entries.where((e) => managed(e.key)));
+  }
+}
+
+class _SeasonMark extends CustomPainter {
+  const _SeasonMark(this.id, this.color);
+  final int id;
+  final Color color;
+  @override
+  bool shouldRepaint(_SeasonMark old) => id != old.id || color != old.color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.translate(size.width / 2, size.height / 2);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 1.6;
+    if (id == 5) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(-7, 7)
+          ..quadraticBezierTo(-13, -6, 8, -10)
+          ..quadraticBezierTo(12, 10, -7, 7)
+          ..close(),
+        pen,
+      );
+      canvas.drawLine(const Offset(-9, 10), const Offset(4, -4), pen);
+      return;
+    }
+    final rays = id == 4 ? 8 : 6;
+    if (id == 4) canvas.drawCircle(Offset.zero, 5, pen);
+    for (int i = 0; i < rays; i++) {
+      if (id == 2) {
+        canvas.drawLine(Offset.zero, const Offset(0, 10), pen);
+        for (final d in [-1, 1]) {
+          canvas.drawLine(const Offset(0, 5), Offset(3.0 * d, 8), pen);
+        }
+      } else if (id == 3) {
+        canvas.drawOval(
+          Rect.fromCenter(center: const Offset(0, 6), width: 5, height: 8),
+          pen,
+        );
+      } else {
+        canvas.drawLine(const Offset(0, 8), const Offset(0, 10), pen);
+      }
+      canvas.rotate(2 * math.pi / rays);
+    }
+  }
 }

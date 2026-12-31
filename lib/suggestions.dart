@@ -102,26 +102,32 @@ class _CardState extends State<SuggestionCard>
             offset: Offset(0, 18 * (1 - t) - p * 2),
             child: Transform.scale(
               scale: 1 - .04 * (1 - t) + .025 * p,
-              child: Container(
-                decoration: surfaceStyle(
-                  22,
-                  accent.withValues(alpha: .09 * p.clamp(0, 1)),
-                ),
-                padding: EdgeInsets.fromLTRB(15, 13, 10, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Transform.rotate(
-                      angle: -p * .11,
-                      child: Transform.scale(
-                        scale: 1 + p * .14,
-                        child: Mark(icon, color: accent, size: 23),
+              child: Frost(
+                radius: 22,
+                child: Container(
+                  decoration: surfaceStyle(
+                    22,
+                    accent.withValues(alpha: .09 * p.clamp(0, 1)),
+                  ),
+                  padding: EdgeInsets.fromLTRB(15, 13, 10, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Transform.rotate(
+                        angle: -p * .11,
+                        child: Transform.scale(
+                          scale: 1 + p * .14,
+                          child: Mark(icon, color: accent, size: 23),
+                        ),
                       ),
-                    ),
-                    SizedBox(height: 10),
-                    Text(title, style: AtlasType.card),
-                    Text(hint, style: AtlasType.detail.copyWith(color: muted)),
-                  ],
+                      SizedBox(height: 10),
+                      Text(title, style: AtlasType.card),
+                      Text(
+                        hint,
+                        style: AtlasType.detail.copyWith(color: muted),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

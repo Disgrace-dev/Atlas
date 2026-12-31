@@ -45,7 +45,7 @@ void main() {
         'material': 6,
         'secondary': 0xff112233,
       });
-    expect(p.tone('reply'), 2);
+    expect(p.tone('reply'), 4);
     expect(Personal(p.encode()).look.material, 6);
     expect(p.enabled('listen'), isTrue);
     p.data['profile'] = 6;

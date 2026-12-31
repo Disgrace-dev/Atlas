@@ -160,6 +160,10 @@ void main() {
     await snap('Style');
     await tap(find.bySemanticsLabel('Применить студию'));
     await wait();
+    final applied = Personal(prefs.getString(Personal.key));
+    expect(applied.tone('send'), 1);
+    expect(applied.home(0).first.$2, 'Камера');
+    expect(applied.look.shape, 2);
     await tap(find.text('Подробно'));
     await move(find.text('Системный промт'), .13);
     await snap('Length');

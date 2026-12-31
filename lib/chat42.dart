@@ -16,9 +16,8 @@ class ChatShelf extends StatefulWidget {
 
 class _Shelf extends State<ChatShelf> {
   Future<void> export() async {
-    final type = await showModalBottomSheet<String>(
+    final type = await paperSheet<String>(
       context: context,
-      backgroundColor: paper,
       builder: (c) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

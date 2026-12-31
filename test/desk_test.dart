@@ -1,4 +1,5 @@
 import 'package:jarvis/studio.dart';
+import 'package:jarvis/orb.dart' show StyleChoices;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'dart:convert';
@@ -332,6 +333,7 @@ void main() {
     await tap('Позже');
     expect(await decision, isFalse);
     await settle();
+    home.personal.data['backdrop'] = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     nav.push(MaterialPageRoute(builder: (_) => Studio(home.personal)));
     await settle();
     expect(find.text('Студия'), findsOneWidget);
@@ -356,9 +358,28 @@ void main() {
     );
     await settle();
     await snap('Color52');
+    await jump(find.text('Снимок'));
+    await tap('Снимок');
+    await settle();
+    expect(find.text('Выбрать снимок'), findsOneWidget);
+    expect(find.text('Удалить'), findsOneWidget);
+    await tap('В движении');
+    await settle();
+    expect(find.text('Выбрать снимок'), findsNothing);
+    expect(find.text('Удалить'), findsNothing);
+    expect(find.text('Фон чата'), findsNothing);
+    final plain = find.descendant(
+      of: find.byType(StyleChoices),
+      matching: find.text('Обычный'),
+    );
+    await jump(plain);
+    await t.tap(plain);
+    await settle();
+    expect(find.text('Фон чата'), findsOneWidget);
     await jump(find.text('Календарные темы'), alignment: .37);
     await tap('Осень');
     await settle();
+    await jump(find.text('Календарные темы'), alignment: .23);
     await snap('Season52');
     await jump(find.text('Сбросить настройки студии'));
     await tap('Сбросить настройки студии');

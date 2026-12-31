@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 
 import 'typography.dart';
@@ -97,9 +99,8 @@ class SurfaceClip extends StatelessWidget {
   final bool enabled;
   final Widget child;
   @override
-  Widget build(BuildContext context) => enabled
-      ? ClipRRect(borderRadius: BorderRadius.circular(radius), child: child)
-      : child;
+  Widget build(BuildContext context) =>
+      enabled ? Frost(radius: radius, child: child) : child;
 }
 
 class Spring {
@@ -656,7 +657,12 @@ class OrbLook {
             ]),
             child: child,
           );
-    return Transform.scale(scale: size, child: paint);
+    return AnimatedScale(
+      scale: size,
+      duration: const Duration(milliseconds: 380),
+      curve: bounce,
+      child: paint,
+    );
   }
 }
 
@@ -2078,32 +2084,16 @@ class _VolumeNumberState extends State<VolumeNumber>
     return Semantics(
       label: '${widget.value}%',
       excludeSemantics: true,
-      child: ClipRect(
-        child: AnimatedBuilder(
-          animation: roll,
-          builder: (_, child) {
-            final t = Curves.easeOutCubic.transform(roll.value);
-            final dir = widget.value >= previous ? 1.0 : -1.0;
-            return Stack(
-              alignment: Alignment.centerRight,
-              children: [
-                SizedBox(width: MediaQuery.textScalerOf(context).scale(52)),
-                if (t < 1)
-                  FractionalTranslation(
-                    translation: Offset(0, -dir * t),
-                    child: RichText(
-                      text: TextSpan(text: '$previous%', style: style),
-                    ),
-                  ),
-                FractionalTranslation(
-                  translation: Offset(0, dir * (1 - t)),
-                  child: child,
-                ),
-              ],
-            );
-          },
-          child: Text('${widget.value}%', style: style),
-        ),
+      child: AnimatedBuilder(
+        animation: roll,
+        builder: (_, child) {
+          final t = sin(pi * roll.value);
+          return Transform.translate(
+            offset: Offset((widget.value >= previous ? 1 : -1) * t * 2, -2 * t),
+            child: Transform.scale(scale: 1 + .105 * t, child: child),
+          );
+        },
+        child: Text('${widget.value}%', style: style),
       ),
     );
   }
@@ -2173,10 +2163,8 @@ Future<void> atlasSheet(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(page).bottom),
     child: FractionallySizedBox(
       heightFactor: mini ? .60 : .83,
-      child: Material(
-        color: paper,
-        clipBehavior: Clip.antiAlias,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
+      child: SheetPanel(
+        mini: mini,
         child: SafeArea(
           top: false,
           child: Column(
@@ -2216,3 +2204,194 @@ Future<void> atlasSheet(
     ),
   ),
 );
+
+class Frost extends StatelessWidget {
+  const Frost({
+    super.key,
+    required this.child,
+    this.radius = 0,
+    this.amount,
+    this.top = false,
+  });
+  final Widget child;
+  final double radius;
+  final double? amount;
+  final bool top;
+  @override
+  Widget build(BuildContext context) {
+    final value = amount ?? transparency.value;
+    return ClipRRect(
+      borderRadius: top
+          ? BorderRadius.vertical(top: Radius.circular(radius))
+          : BorderRadius.circular(radius),
+      child: BackdropFilter(
+        enabled: value > 0,
+        filter: ui.ImageFilter.blur(sigmaX: 18 * value, sigmaY: 18 * value),
+        child: child,
+      ),
+    );
+  }
+}
+
+class SheetPanel extends StatelessWidget {
+  const SheetPanel({
+    super.key,
+    required this.child,
+    this.mini = false,
+    this.radius = 34,
+  });
+  final Widget child;
+  final bool mini;
+  final double radius;
+  @override
+  Widget build(BuildContext context) => Frost(
+    radius: radius,
+    top: true,
+    amount: mini ? 0 : null,
+    child: Material(color: mini ? paper : panelColor(paper), child: child),
+  );
+}
+
+Future<T?> paperSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isScrollControlled = false,
+  bool showDragHandle = false,
+  bool useSafeArea = false,
+  ShapeBorder? shape,
+  bool mini = false,
+}) => showModalBottomSheet<T>(
+  context: context,
+  backgroundColor: Colors.transparent,
+  shape: shape,
+  clipBehavior: Clip.antiAlias,
+  useSafeArea: useSafeArea,
+  isScrollControlled: isScrollControlled,
+  builder: (c) => SheetPanel(
+    mini: mini,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showDragHandle)
+          Center(
+            child: Container(
+              width: 38,
+              height: 5,
+              margin: const EdgeInsets.symmetric(vertical: 13),
+              decoration: BoxDecoration(
+                color: muted.withValues(alpha: .42),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        Flexible(child: builder(c)),
+      ],
+    ),
+  ),
+);
+
+class StyleChoices extends StatelessWidget {
+  const StyleChoices(
+    this.labels,
+    this.selected,
+    this.change, {
+    super.key,
+    this.icons,
+    this.horizontal = false,
+  });
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> change;
+  final Widget Function(int, Color)? icons;
+  final bool horizontal;
+  @override
+  Widget build(BuildContext context) {
+    final duration = Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 290,
+    );
+    Widget item(int i) {
+      final on = i == selected;
+      return Semantics(
+        selected: on,
+        button: true,
+        child: Press(
+          () => change(i),
+          AnimatedContainer(
+            duration: duration,
+            curve: ease,
+            padding: EdgeInsets.symmetric(
+              vertical: 10,
+              horizontal: horizontal ? 14 : 5,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(horizontal ? 24 : 17),
+              color: on ? cobalt : paper,
+              border: Border.all(
+                color: on ? cobalt : muted.withValues(alpha: .14),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icons != null) ...[
+                  AnimatedScale(
+                    scale: on ? 1.12 : 1,
+                    duration: duration,
+                    curve: bounce,
+                    child: icons!(i, on ? Colors.white : blue),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                AnimatedDefaultTextStyle(
+                  duration: duration,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: on ? Colors.white : ink,
+                  ),
+                  child: Text(labels[i], textAlign: TextAlign.center),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (horizontal) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        child: Row(
+          children: [
+            for (int i = 0; i < labels.length; i++)
+              Padding(padding: const EdgeInsets.only(right: 6), child: item(i)),
+          ],
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (_, box) {
+        final count =
+            box.maxWidth < 270 ||
+                MediaQuery.textScalerOf(context).scale(14) > 17
+            ? 2
+            : 3;
+        return Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (int i = 0; i < labels.length; i++)
+              SizedBox(
+                width: (box.maxWidth - 8 * (count - 1)) / count,
+                child: item(i),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}

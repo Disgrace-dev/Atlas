@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.2.0';
+const currentVersion = '5.3.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -419,95 +419,108 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
           child: Column(
             children: [
               Expanded(
-                child: ListView(
-                  children: [
-                    const SizedBox(height: 24),
-                    const Center(
-                      child: SizedBox.square(dimension: 116, child: Orb()),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      'Атлас $version',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 32,
-                        fontWeight: FontWeight.w700,
+                child: EdgeFade(
+                  ListView(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    children: [
+                      const SizedBox(height: 24),
+                      const Center(
+                        child: SizedBox.square(dimension: 116, child: Orb()),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      widget.beta
-                          ? 'Бета-версия · возможны ошибки'
-                          : 'Доступна новая версия',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: muted, fontSize: 16),
-                    ),
-                    const SizedBox(height: 30),
-                    Container(
-                      decoration: surfaceStyle(24),
-                      padding: const EdgeInsets.only(top: 18, bottom: 3),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-                            child: Text(
-                              'Что нового',
-                              style: TextStyle(
-                                color: ink,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 18,
-                              ),
-                            ),
-                          ),
-                          for (final line
-                              in lines.isEmpty
-                                  ? ['Подробности доступны в релизе на GitHub.']
-                                  : lines)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '•   ',
-                                    style: TextStyle(color: blue, fontSize: 17),
-                                  ),
-                                  Expanded(
-                                    child: Text(
-                                      line,
-                                      style: TextStyle(
-                                        color: ink,
-                                        fontSize: 16,
-                                        height: 1.35,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (widget.asset != null)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 9, 12, 16),
-                        child: Text(
-                          'Размер обновления · ${mb(widget.asset!.bytes)} МБ',
-                          style: TextStyle(
-                            color: muted,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
+                      const SizedBox(height: 18),
+                      Text(
+                        'Атлас $version',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 32,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                    if (personal)
+                      const SizedBox(height: 8),
                       Text(
-                        'У тебя личная сборка. Версия с Inter установится отдельно, без переноса чата и ключа. Для обновления текущего приложения нужен личный APK.',
-                        style: TextStyle(color: muted, height: 1.4),
+                        widget.beta
+                            ? 'Бета-версия · возможны ошибки'
+                            : 'Доступна новая версия',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: muted, fontSize: 16),
                       ),
-                  ],
+                      const SizedBox(height: 30),
+                      Container(
+                        decoration: surfaceStyle(24),
+                        padding: const EdgeInsets.only(top: 18, bottom: 3),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                              child: Text(
+                                'Что нового',
+                                style: TextStyle(
+                                  color: ink,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 18,
+                                ),
+                              ),
+                            ),
+                            for (final line
+                                in lines.isEmpty
+                                    ? [
+                                        'Подробности доступны в релизе на GitHub.',
+                                      ]
+                                    : lines)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  18,
+                                  4,
+                                  18,
+                                  16,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '•   ',
+                                      style: TextStyle(
+                                        color: blue,
+                                        fontSize: 17,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        line,
+                                        style: TextStyle(
+                                          color: ink,
+                                          fontSize: 16,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (widget.asset != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 9, 12, 16),
+                          child: Text(
+                            'Размер обновления · ${mb(widget.asset!.bytes)} МБ',
+                            style: TextStyle(
+                              color: muted,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      if (personal)
+                        Text(
+                          'У тебя личная сборка. Версия с Inter установится отдельно, без переноса чата и ключа. Для обновления текущего приложения нужен личный APK.',
+                          style: TextStyle(color: muted, height: 1.4),
+                        ),
+                    ],
+                  ),
                 ),
               ),
               controls(),
@@ -667,9 +680,8 @@ Future<List<Map>> releaseHistory(bool beta) async {
 }
 
 Future<void> showNews(BuildContext c) async {
-  await showModalBottomSheet<void>(
+  await paperSheet<void>(
     context: c,
-    backgroundColor: paper,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (ctx) => SafeArea(
@@ -695,14 +707,14 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.slider_horizontal_3,
-                'Студия с живым предпросмотром фона, сферы и оформления чата',
+                'Плавная смена сферы и фона. Галочка в студии сразу сохраняет оформление.',
               ),
-              (I.past, 'Обновлённая история версий и размер APK под описанием'),
-              (I.mic_fill, 'Упрощённые настройки голоса и шаг ползунков 5%'),
               (
-                I.memory,
-                'Удобнее редактировать память и выбирать доступ к функциям',
+                I.speaker_2,
+                'Один набор звуков для всех событий с прослушиванием при выборе.',
               ),
+              (I.bolt, 'Подсказка перед составлением плана.'),
+              (I.memory, 'Обновлённые категории и поиск в памяти.'),
             ])
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),

@@ -113,6 +113,27 @@ class Atlas extends StatelessWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         useMaterial3: true,
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
+        splashColor: Colors.transparent,
+        hoverColor: Colors.transparent,
+        focusColor: Colors.transparent,
+        textButtonTheme: const TextButtonThemeData(
+          style: ButtonStyle(
+            overlayColor: WidgetStatePropertyAll(Colors.transparent),
+          ),
+        ),
+        iconButtonTheme: const IconButtonThemeData(
+          style: ButtonStyle(
+            overlayColor: WidgetStatePropertyAll(Colors.transparent),
+          ),
+        ),
+        filledButtonTheme: const FilledButtonThemeData(
+          style: ButtonStyle(
+            overlayColor: WidgetStatePropertyAll(Colors.transparent),
+          ),
+        ),
+        listTileTheme: const ListTileThemeData(tileColor: Colors.transparent),
         brightness: dark.value ? Brightness.dark : Brightness.light,
         fontFamily: 'Inter',
         textTheme: const TextTheme(
@@ -277,6 +298,7 @@ class _HomeState extends State<Home>
     if (menuOpen) changeMenu(false);
     pendingTone = assist ? 'summon' : null;
     if (assist) scheduleTone();
+    FocusScope.of(context).unfocus();
     setState(() => overlay = assist);
     if (!assist) queueSetup();
     if (assist) sheet.value = 0;
@@ -312,6 +334,7 @@ class _HomeState extends State<Home>
       await saving;
       if (mounted && sheet.value == 0) await phone.invokeMethod('dismiss');
     } else if (target == 1) {
+      FocusScope.of(context).unfocus();
       setState(() => overlay = false);
     }
     bottom();
@@ -520,8 +543,27 @@ class _HomeState extends State<Home>
                           'Составить план',
                           busy || listening || dialogue
                               ? null
-                              : () {
+                              : () async {
                                   changeMenu(false);
+                                  FocusScope.of(context).unfocus();
+                                  if (widget.prefs.getBool('skipPlanHelp') !=
+                                      true) {
+                                    final skip = await paperSheet<bool>(
+                                      context: context,
+                                      mini: overlay,
+                                      isScrollControlled: true,
+                                      builder: (_) => const PlanHelp(),
+                                    );
+                                    if (skip == null || !mounted) return;
+                                    if (skip) {
+                                      await widget.prefs.setBool(
+                                        'skipPlanHelp',
+                                        true,
+                                      );
+                                    }
+                                    if (!mounted) return;
+                                  }
+
                                   if (!wantsPlan(input.text)) {
                                     final next = 'Агент, ${input.text}';
                                     input.value = TextEditingValue(
@@ -1215,12 +1257,9 @@ class _HomeState extends State<Home>
               height: overlay
                   ? max(0.0, MediaQuery.sizeOf(c).height - inset) * resting
                   : (MediaQuery.sizeOf(c).height - inset) * .79,
-              child: Material(
-                color: paper,
-                clipBehavior: Clip.antiAlias,
-                borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(overlay ? 36 : 30),
-                ),
+              child: SheetPanel(
+                mini: overlay,
+                radius: overlay ? 36 : 30,
                 child: SafeArea(
                   top: false,
                   child: NotificationListener<ScrollNotification>(
@@ -1305,10 +1344,6 @@ class _HomeState extends State<Home>
                                           onChanged: (value) =>
                                               update(() => memoryQuery = value),
                                           decoration: InputDecoration(
-                                            prefixIcon: Icon(
-                                              Icons.search_rounded,
-                                              color: muted,
-                                            ),
                                             suffixIcon: memoryQuery.isEmpty
                                                 ? null
                                                 : IconButton(
@@ -1326,69 +1361,17 @@ class _HomeState extends State<Home>
                                             border: InputBorder.none,
                                           ),
                                         ),
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            bottom: 12,
-                                            top: 4,
-                                          ),
-                                          child: SingleChildScrollView(
-                                            scrollDirection: Axis.horizontal,
-                                            physics:
-                                                const BouncingScrollPhysics(),
-                                            child: Row(
-                                              children: [
-                                                for (final (i, label)
-                                                    in Memory
-                                                        .categories
-                                                        .indexed)
-                                                  Padding(
-                                                    padding:
-                                                        const EdgeInsets.only(
-                                                          right: 6,
-                                                        ),
-                                                    child: Press(
-                                                      () => update(
-                                                        () => memoryTab = i,
-                                                      ),
-
-                                                      AnimatedContainer(
-                                                        duration:
-                                                            const Duration(
-                                                              milliseconds: 230,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color: memoryTab == i
-                                                              ? cobalt
-                                                              : paper,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                20,
-                                                              ),
-                                                        ),
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              vertical: 9,
-                                                              horizontal: 12,
-                                                            ),
-                                                        child: Text(
-                                                          label,
-                                                          style: TextStyle(
-                                                            fontSize: 14,
-                                                            color:
-                                                                memoryTab == i
-                                                                ? Colors.white
-                                                                : ink,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-
-                                        if (original!.changes.isNotEmpty)
+                                      ]),
+                                      const SizedBox(height: 10),
+                                      StyleChoices(
+                                        Memory.categories,
+                                        memoryTab,
+                                        (i) => update(() => memoryTab = i),
+                                        horizontal: true,
+                                      ),
+                                      const SizedBox(height: 10),
+                                      if (original!.changes.isNotEmpty)
+                                        group([
                                           ExpansionTile(
                                             tilePadding: EdgeInsets.zero,
                                             title: const Text(
@@ -1412,375 +1395,473 @@ class _HomeState extends State<Home>
                                                 ),
                                             ],
                                           ),
-                                      ]),
-                                      if (enabled && memoryTab == 4) ...[
-                                        for (final person
-                                            in PeopleBook.profiles(
-                                              entries.values,
-                                            ).entries)
-                                          if (memoryQuery.isEmpty ||
-                                              person.value.any(
-                                                (s) => Memory.matches(
-                                                  s,
-                                                  memoryQuery,
-                                                ),
-                                              ))
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                top: 10,
-                                              ),
-                                              child: group([
-                                                ExpansionTile(
-                                                  leading: Mark(
-                                                    I.memory,
-                                                    size: 21,
-                                                    color: blue,
-                                                  ),
-                                                  title: Text(person.key),
-                                                  children: [
-                                                    for (final f
-                                                        in person.value)
-                                                      ListTile(title: Text(f)),
-                                                  ],
-                                                ),
-                                              ]),
-                                            ),
-                                        if (entries.length < Memory.limit)
-                                          StudioButton(
-                                            onPressed: () async {
-                                              final value = await personDialog(
-                                                c,
-                                              );
-                                              if (value != null && c.mounted) {
-                                                update(
-                                                  () => entries[UniqueKey()] =
-                                                      value,
-                                                );
-                                              }
-                                            },
-                                            child: const Text(
-                                              'Добавить человека',
-                                            ),
-                                          ),
-                                      ],
-                                      if (enabled &&
-                                          memoryTab == 0 &&
-                                          entries.values.any(original.stale))
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 10,
-                                          ),
-                                          child: group([
-                                            ExpansionTile(
-                                              title: const Text(
-                                                'Проверить актуальность',
-                                              ),
-                                              children: [
-                                                for (final fact
-                                                    in entries.values.where(
-                                                      (f) =>
-                                                          original.stale(f) &&
-                                                          reviewed[f] ==
-                                                              original
-                                                                  .reviewed[f],
-                                                    ))
-                                                  ListTile(
-                                                    title: Text(fact),
-                                                    trailing: IconButton(
-                                                      onPressed: () => update(
-                                                        () => reviewed[fact] =
-                                                            DateTime.now()
-                                                                .millisecondsSinceEpoch,
-                                                      ),
-                                                      icon: Mark(
-                                                        I.done,
-                                                        color: blue,
-                                                        size: 20,
-                                                      ),
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ]),
+                                        ]),
+                                      AnimatedSize(
+                                        duration: Duration(
+                                          milliseconds: reduced ? 0 : 340,
                                         ),
-                                      if (enabled &&
-                                          learn &&
-                                          entries.length < Memory.limit &&
-                                          (memoryTab == 5 || memoryTab == 0))
-                                        if (PeopleBook.preference(
-                                              history
-                                                  .where(
-                                                    (h) => h['role'] == 'user',
-                                                  )
-                                                  .map(
-                                                    (h) =>
-                                                        h['content'].toString(),
-                                                  ),
-                                              entries.values,
-                                            )
-                                            case final String pref)
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 10,
-                                            ),
-                                            child: group([
-                                              ListTile(
-                                                contentPadding: EdgeInsets.zero,
-                                                title: Text(pref),
-                                                subtitle: const Text(
-                                                  'Повторяется в чате · запомнить?',
-                                                ),
-                                                trailing: IconButton(
-                                                  onPressed: () => update(
-                                                    () => entries[UniqueKey()] =
-                                                        pref,
-                                                  ),
-                                                  icon: Mark(
-                                                    I.add,
-                                                    color: blue,
-                                                    size: 22,
-                                                  ),
+                                        alignment: Alignment.topCenter,
+                                        curve: ease,
+                                        child: TweenAnimationBuilder<double>(
+                                          key: ValueKey(memoryTab),
+                                          duration: Duration(
+                                            milliseconds: reduced ? 0 : 310,
+                                          ),
+                                          curve: ease,
+                                          tween: Tween(begin: 0, end: 1),
+                                          builder: (_, t, w) =>
+                                              Transform.translate(
+                                                offset: Offset(0, 9 * (1 - t)),
+                                                child: Opacity(
+                                                  opacity: t,
+                                                  child: w,
                                                 ),
                                               ),
-                                            ]),
-                                          ),
-                                      if ((memoryTab == 0 || memoryTab == 2) &&
-                                          past.isNotEmpty) ...[
-                                        SizedBox(height: 16),
-                                        group([
-                                          Padding(
-                                            padding: EdgeInsets.only(
-                                              top: 14,
-                                              bottom: 6,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Mark(
-                                                  I.past,
-                                                  color: blue,
-                                                  size: 20,
-                                                ),
-                                                SizedBox(width: 8),
-                                                Text(
-                                                  'Разговоры',
-                                                  style: AtlasType.section,
-                                                ),
-                                                Spacer(),
-                                                Text(
-                                                  '${past.length} / ${Memory.capacity}',
-                                                  style: TextStyle(
-                                                    color: muted,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          for (final item in past.where(
-                                            (v) =>
-                                                Memory.matches(v, memoryQuery),
-                                          ))
-                                            Row(
-                                              key: ValueKey(item),
-                                              children: [
-                                                Expanded(
-                                                  child: Press(
-                                                    () => update(() {
-                                                      if (!expanded.add(item)) {
-                                                        expanded.remove(item);
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              if (enabled &&
+                                                  memoryTab == 4) ...[
+                                                for (final person
+                                                    in PeopleBook.profiles(
+                                                      entries.values,
+                                                    ).entries)
+                                                  if (memoryQuery.isEmpty ||
+                                                      person.value.any(
+                                                        (s) => Memory.matches(
+                                                          s,
+                                                          memoryQuery,
+                                                        ),
+                                                      ))
+                                                    Padding(
+                                                      padding:
+                                                          const EdgeInsets.only(
+                                                            top: 10,
+                                                          ),
+                                                      child: group([
+                                                        ExpansionTile(
+                                                          leading: Mark(
+                                                            I.memory,
+                                                            size: 21,
+                                                            color: blue,
+                                                          ),
+                                                          title: Text(
+                                                            person.key,
+                                                          ),
+                                                          children: [
+                                                            for (final f
+                                                                in person.value)
+                                                              ListTile(
+                                                                title: Text(f),
+                                                              ),
+                                                          ],
+                                                        ),
+                                                      ]),
+                                                    ),
+                                                if (entries.length <
+                                                    Memory.limit)
+                                                  StudioButton(
+                                                    onPressed: () async {
+                                                      final value =
+                                                          await personDialog(c);
+                                                      if (value != null &&
+                                                          c.mounted) {
+                                                        update(
+                                                          () =>
+                                                              entries[UniqueKey()] =
+                                                                  value,
+                                                        );
                                                       }
-                                                    }),
-                                                    Align(
-                                                      alignment:
-                                                          Alignment.centerLeft,
+                                                    },
+                                                    child: const Text(
+                                                      'Добавить человека',
+                                                    ),
+                                                  ),
+                                              ],
+                                              if (enabled &&
+                                                  memoryTab == 0 &&
+                                                  entries.values.any(
+                                                    original.stale,
+                                                  ))
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        top: 10,
+                                                      ),
+                                                  child: group([
+                                                    ExpansionTile(
+                                                      title: const Text(
+                                                        'Проверить актуальность',
+                                                      ),
+                                                      children: [
+                                                        for (final fact
+                                                            in entries.values.where(
+                                                              (f) =>
+                                                                  original
+                                                                      .stale(
+                                                                        f,
+                                                                      ) &&
+                                                                  reviewed[f] ==
+                                                                      original
+                                                                          .reviewed[f],
+                                                            ))
+                                                          ListTile(
+                                                            title: Text(fact),
+                                                            trailing: IconButton(
+                                                              onPressed: () => update(
+                                                                () => reviewed[fact] =
+                                                                    DateTime.now()
+                                                                        .millisecondsSinceEpoch,
+                                                              ),
+                                                              icon: Mark(
+                                                                I.done,
+                                                                color: blue,
+                                                                size: 20,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ]),
+                                                ),
+                                              if (enabled &&
+                                                  learn &&
+                                                  entries.length <
+                                                      Memory.limit &&
+                                                  (memoryTab == 5 ||
+                                                      memoryTab == 0))
+                                                if (PeopleBook.preference(
+                                                      history
+                                                          .where(
+                                                            (h) =>
+                                                                h['role'] ==
+                                                                'user',
+                                                          )
+                                                          .map(
+                                                            (h) => h['content']
+                                                                .toString(),
+                                                          ),
+                                                      entries.values,
+                                                    )
+                                                    case final String pref)
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          top: 10,
+                                                        ),
+                                                    child: group([
+                                                      ListTile(
+                                                        contentPadding:
+                                                            EdgeInsets.zero,
+                                                        title: Text(pref),
+                                                        subtitle: const Text(
+                                                          'Повторяется в чате · запомнить?',
+                                                        ),
+                                                        trailing: IconButton(
+                                                          onPressed: () => update(
+                                                            () =>
+                                                                entries[UniqueKey()] =
+                                                                    pref,
+                                                          ),
+                                                          icon: Mark(
+                                                            I.add,
+                                                            color: blue,
+                                                            size: 22,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ]),
+                                                  ),
+                                              if ((memoryTab == 0 ||
+                                                      memoryTab == 2) &&
+                                                  past.isNotEmpty) ...[
+                                                SizedBox(height: 16),
+                                                group([
+                                                  Padding(
+                                                    padding: EdgeInsets.only(
+                                                      top: 14,
+                                                      bottom: 6,
+                                                    ),
+                                                    child: Row(
+                                                      children: [
+                                                        Mark(
+                                                          I.past,
+                                                          color: blue,
+                                                          size: 20,
+                                                        ),
+                                                        SizedBox(width: 8),
+                                                        Text(
+                                                          'Разговоры',
+                                                          style:
+                                                              AtlasType.section,
+                                                        ),
+                                                        Spacer(),
+                                                        Text(
+                                                          '${past.length} / ${Memory.capacity}',
+                                                          style: TextStyle(
+                                                            color: muted,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  for (final item in past.where(
+                                                    (v) => Memory.matches(
+                                                      v,
+                                                      memoryQuery,
+                                                    ),
+                                                  ))
+                                                    Row(
+                                                      key: ValueKey(item),
+                                                      children: [
+                                                        Expanded(
+                                                          child: Press(
+                                                            () => update(() {
+                                                              if (!expanded.add(
+                                                                item,
+                                                              )) {
+                                                                expanded.remove(
+                                                                  item,
+                                                                );
+                                                              }
+                                                            }),
+                                                            Align(
+                                                              alignment: Alignment
+                                                                  .centerLeft,
+                                                              child: Text(
+                                                                item,
+                                                                maxLines:
+                                                                    expanded
+                                                                        .contains(
+                                                                          item,
+                                                                        )
+                                                                    ? null
+                                                                    : 2,
+                                                                overflow:
+                                                                    expanded
+                                                                        .contains(
+                                                                          item,
+                                                                        )
+                                                                    ? TextOverflow
+                                                                          .visible
+                                                                    : TextOverflow
+                                                                          .ellipsis,
+                                                                style:
+                                                                    TextStyle(
+                                                                      fontSize:
+                                                                          14,
+                                                                      height:
+                                                                          1.35,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        iconTap(
+                                                          'Удалить разговор',
+                                                          I.trash,
+                                                          () => update(
+                                                            () => past.remove(
+                                                              item,
+                                                            ),
+                                                          ),
+                                                          color:
+                                                              Colors.redAccent,
+                                                        ),
+                                                      ],
+                                                    ),
+                                                ]),
+                                              ],
+                                              if (memoryTab == 2 &&
+                                                  !past.any(
+                                                    (t) => Memory.matches(
+                                                      t,
+                                                      memoryQuery,
+                                                    ),
+                                                  ))
+                                                Padding(
+                                                  padding: const EdgeInsets.all(
+                                                    24,
+                                                  ),
+                                                  child: Text(
+                                                    'Нет бесед',
+                                                    style: TextStyle(
+                                                      color: muted,
+                                                    ),
+                                                    textAlign: TextAlign.center,
+                                                  ),
+                                                ),
+                                              if (memoryTab != 2) ...[
+                                                const SizedBox(height: 16),
+                                                group([
+                                                  Padding(
+                                                    padding:
+                                                        EdgeInsets.symmetric(
+                                                          vertical: 12,
+                                                        ),
+                                                    child: Row(
+                                                      children: [
+                                                        Expanded(
+                                                          child: Text(
+                                                            memoryTab == 0
+                                                                ? 'Мои факты'
+                                                                : Memory
+                                                                      .categories[memoryTab],
+                                                            style: AtlasType
+                                                                .section,
+                                                          ),
+                                                        ),
+                                                        Text(
+                                                          '${entries.length} / ${Memory.limit}',
+                                                          style: TextStyle(
+                                                            color: muted,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  for (final id in entries.keys)
+                                                    if ((memoryTab == 0 ||
+                                                            Memory.category(
+                                                                  entries[id]!,
+                                                                ) ==
+                                                                memoryTab) &&
+                                                        Memory.matches(
+                                                          entries[id]!,
+                                                          memoryQuery,
+                                                        ))
+                                                      MemoryLine(
+                                                        key: id,
+                                                        text: entries[id]!,
+                                                        focus: newEntry == id,
+                                                        pinned: pinned.contains(
+                                                          entries[id],
+                                                        ),
+                                                        others: entries.values
+                                                            .where(
+                                                              (e) =>
+                                                                  e !=
+                                                                      entries[id] &&
+                                                                  (Memory.conflict(
+                                                                        e,
+                                                                        entries[id]!,
+                                                                      ) ||
+                                                                      Memory.linked(
+                                                                        e,
+                                                                        entries[id]!,
+                                                                      )),
+                                                            )
+                                                            .take(2)
+                                                            .toList(),
+                                                        pin: () => update(() {
+                                                          final value =
+                                                              entries[id]!;
+                                                          if (!pinned.remove(
+                                                            value,
+                                                          )) {
+                                                            pinned.add(value);
+                                                          }
+                                                        }),
+                                                        remove: () => update(
+                                                          () {
+                                                            final v = entries
+                                                                .remove(id);
+                                                            pinned.remove(v);
+                                                            reviewed.remove(v);
+                                                          },
+                                                        ),
+                                                        edit: (value) {
+                                                          final old =
+                                                              entries[id]!;
+                                                          if (pinned.remove(
+                                                                old,
+                                                              ) &&
+                                                              value
+                                                                  .isNotEmpty) {
+                                                            pinned.add(value);
+                                                          }
+                                                          entries[id] = value;
+                                                          reviewed.remove(old);
+                                                        },
+                                                      ),
+                                                  if (!entries.values.any(
+                                                    (v) =>
+                                                        (memoryTab == 0 ||
+                                                            Memory.category(
+                                                                  v,
+                                                                ) ==
+                                                                memoryTab) &&
+                                                        Memory.matches(
+                                                          v,
+                                                          memoryQuery,
+                                                        ),
+                                                  ))
+                                                    Padding(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            vertical: 18,
+                                                          ),
                                                       child: Text(
-                                                        item,
-                                                        maxLines:
-                                                            expanded.contains(
-                                                              item,
-                                                            )
-                                                            ? null
-                                                            : 2,
-                                                        overflow:
-                                                            expanded.contains(
-                                                              item,
-                                                            )
-                                                            ? TextOverflow
-                                                                  .visible
-                                                            : TextOverflow
-                                                                  .ellipsis,
+                                                        memoryQuery.isEmpty
+                                                            ? 'Записей пока нет'
+                                                            : 'Ничего не найдено',
                                                         style: TextStyle(
-                                                          fontSize: 14,
-                                                          height: 1.35,
+                                                          color: muted,
+                                                        ),
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                      ),
+                                                    ),
+
+                                                  if (entries.length <
+                                                      Memory.limit)
+                                                    Press(
+                                                      () => update(() {
+                                                        memoryTab = 0;
+                                                        memoryQuery = '';
+                                                        searchMemory.clear();
+                                                        newEntry = UniqueKey();
+                                                        entries[newEntry!] = '';
+                                                      }),
+                                                      SizedBox(
+                                                        height: 52,
+                                                        child: Center(
+                                                          child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Mark(
+                                                                I.add,
+                                                                size: 20,
+                                                                color: blue,
+                                                              ),
+                                                              SizedBox(
+                                                                width: 5,
+                                                              ),
+                                                              Text(
+                                                                'Добавить факт',
+                                                                style: TextStyle(
+                                                                  color: blue,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  fontSize: 16,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
                                                         ),
                                                       ),
                                                     ),
-                                                  ),
-                                                ),
-                                                iconTap(
-                                                  'Удалить разговор',
-                                                  I.trash,
-                                                  () => update(
-                                                    () => past.remove(item),
-                                                  ),
-                                                  color: Colors.redAccent,
-                                                ),
+                                                ]),
                                               ],
-                                            ),
-                                        ]),
-                                      ],
-                                      if (memoryTab == 2 &&
-                                          !past.any(
-                                            (t) =>
-                                                Memory.matches(t, memoryQuery),
-                                          ))
-                                        Padding(
-                                          padding: const EdgeInsets.all(24),
-                                          child: Text(
-                                            'Нет бесед',
-                                            style: TextStyle(color: muted),
-                                            textAlign: TextAlign.center,
+                                            ],
                                           ),
                                         ),
-                                      if (memoryTab != 2) ...[
-                                        const SizedBox(height: 16),
-                                        group([
-                                          Padding(
-                                            padding: EdgeInsets.symmetric(
-                                              vertical: 12,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Expanded(
-                                                  child: Text(
-                                                    memoryTab == 0
-                                                        ? 'Мои факты'
-                                                        : Memory
-                                                              .categories[memoryTab],
-                                                    style: AtlasType.section,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  '${entries.length} / ${Memory.limit}',
-                                                  style: TextStyle(
-                                                    color: muted,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          for (final id in entries.keys)
-                                            if ((memoryTab == 0 ||
-                                                    Memory.category(
-                                                          entries[id]!,
-                                                        ) ==
-                                                        memoryTab) &&
-                                                Memory.matches(
-                                                  entries[id]!,
-                                                  memoryQuery,
-                                                ))
-                                              MemoryLine(
-                                                key: id,
-                                                text: entries[id]!,
-                                                focus: newEntry == id,
-                                                pinned: pinned.contains(
-                                                  entries[id],
-                                                ),
-                                                others: entries.values
-                                                    .where(
-                                                      (e) =>
-                                                          e != entries[id] &&
-                                                          (Memory.conflict(
-                                                                e,
-                                                                entries[id]!,
-                                                              ) ||
-                                                              Memory.linked(
-                                                                e,
-                                                                entries[id]!,
-                                                              )),
-                                                    )
-                                                    .take(2)
-                                                    .toList(),
-                                                pin: () => update(() {
-                                                  final value = entries[id]!;
-                                                  if (!pinned.remove(value)) {
-                                                    pinned.add(value);
-                                                  }
-                                                }),
-                                                remove: () => update(() {
-                                                  final v = entries.remove(id);
-                                                  pinned.remove(v);
-                                                  reviewed.remove(v);
-                                                }),
-                                                edit: (value) {
-                                                  final old = entries[id]!;
-                                                  if (pinned.remove(old) &&
-                                                      value.isNotEmpty) {
-                                                    pinned.add(value);
-                                                  }
-                                                  entries[id] = value;
-                                                  reviewed.remove(old);
-                                                },
-                                              ),
-                                          if (!entries.values.any(
-                                            (v) =>
-                                                (memoryTab == 0 ||
-                                                    Memory.category(v) ==
-                                                        memoryTab) &&
-                                                Memory.matches(v, memoryQuery),
-                                          ))
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    vertical: 18,
-                                                  ),
-                                              child: Text(
-                                                memoryQuery.isEmpty
-                                                    ? 'Записей пока нет'
-                                                    : 'Ничего не найдено',
-                                                style: TextStyle(color: muted),
-                                                textAlign: TextAlign.center,
-                                              ),
-                                            ),
-
-                                          if (entries.length < Memory.limit)
-                                            Press(
-                                              () => update(() {
-                                                memoryTab = 0;
-                                                memoryQuery = '';
-                                                searchMemory.clear();
-                                                newEntry = UniqueKey();
-                                                entries[newEntry!] = '';
-                                              }),
-                                              SizedBox(
-                                                height: 52,
-                                                child: Center(
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Mark(
-                                                        I.add,
-                                                        size: 20,
-                                                        color: blue,
-                                                      ),
-                                                      SizedBox(width: 5),
-                                                      Text(
-                                                        'Добавить факт',
-                                                        style: TextStyle(
-                                                          color: blue,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          fontSize: 16,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                        ]),
-                                      ],
-                                      SizedBox(height: 16),
+                                      ),
+                                      const SizedBox(height: 16),
                                     ] else
                                       group([
                                         Text(
@@ -2104,6 +2185,41 @@ class _HomeState extends State<Home>
                                           ),
                                         ),
                                       ),
+                                      anchor(3),
+                                      routeRow(I.slider_horizontal_3, 'Студия', () async {
+                                        final changed = await openStudio(
+                                          c,
+                                          draftStyle,
+                                          allowSounds: sounds && speak,
+                                          typing: speed,
+                                          font: sizeIndex,
+                                        );
+                                        if (changed == true &&
+                                            mounted &&
+                                            c.mounted) {
+                                          final updated = Personal(
+                                            personal.encode(),
+                                          )..applyStudio(draftStyle);
+                                          if (await widget.prefs.setString(
+                                            Personal.key,
+                                            updated.encode(),
+                                          )) {
+                                            if (!mounted) return;
+                                            setState(() => personal = updated);
+                                            unawaited(
+                                              applyAppearance(
+                                                personal,
+                                                audible: speak && effects,
+                                              ),
+                                            );
+                                            if (c.mounted) update(() {});
+                                          } else if (mounted) {
+                                            notify(
+                                              'Не удалось сохранить оформление',
+                                            );
+                                          }
+                                        }
+                                      }),
                                       AccentPicker(draftStyle.look.tint, (i) {
                                         update(
                                           () => draftStyle.data['color'] = i,
@@ -2113,7 +2229,7 @@ class _HomeState extends State<Home>
                                         );
                                         draftStyle.data.remove('rgb');
                                         draftStyle.data.remove('secondary');
-                                        draftStyle.data['autoColor'] = false;
+
                                         customColor.value = null;
                                         accentIndex.value = i;
                                         if (mounted) {
@@ -2154,12 +2270,17 @@ class _HomeState extends State<Home>
                                     ]),
                                     SizedBox(height: 16),
                                     group([
-                                      Text(
-                                        'Контекст телефона',
-                                        style: TextStyle(
-                                          color: ink,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 18,
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          top: 16,
+                                          bottom: 8,
+                                        ),
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            'Контекст телефона',
+                                            style: AtlasType.section,
+                                          ),
                                         ),
                                       ),
                                       Text(
@@ -2263,31 +2384,6 @@ class _HomeState extends State<Home>
                                         ),
                                     ]),
                                     SizedBox(height: 16),
-                                    anchor(3),
-                                    routeRow(
-                                      I.slider_horizontal_3,
-                                      'Студия',
-                                      () async {
-                                        final changed = await openStudio(
-                                          c,
-                                          draftStyle,
-                                          allowSounds: sounds && speak,
-                                          typing: speed,
-                                          font: sizeIndex,
-                                        );
-                                        if (changed == true &&
-                                            mounted &&
-                                            c.mounted) {
-                                          customColor.value =
-                                              draftStyle.look.primary;
-                                          transparency.value = draftStyle
-                                              .fraction('transparency', 0);
-                                          update(() {});
-                                        }
-                                      },
-                                    ),
-                                    const SizedBox(height: 16),
-
                                     anchor(4),
                                     group([
                                       PromptPreview(basePrompt),
@@ -2630,7 +2726,9 @@ class _HomeState extends State<Home>
                             duration: Duration(milliseconds: 180),
                             height: 76,
                             decoration: BoxDecoration(
-                              color: paper,
+                              color: overlay
+                                  ? paper
+                                  : panelColor(paper, transparency.value * .55),
                               boxShadow: [
                                 BoxShadow(
                                   color: paper.withValues(
@@ -3105,9 +3203,9 @@ class _HomeState extends State<Home>
     ),
   );
 
-  Future<String?> chooseChannel(String name) => showModalBottomSheet<String>(
+  Future<String?> chooseChannel(String name) => paperSheet<String>(
     context: context,
-    backgroundColor: paper,
+    mini: overlay,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
     ),
@@ -4350,7 +4448,13 @@ class _HomeState extends State<Home>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) lookForUpdate();
+    if (state == AppLifecycleState.resumed) {
+      if (ModalRoute.of(context)?.isCurrent == true && !overlay) {
+        FocusScope.of(context).unfocus();
+      }
+
+      lookForUpdate();
+    }
     if (state == AppLifecycleState.resumed && pendingTone != null) {
       scheduleTone();
     }
@@ -5166,9 +5270,9 @@ class _HomeState extends State<Home>
   final deleting = <Json>{};
   Future<void> openShelf() async {
     changeMenu(false);
-    await showModalBottomSheet<void>(
+    await paperSheet<void>(
       context: context,
-      backgroundColor: paper,
+      mini: overlay,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
@@ -6196,5 +6300,114 @@ class MemoryLine extends StatelessWidget {
           ),
         ),
     ],
+  );
+}
+
+class PlanHelp extends StatefulWidget {
+  const PlanHelp({super.key});
+  @override
+  State<PlanHelp> createState() => _PlanHelp();
+}
+
+class _PlanHelp extends State<PlanHelp> {
+  bool skip = false;
+  int left = 3;
+  Timer? timer;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final animation = ModalRoute.of(context)?.animation;
+      void start() {
+        timer = Timer.periodic(const Duration(seconds: 1), (t) {
+          setState(() => left--);
+          if (left == 0) t.cancel();
+        });
+      }
+
+      if (animation == null || animation.isCompleted) {
+        start();
+        return;
+      }
+      void status(AnimationStatus s) {
+        if (s == AnimationStatus.completed || s == AnimationStatus.reverse) {
+          animation.removeStatusListener(status);
+          if (mounted && s == AnimationStatus.completed) start();
+        }
+      }
+
+      animation.addStatusListener(status);
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Как составить план',
+            style: TextStyle(
+              color: ink,
+              fontSize: 23,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Атлас добавит «Агент, » в поле сообщения. Допиши цель и отправь запрос. Атлас предложит шаги и попросит подтвердить их перед выполнением.',
+            style: TextStyle(color: ink, fontSize: 16, height: 1.45),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Например, «Агент, проверь погоду и напомни взять зонт перед выходом».',
+            style: TextStyle(color: muted, fontSize: 15, height: 1.4),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => skip = !skip),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    child: Text(
+                      'Не показывать больше',
+                      style: TextStyle(color: ink, fontSize: 16),
+                    ),
+                  ),
+                ),
+              ),
+              Liquid(
+                skip ? 1 : 0,
+                (v) => setState(() => skip = v > .5),
+                toggle: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: left > 0 ? null : () => Navigator.pop(context, skip),
+            style: FilledButton.styleFrom(
+              backgroundColor: cobalt,
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(50),
+            ),
+            child: Text(left > 0 ? 'Понял · $left' : 'Понял'),
+          ),
+        ],
+      ),
+    ),
   );
 }

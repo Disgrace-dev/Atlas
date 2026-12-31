@@ -44,8 +44,13 @@ class Personal {
   Personal([String? source]) : data = _decode(source);
   static Map<String, dynamic> _decode(String? source) {
     try {
-      return (jsonDecode(source ?? '{}') as Map<String, dynamic>)
-        ..removeWhere((k, v) => k.startsWith('file.') || k.startsWith('name.'));
+      return (jsonDecode(source ?? '{}') as Map<String, dynamic>)..removeWhere(
+        (k, v) =>
+            k.startsWith('tone.') ||
+            k == 'autoColor' ||
+            k.startsWith('file.') ||
+            k.startsWith('name.'),
+      );
     } catch (_) {
       return {};
     }
@@ -71,22 +76,17 @@ class Personal {
     speed: fraction('speed', .55),
     glow: fraction('glow', .55),
     wave: data['waveMode'] == true,
-    primary: data['autoColor'] == true
-        ? customColor.value
-        : rgb != null
-        ? Color(rgb!)
-        : null,
+    primary: rgb != null ? Color(rgb!) : null,
     secondary: data['secondary'] is int ? Color(data['secondary']) : null,
     shape: index('wave'),
     size: [.8, 1.0, 1.16][index('size', 1)],
     intensity: fraction('energy', .55),
   );
   double get volume => fraction('gain', .55);
-  int tone(String id) => index('tone.$id', index('profile', 0, 6), 6);
-  bool enabled(String id) =>
-      index('profile', 0, 6) != 6 && tone(id) != 6 && data['on.$id'] != false;
+  int tone(String id) => index('profile', 0, 6);
+  bool enabled(String id) => tone(id) != 6 && data['on.$id'] != false;
   Future<void> play(AudioPlayer audio, String id) async {
-    if (tone(id) == 6 || index('profile', 0, 6) == 6) return;
+    if (tone(id) == 6) return;
     await audio.play(AssetSource('tones/${tone(id)}-$id.wav'), volume: volume);
   }
 
@@ -441,19 +441,22 @@ class _PersonalPanelState extends State<PersonalPanel> {
     }
   }
 
-  Future<void> preview(String id) async {
+  Future<void> preview(String id, {bool restart = false}) async {
     if (!widget.allowSounds) return;
     try {
       sample ??= AudioPlayer();
       completed ??= sample!.onPlayerComplete.listen((_) => endSample());
       release?.cancel();
-      if (audition == id) {
+      if (restart) {
+        await sample!.stop();
+        if (!mounted) return;
+      } else if (audition == id) {
         await sample!.stop();
         endSample();
         return;
       }
       setState(() => audition = id);
-      if (p.tone(id) == 6 || p.index('profile', 0, 6) == 6) {
+      if (p.tone(id) == 6) {
         endSample();
         return;
       }
@@ -519,99 +522,68 @@ class _PersonalPanelState extends State<PersonalPanel> {
   Widget sounds() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final (i, label) in profiles.indexed)
-            Press(
-              () => setState(() {
-                p.data['profile'] = i;
-                widget.onEdit?.call();
-                p.data.removeWhere((k, v) => k.startsWith('tone.'));
-              }),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                decoration: surfaceStyle(
-                  24,
-                  p.index('profile', 0, 6) == i ? cobalt : null,
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: p.index('profile', 0, 6) == i ? Colors.white : ink,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      caption(
-        'Выбор набора применит его ко всем событиям. Ниже можно назначить отдельный звук для каждого.',
-      ),
-      slider('gain', 'Громкость эффектов'),
-      caption(
-        widget.allowSounds
-            ? 'Нажми на динамик, чтобы прослушать звук. Переключатель справа включает его для выбранного события.'
-            : 'Для прослушивания включи звук в меню чата и «Звуки действий» в настройках.',
-      ),
-      for (final id in soundNames.keys) ...[
-        DropdownButton<int>(
-          icon: Mark(I.chevron_down, color: blue, size: 14),
-          value: p.index('tone.$id', 7, 7),
-          isDense: true,
-          underline: const SizedBox(),
-          items: [
-            for (final (v, t) in [...profiles, 'Из набора'].indexed)
-              DropdownMenuItem(
-                value: v,
-                child: Text(t, style: TextStyle(color: blue, fontSize: 13)),
-              ),
-          ],
-          onChanged: (v) {
-            if (v != null) change('tone.$id', v);
-          },
+      StyleChoices(
+        profiles,
+        p.index('profile', 0, 6),
+        (i) {
+          change('profile', i);
+          unawaited(preview('reply', restart: true));
+        },
+        icons: (i, c) => Mark(
+          const [
+            I.speaker_1,
+            I.bell,
+            I.waveform,
+            I.bolt,
+            I.moon,
+            I.slider_horizontal_3,
+            I.speaker_slash,
+          ][i],
+          color: c,
+          size: 21,
         ),
-        Row(
-          children: [
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => change('on.$id', !p.enabled(id)),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
-                    soundNames[id]!,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
+      ),
+      const SizedBox(height: 14),
+      slider('gain', 'Громкость эффектов'),
+      if (p.index('profile', 0, 6) != 6)
+        for (final id in soundNames.keys) ...[
+          Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => change('on.$id', !p.enabled(id)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      soundNames[id]!,
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            icon(
-              'Прослушать · ${soundNames[id]}',
-              audition == id ? I.waveform : I.speaker_2,
-              () => preview(id),
-              color: widget.allowSounds ? blue : muted,
-            ),
-            Semantics(
-              label: soundNames[id],
-              child: Liquid(
-                p.enabled(id) ? 1 : 0,
-                (v) => change('on.$id', v > .5),
-                toggle: true,
+              icon(
+                'Прослушать · ${soundNames[id]}',
+                audition == id ? I.waveform : I.speaker_2,
+                () => preview(id),
+                color: widget.allowSounds ? blue : muted,
               ),
-            ),
-          ],
-        ),
-        const Divider(height: 1),
-      ],
+              Semantics(
+                label: soundNames[id],
+                child: Liquid(
+                  p.enabled(id) ? 1 : 0,
+                  (v) => change('on.$id', v > .5),
+                  toggle: true,
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 1),
+        ],
       if (warning != null) caption(warning!),
       const SizedBox(height: 10),
     ],
@@ -621,14 +593,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       strip('fixed', 'Карточки на главном экране', ['Автосмена', 'Мой набор']),
-      if (!p.fixed)
-        caption(
-          'После очистки чата появляется следующий набор из четырёх карточек.',
-        )
-      else ...[
-        caption(
-          'Коснись места в сетке и выбери команду ниже. Уже выбранные команды поменяются местами.',
-        ),
+      if (p.fixed) ...[
         for (int r = 0; r < 2; r++)
           Row(
             children: [

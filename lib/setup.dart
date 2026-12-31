@@ -56,9 +56,8 @@ Widget _button(String title, VoidCallback? tap, {bool primary = true}) => Press(
   ),
 );
 
-Future<bool?> inviteSetup(BuildContext context) => showModalBottomSheet<bool>(
+Future<bool?> inviteSetup(BuildContext context) => paperSheet<bool>(
   context: context,
-  backgroundColor: paper,
   showDragHandle: true,
   useSafeArea: true,
   isScrollControlled: true,
@@ -105,11 +104,10 @@ Future<bool> keySheet(
   var draft = '';
   String? warning;
   bool sending = false, hidden = true;
-  return await showModalBottomSheet<bool>(
+  return await paperSheet<bool>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        backgroundColor: paper,
         showDragHandle: true,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(32)),

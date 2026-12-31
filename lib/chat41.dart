@@ -169,11 +169,10 @@ Future<void> showDocument(
   final text = file['text'];
   if (pages.isEmpty && text == null) return;
   var index = 0;
-  await showModalBottomSheet<void>(
+  await paperSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: paper,
     showDragHandle: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(30)),

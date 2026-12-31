@@ -410,9 +410,9 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     ValueChanged<int> change,
   ) => Press(
     () async {
-      final index = await showModalBottomSheet<int>(
+      final index = await paperSheet<int>(
         context: context,
-        backgroundColor: paper,
+        mini: widget.mini,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
         ),
@@ -1243,9 +1243,9 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       ),
     ),
   );
-  Future<int?> pickRepeat() => showModalBottomSheet<int>(
+  Future<int?> pickRepeat() => paperSheet<int>(
     context: context,
-    backgroundColor: paper,
+    mini: widget.mini,
     showDragHandle: true,
     builder: (c) => SafeArea(
       child: Column(
@@ -1515,9 +1515,9 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       } catch (_) {}
     }
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await paperSheet<void>(
       context: context,
-      backgroundColor: paper,
+      mini: widget.mini,
       showDragHandle: true,
       builder: (c) => SafeArea(
         child: ListView(
@@ -1583,13 +1583,6 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
               ],
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Text(
-            'Откройте список, чтобы добавить запись или изменить её.',
-            style: TextStyle(color: muted, fontSize: 14),
-          ),
-        ),
       ];
     }
     final all = rows(kind);
@@ -1656,103 +1649,102 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
     child: FractionallySizedBox(
       heightFactor: widget.mini ? .6 : .83,
-      child: Container(
-        decoration: BoxDecoration(
-          color: paper,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Container(
-                width: 40,
-                height: 5,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(5),
-                  color: muted.withValues(alpha: .45),
+      child: SheetPanel(
+        mini: widget.mini,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Container(
+                  width: 40,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(5),
+                    color: muted.withValues(alpha: .45),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Expanded(
-                child: pageSlide(
-                  ValueKey(kind),
-                  Column(
-                    children: [
-                      widget.accessOnly
-                          ? Text(
-                              'Доступы',
-                              style: TextStyle(
-                                color: ink,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 21,
-                              ),
-                            )
-                          : tab == 1 && kind >= 0
-                          ? Row(
-                              children: [
-                                RotatedBox(
-                                  quarterTurns: 1,
-                                  child: iconTap(
-                                    'Назад к спискам',
-                                    I.chevron_down,
-                                    () => select(-1),
-                                    circle: true,
-                                  ),
+                const SizedBox(height: 14),
+                Expanded(
+                  child: pageSlide(
+                    ValueKey(kind),
+                    Column(
+                      children: [
+                        widget.accessOnly
+                            ? Text(
+                                'Доступы',
+                                style: TextStyle(
+                                  color: ink,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 21,
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    titles[kind],
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: ink,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 21,
+                              )
+                            : tab == 1 && kind >= 0
+                            ? Row(
+                                children: [
+                                  RotatedBox(
+                                    quarterTurns: 1,
+                                    child: iconTap(
+                                      'Назад к спискам',
+                                      I.chevron_down,
+                                      () => select(-1),
+                                      circle: true,
                                     ),
                                   ),
-                                ),
-                                SizedBox(
-                                  width: 58,
-                                  child: Center(child: glyph(kind)),
-                                ),
-                              ],
-                            )
-                          : OptionStrip(
-                              'Планы',
-                              ['Сообщения', 'Списки', 'Правила'],
-                              tab,
-                              (i) => setState(() {
-                                tab = i;
-                                notice = null;
-                              }),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      titles[kind],
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: ink,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 21,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 58,
+                                    child: Center(child: glyph(kind)),
+                                  ),
+                                ],
+                              )
+                            : OptionStrip(
+                                'Планы',
+                                ['Сообщения', 'Списки', 'Правила'],
+                                tab,
+                                (i) => setState(() {
+                                  tab = i;
+                                  notice = null;
+                                }),
+                              ),
+                        if (notice != null)
+                          Text(notice!, style: TextStyle(color: blue)),
+                        Expanded(
+                          child: pageSlide(
+                            ValueKey(tab),
+                            ListView(
+                              controller: kind >= 0 ? list : null,
+                              key: ValueKey((tab, kind)),
+                              padding: const EdgeInsets.only(bottom: 28),
+                              children: widget.accessOnly
+                                  ? permissions
+                                  : tab == 0
+                                  ? alerts
+                                  : tab == 2
+                                  ? rules
+                                  : tasks,
                             ),
-                      if (notice != null)
-                        Text(notice!, style: TextStyle(color: blue)),
-                      Expanded(
-                        child: pageSlide(
-                          ValueKey(tab),
-                          ListView(
-                            controller: kind >= 0 ? list : null,
-                            key: ValueKey((tab, kind)),
-                            padding: const EdgeInsets.only(bottom: 28),
-                            children: widget.accessOnly
-                                ? permissions
-                                : tab == 0
-                                ? alerts
-                                : tab == 2
-                                ? rules
-                                : tasks,
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
+                    detail: true,
                   ),
-                  detail: true,
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

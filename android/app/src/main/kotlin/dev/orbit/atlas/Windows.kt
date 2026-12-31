@@ -9,9 +9,8 @@ import io.flutter.plugin.common.MethodCall
 object Windows {
     private fun prefs(c:Context)=c.getSharedPreferences("window50",0)
     fun configure(c:Activity,m:MethodCall):Int{
-        val value=if(Build.VERSION.SDK_INT>=27&&m.argument<Boolean>("auto")==true)runCatching{WallpaperManager.getInstance(c).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)?.primaryColor?.toArgb()}.getOrNull()?:0 else 0
         prefs(c).edit().putInt("sound",m.argument<Int>("sound")?:0).putBoolean("soundOn",m.argument<Boolean>("soundOn")==true).putFloat("gain",m.argument<Double>("gain")!!.toFloat()).apply()
-        return value
+        return 0
     }
     fun job(c:Context){
         val prefs=prefs(c)
