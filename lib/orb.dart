@@ -30,15 +30,16 @@ const pressScale = 1.19,
     padding = 14.0;
 const openDuration = 250, closeDuration = 100;
 final customColor = ValueNotifier<Color?>(null);
-final trueBlack = ValueNotifier(false);
+final transparency = ValueNotifier<double>(0);
+double step5(double n) => (n.clamp(0, 1) * 20).round() / 20;
+Color panelColor(Color c, [double? amount]) => c.withValues(
+  alpha: c.a * (1 - (amount ?? transparency.value).clamp(0, 1) * .52),
+);
 
 final spectrum = ValueNotifier<List<double>>([0, 0, 0]);
 final dark = ValueNotifier(true);
-Color get paper => dark.value && trueBlack.value
-    ? Colors.black
-    : dark.value
-    ? const Color(0xff101923)
-    : const Color(0xfff3f6fb);
+Color get paper =>
+    dark.value ? const Color(0xff101923) : const Color(0xfff3f6fb);
 Color get ink => dark.value ? const Color(0xfff3f7ff) : const Color(0xff15243b);
 Color get muted =>
     dark.value ? const Color(0xffb0bfd1) : const Color(0xff596b82);
@@ -74,7 +75,7 @@ const ease = Cubic(.23, 1, .32, 1);
 Color get tile => dark.value ? const Color(0xff202f43) : Colors.white;
 BoxDecoration surfaceStyle([double r = 28, Color? tint]) => BoxDecoration(
   borderRadius: BorderRadius.circular(r),
-  color: tint == null ? tile : Color.alphaBlend(tint, tile),
+  color: panelColor(tint == null ? tile : Color.alphaBlend(tint, tile)),
   border: Border.all(width: .6, color: ink.withValues(alpha: .055)),
   boxShadow: [
     BoxShadow(
@@ -279,7 +280,7 @@ class _LiquidState extends State<Liquid>
         ? widget.value
         : widget.toggle
         ? (drag ? (position.x > .5 ? 1.0 : 0.0) : 1 - widget.value)
-        : position.x;
+        : step5(position.x);
     position.target = v;
     touch.target = edge.target = stretch.target = 0;
     start();
@@ -304,10 +305,10 @@ class _LiquidState extends State<Liquid>
           : '${max(0, (widget.value * 100).round() - 5)}%',
       onIncrease: toggle
           ? null
-          : () => widget.change(min(1, widget.value + .05)),
+          : () => widget.change(step5(widget.value + .05)),
       onDecrease: toggle
           ? null
-          : () => widget.change(max(0, widget.value - .05)),
+          : () => widget.change(step5(widget.value - .05)),
       child: SizedBox(
         width: toggle ? 58 : double.infinity,
         height: 48,
@@ -358,7 +359,9 @@ class _LiquidState extends State<Liquid>
                 stretch.v = 0;
                 last = dx;
                 stamp = e.timeStamp.inMicroseconds;
-                if (!toggle) widget.change(position.x);
+                if (!toggle && step5(position.x) != widget.value) {
+                  widget.change(step5(position.x));
+                }
                 start();
               },
               onPointerCancel: (_) => finish(true),
@@ -2105,3 +2108,111 @@ class _VolumeNumberState extends State<VolumeNumber>
     );
   }
 }
+
+Widget doneCircle(VoidCallback onDone, {String label = 'Готово'}) => Semantics(
+  label: label,
+  button: true,
+  child: Press(
+    onDone,
+    Container(
+      width: 44,
+      height: 44,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: cobalt,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: cobalt.withValues(alpha: .2),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: MotionIcon(I.done, color: Colors.white, size: 22),
+    ),
+  ),
+);
+Widget routeRow(String icon, String label, VoidCallback onTap) => Press(
+  onTap,
+  Container(
+    decoration: surfaceStyle(20),
+    padding: const EdgeInsets.all(16),
+    child: Row(
+      children: [
+        MotionIcon(icon, color: blue, size: 20),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: ink,
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+            ),
+          ),
+        ),
+        MotionIcon(I.chevron_down, color: muted, size: 16),
+      ],
+    ),
+  ),
+);
+Future<void> atlasSheet(
+  BuildContext c,
+  String title,
+  WidgetBuilder body, {
+  bool mini = false,
+}) => showModalBottomSheet<void>(
+  context: c,
+  backgroundColor: Colors.transparent,
+  isScrollControlled: true,
+  useSafeArea: true,
+  builder: (page) => AnimatedPadding(
+    duration: const Duration(milliseconds: 220),
+    curve: ease,
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(page).bottom),
+    child: FractionallySizedBox(
+      heightFactor: mini ? .60 : .83,
+      child: Material(
+        color: paper,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              Container(
+                width: 40,
+                height: 5,
+                margin: const EdgeInsets.only(top: 11, bottom: 9),
+                decoration: BoxDecoration(
+                  color: muted.withValues(alpha: .45),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    doneCircle(() => Navigator.pop(page)),
+                  ],
+                ),
+              ),
+              Expanded(child: EdgeFade(body(page))),
+            ],
+          ),
+        ),
+      ),
+    ),
+  ),
+);

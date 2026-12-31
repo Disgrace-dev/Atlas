@@ -179,7 +179,6 @@ object Devices {
                     else->error("operation")
                 }
                 if(str("op")!="state"){Desk.save(c,s);Desk.schedule(c,s)}
-                Windows.update(c,s)
                 val view=JSONObject(s.toString())
                 view.optJSONArray("rules")?.let{a->for(i in 0 until a.length()){a.getJSONObject(i).remove("lat");a.getJSONObject(i).remove("lng")}}
                 view.remove("places");view.remove("parking");view.remove("threads");view.remove("key")
@@ -342,9 +341,6 @@ object Devices {
             "forecast"->{
                 val place=get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=ru&name="+Uri.encode(str("city"))).getJSONArray("results").getJSONObject(0)
                 val data=get("https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=5&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&latitude="+place.getDouble("latitude")+"&longitude="+place.getDouble("longitude")).getJSONObject("daily")
-                val brief=place.getString("name")+" · "+data.getJSONArray("temperature_2m_max").getString(0)+" °C макс. · "+data.getJSONArray("precipitation_probability_max").getString(0)+"% осадков"
-                c.getSharedPreferences("window50",0).edit().putString("forecast",brief).putLong("forecastTime",System.currentTimeMillis()).apply()
-                Windows.update(c,s)
                 return place.getString("name")+"\n"+(0..4).joinToString("\n"){i->
                     fun value(k:String)=data.getJSONArray(k).getString(i)
                     value("time")+": "+value("temperature_2m_min")+"…"+value("temperature_2m_max")+" °C, осадки "+value("precipitation_probability_max")+"%"

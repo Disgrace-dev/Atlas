@@ -180,7 +180,6 @@ object Desk {
         }
         schedule(c,s)
         val power=c.getSystemService(BatteryManager::class.java)
-        Windows.update(c,s)
         Routines.tick(c,s,day,hour*60+cal.get(Calendar.MINUTE),power.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),power.isCharging)
         val start=s.optInt("from",9)
         val end=s.optInt("until",21)

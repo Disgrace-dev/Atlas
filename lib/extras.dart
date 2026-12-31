@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.1.0';
+const currentVersion = '5.2.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -367,13 +367,11 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: muted, fontSize: 14),
               )
-            else if (!loading)
+            else if (installing || ready)
               Text(
                 installing
                     ? 'Android закроет Атлас на время установки.'
-                    : ready
-                    ? 'Файл проверен. Android запросит подтверждение.'
-                    : '${mb(asset.bytes)} МБ · загрузка внутри Атласа',
+                    : 'Файл проверен. Android запросит подтверждение.',
                 style: TextStyle(color: muted, fontSize: 14),
                 textAlign: TextAlign.center,
               ),
@@ -448,26 +446,21 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
                     const SizedBox(height: 30),
                     Container(
                       decoration: surfaceStyle(24),
-                      child: ExpansionTile(
-                        iconColor: blue,
-                        collapsedIconColor: muted,
-                        trailing: MotionIcon(
-                          I.chevron_down,
-                          color: blue,
-                          size: 20,
-                        ),
-                        initiallyExpanded: true,
-                        shape: const Border(),
-                        collapsedShape: const Border(),
-                        title: Text(
-                          'Что нового',
-                          style: TextStyle(
-                            color: ink,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 18,
-                          ),
-                        ),
+                      padding: const EdgeInsets.only(top: 18, bottom: 3),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                            child: Text(
+                              'Что нового',
+                              style: TextStyle(
+                                color: ink,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 18,
+                              ),
+                            ),
+                          ),
                           for (final line
                               in lines.isEmpty
                                   ? ['Подробности доступны в релизе на GitHub.']
@@ -497,7 +490,18 @@ class _ReleaseState extends State<ReleaseView> with WidgetsBindingObserver {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    if (widget.asset != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 9, 12, 16),
+                        child: Text(
+                          'Размер обновления · ${mb(widget.asset!.bytes)} МБ',
+                          style: TextStyle(
+                            color: muted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
                     if (personal)
                       Text(
                         'У тебя личная сборка. Версия с Inter установится отдельно, без переноса чата и ключа. Для обновления текущего приложения нужен личный APK.',
@@ -691,14 +695,14 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.slider_horizontal_3,
-                'Студия с палитрой, предпросмотром и темами по календарю',
+                'Студия с живым предпросмотром фона, сферы и оформления чата',
               ),
+              (I.past, 'Обновлённая история версий и размер APK под описанием'),
+              (I.mic_fill, 'Упрощённые настройки голоса и шаг ползунков 5%'),
               (
-                I.past,
-                'Фоновая загрузка, продолжение после обрыва и история версий',
+                I.memory,
+                'Удобнее редактировать память и выбирать доступ к функциям',
               ),
-              (I.mic_fill, 'Настройки пауз в диалоге и команды голосом'),
-              (I.memory, 'Дополнения в памяти и сценариях'),
             ])
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
@@ -779,55 +783,136 @@ class _UpdateOptions extends State<UpdateOptions> {
                   ],
                 ),
               ),
-            Text(
-              'После проверки версий · без автоматической установки',
-              style: TextStyle(color: muted, fontSize: 13),
-            ),
-            const SizedBox(height: 10),
-            FilledButton.tonal(
-              onPressed: () {
-                final list = releaseHistory(prefs.getBool('beta') == true);
-                showModalBottomSheet<void>(
-                  context: context,
-                  backgroundColor: paper,
-                  showDragHandle: true,
-                  builder: (_) => FutureBuilder<List<Map>>(
-                    future: list,
-                    builder: (_, snapshot) {
-                      if (snapshot.hasError) {
-                        return const Center(
-                          child: Text('Не удалось получить историю с GitHub'),
-                        );
-                      }
-                      if (!snapshot.hasData) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      return ListView(
-                        padding: const EdgeInsets.all(12),
-                        children: [
-                          for (final v in snapshot.data!)
-                            ExpansionTile(
-                              title: Text(v['name'] ?? v['tag_name']),
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Text(
-                                    changes(v['body'] ?? '').join('\n\n'),
-                                  ),
-                                ),
-                              ],
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                );
-              },
-              child: const Text('История версий'),
+            const Divider(height: 18),
+            Press(
+              () => atlasSheet(
+                context,
+                'История версий',
+                (_) => ReleaseArchive(beta: prefs.getBool('beta') == true),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Row(
+                  children: [
+                    MotionIcon(I.past, color: blue, size: 21),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'История версий',
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    MotionIcon(I.chevron_down, color: muted, size: 16),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+class ReleaseArchive extends StatefulWidget {
+  const ReleaseArchive({super.key, required this.beta});
+  final bool beta;
+  @override
+  State<ReleaseArchive> createState() => _Archive();
+}
+
+class _Archive extends State<ReleaseArchive> {
+  late Future<List<Map>> data = releaseHistory(widget.beta);
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<Map>>(
+    future: data,
+    builder: (c, s) {
+      if (s.hasError || s.data?.isEmpty == true) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('История пока недоступна', style: TextStyle(color: muted)),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () =>
+                    setState(() => data = releaseHistory(widget.beta)),
+                child: const Text('Повторить'),
+              ),
+            ],
+          ),
+        );
+      }
+      if (!s.hasData) {
+        return Center(child: CircularProgressIndicator(color: blue));
+      }
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 24, 16, 30),
+        itemCount: s.data!.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (_, i) {
+          final r = s.data![i];
+          final v = r['tag_name'].toString().substring(1);
+          final installed = v == currentVersion;
+          final date = DateTime.tryParse(r['published_at'] ?? '')?.toLocal();
+          final notes = changes(r['body'] ?? '');
+          return DecoratedBox(
+            decoration: surfaceStyle(22),
+            child: ExpansionTile(
+              key: PageStorageKey(v),
+              initiallyExpanded: i == 0,
+              shape: const Border(),
+              collapsedShape: const Border(),
+              iconColor: blue,
+              collapsedIconColor: muted,
+              leading: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: blue.withValues(alpha: .12),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Mark(installed ? I.done : I.past, color: blue, size: 19),
+              ),
+              title: Text(
+                'Атлас $v',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                [
+                  if (installed) 'Установлена',
+                  if (r['prerelease'] == true) 'Бета',
+                  if (date != null)
+                    MaterialLocalizations.of(context).formatMediumDate(date),
+                ].join(' · '),
+                style: TextStyle(color: installed ? blue : muted, fontSize: 13),
+              ),
+              childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Divider(height: 16),
+                for (final line in notes.isEmpty ? [r['name'] ?? v] : notes)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      line,
+                      style: TextStyle(color: ink, fontSize: 15, height: 1.4),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
 }

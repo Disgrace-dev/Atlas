@@ -1,4 +1,0 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget50" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="14dp" android:orientation="vertical" android:background="@drawable/widget_bg" android:gravity="center_vertical">
-<TextView android:id="@+id/weather50" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="2" android:textColor="#BBDEFF" android:textSize="16sp" android:textStyle="bold"/>
-<TextView android:id="@+id/tasks50" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="4" android:layout_marginTop="8dp" android:textColor="#FFFFFF" android:textSize="14sp"/>
-</LinearLayout>

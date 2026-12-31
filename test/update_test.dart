@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis/extras.dart';
 
-const v = '5.0.1';
+const v = '5.2.0';
 final digest = 'a' * 64;
 final asset = UpdateAsset(digest, 140 * 1024 * 1024);
 void main() {
@@ -118,9 +118,9 @@ void main() {
             home: ReleaseView(
               v,
               const [
-                'Загрузка обновлений внутри Атласа с прогрессом и возможностью отмены.',
-                'Проверка размера файла, подписи приложения и контрольной суммы.',
-                'Повторная установка из сохранённого файла без новой загрузки.',
+                'Предпросмотр сферы, фона, чата и звуков при прокрутке студии.',
+                'Ползунки с шагом 5% и прозрачность элементов интерфейса.',
+                'Новый экран доступа к функциям и история версий.',
               ],
               false,
               asset: asset,
@@ -133,7 +133,9 @@ void main() {
       await tap('Установить обновление');
       expect(find.text('Загрузка · 50%'), findsOneWidget);
       expect(find.text('Обновить'), findsNothing);
-      await snap('Download501');
+      expect(find.byType(ExpansionTile), findsNothing);
+      expect(find.textContaining('Размер обновления'), findsOneWidget);
+      await snap('Download52');
       await tap('Отменить загрузку');
       fail = true;
       await tap('Установить обновление');
@@ -146,7 +148,7 @@ void main() {
       phase = 'ready';
       await tick();
       expect(find.text('Обновить'), findsOneWidget);
-      await snap('Ready501');
+      await snap('Ready52');
       await tester.tap(find.text('Обновить'));
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump();

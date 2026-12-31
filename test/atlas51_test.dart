@@ -12,9 +12,10 @@ void main() {
     expect(themeFor(p, DateTime(2026, 1)), isNull);
     p.data.addAll({'season': 1, 'holidays': true});
     expect(themeFor(p, DateTime(2026, 1)), 4);
-    p.data['day.Новый год'] = false;
+    p.data['holidays'] = false;
     expect(themeFor(p, DateTime(2026, 1)), 0);
     expect(themeFor(p, DateTime(2026, 6)), 2);
+    p.data['holidays'] = true;
     expect(themeFor(p, DateTime(2026, 10, 31)), 7);
     expect(soundNames.keys.every(p.enabled), isTrue);
   });

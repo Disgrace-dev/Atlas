@@ -1,6 +1,0 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget50" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="5dp" android:orientation="horizontal" android:background="@drawable/widget_bg" android:gravity="center_vertical">
-<TextView android:id="@+id/cmd0" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="13sp"/>
-<TextView android:id="@+id/cmd1" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="13sp"/>
-<TextView android:id="@+id/cmd2" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="13sp"/>
-<TextView android:id="@+id/cmd3" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="13sp"/>
-</LinearLayout>

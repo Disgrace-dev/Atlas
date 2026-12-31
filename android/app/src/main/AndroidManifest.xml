@@ -36,22 +36,6 @@
         <receiver android:name=".Updated" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
         </receiver>
-        <receiver android:name=".QuickWidget" android:exported="false" android:label="Команды Атласа">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick50"/>
-        </receiver>
-        <receiver android:name=".BriefWidget" android:exported="false" android:label="Погода и дела">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/brief50"/>
-        </receiver>
-        <receiver android:name=".OrbWidget" android:exported="false" android:label="Сфера Атласа">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/atlas_orb"/>
-        </receiver>
-        <receiver android:name=".AtlasWidget" android:exported="false" android:label="Атлас">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/atlas_widget"/>
-        </receiver>
         <service android:name=".AtlasTile" android:icon="@drawable/tile_atlas" android:label="Атлас" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
         </service>

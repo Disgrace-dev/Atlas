@@ -328,7 +328,7 @@ void main() {
     );
     await settle();
     await snap('Update');
-    await tap('Что нового');
+    expect(find.text('Что нового'), findsOneWidget);
     await tap('Позже');
     expect(await decision, isFalse);
     await settle();
@@ -343,44 +343,24 @@ void main() {
     await snap('Neural50');
     await tap('Металл');
     await settle();
-    await t.drag(find.byType(ListView).last, const Offset(0, -510));
-    await settle();
-    await snap('Palette50');
+    Future<void> jump(Finder f, {double alignment = .25}) async {
+      await Scrollable.ensureVisible(t.element(f), alignment: alignment);
+      await settle();
+    }
+
     final spectrum = find.byType(Spectrum);
+    await jump(spectrum);
     await t.dragFrom(
       t.getTopLeft(spectrum) + const Offset(24, 50),
       const Offset(164, 14),
     );
     await settle();
-    await snap('Palette51');
-    final listPosition = Scrollable.of(t.element(spectrum)).position;
-    for (
-      int i = 0;
-      i < 5 && find.text('Календарные темы').evaluate().isEmpty;
-      i++
-    ) {
-      listPosition.jumpTo(listPosition.pixels + 340);
-      await settle();
-    }
-    await settle();
-    await Scrollable.ensureVisible(
-      t.element(find.text('Календарные темы')),
-      alignment: .12,
-    );
-    await settle();
+    await snap('Color52');
+    await jump(find.text('Календарные темы'), alignment: .37);
     await tap('Осень');
-    await snap('Season51');
-    for (int i = 0; i < 5 && find.text('Виджеты').evaluate().isEmpty; i++) {
-      listPosition.jumpTo(listPosition.pixels + 340);
-      await settle();
-    }
     await settle();
-    await Scrollable.ensureVisible(
-      t.element(find.text('Виджеты')),
-      alignment: .05,
-    );
-    await settle();
-    await snap('Widgets51');
+    await snap('Season52');
+    await jump(find.text('Сбросить настройки студии'));
     await tap('Сбросить настройки студии');
     await settle();
     nav.pop();

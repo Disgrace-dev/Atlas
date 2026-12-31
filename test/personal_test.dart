@@ -132,11 +132,11 @@ void main() {
     await move(find.text('Оформление'), .06);
     await snap('Accent');
     expect(accentIndex.value, 2);
-    await tap(find.text('Сфера'));
+    await tap(find.text('Студия'));
     await tap(find.text('Орбиты'));
     await move(find.text('Сфера'), .04);
     await snap('Sphere');
-    await tap(find.text('Звуки'));
+    await move(find.text('Звуки'), .08);
     await tap(find.text('Crystal').first);
     await move(find.text('Звуки'), .05);
     await snap('Sounds');
@@ -144,7 +144,7 @@ void main() {
       find.bySemanticsLabel('Свой звук · Отправка сообщения'),
       findsNothing,
     );
-    await tap(find.text('Карточки'));
+    await move(find.text('Карточки'), .08);
     await tap(find.text('Мой набор'));
     await tap(
       find.descendant(
@@ -154,13 +154,16 @@ void main() {
     );
     await move(find.text('Карточки'), .05);
     await snap('Deck');
-    await tap(find.text('Чат'));
-    await tap(find.text('Подробно'));
-    await move(find.text('Системный промт'), .13);
-    await snap('Length');
+    await move(find.text('Чат'), .05);
     await tap(find.text('Океан'));
     await move(find.text('Чат'), .05);
     await snap('Style');
+    await tap(find.bySemanticsLabel('Применить студию'));
+    await wait();
+    await tap(find.text('Подробно'));
+    await move(find.text('Системный промт'), .13);
+    await snap('Length');
+
     await move(find.text('Доступы'), .25);
     await snap('AndroidLinks');
     await tap(find.bySemanticsLabel('Сохранить'));
@@ -177,7 +180,6 @@ void main() {
     );
     await snap('CustomHome');
     await tap(find.bySemanticsLabel('Настройки'));
-    await tap(find.text('Чат'));
     await tap(find.text('Кратко'));
     await t.drag(find.text('Настройки'), const Offset(0, 600));
     await wait();

@@ -192,7 +192,7 @@ void main() {
       await tap(
         find.descendant(of: access, matching: find.text('С подтверждением')),
       );
-      await tap(find.text('Готово'));
+      await tap(find.bySemanticsLabel('Готово'));
       await tap(find.bySemanticsLabel('Сохранить'));
       expect(prefs.getBool('confirm.route'), true);
       await tap(find.bySemanticsLabel('Настройки'));

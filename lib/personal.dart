@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:audioplayers/audioplayers.dart';
 
 import 'orb.dart';
-import 'live.dart';
+
 import 'suggestions.dart';
 
 const soundNames = {
@@ -62,9 +62,8 @@ class Personal {
     return f is num ? f.clamp(0, 1).toDouble() : fallback;
   }
 
-  String get colorKey =>
-      data['separate'] == true ? (dark.value ? 'nightRgb' : 'dayRgb') : 'rgb';
-  int? get rgb => data[colorKey] as int? ?? data['rgb'] as int?;
+  String get colorKey => 'rgb';
+  int? get rgb => data['rgb'] as int?;
   OrbLook get look => lookWith(index('color', 0, 4));
   OrbLook lookWith(int tint) => OrbLook(
     tint: tint,
@@ -386,11 +385,15 @@ class PersonalPanel extends StatefulWidget {
   const PersonalPanel(
     this.style, {
     super.key,
+    required this.part,
+    this.onEdit,
     required this.allowSounds,
     required this.typing,
     required this.font,
   });
   final Personal style;
+  final int part;
+  final VoidCallback? onEdit;
   final bool allowSounds;
   final int typing, font;
   @override
@@ -399,7 +402,6 @@ class PersonalPanel extends StatefulWidget {
 
 class _PersonalPanelState extends State<PersonalPanel> {
   Personal get p => widget.style;
-  int? section;
   int slot = 0;
 
   String? warning;
@@ -433,6 +435,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
 
   void change(String key, Object value) {
     setState(() => p.data[key] = value);
+    widget.onEdit?.call();
     if (key == 'gain') {
       sample?.setVolume(p.volume);
     }
@@ -508,16 +511,6 @@ class _PersonalPanelState extends State<PersonalPanel> {
       );
   Widget sphere() => Column(
     children: [
-      Center(
-        child: SizedBox.square(
-          dimension: 168,
-          child: IgnorePointer(
-            child: ExcludeSemantics(
-              child: Pulse(Phase.speaking, .8, () {}, () {}, look: p.look),
-            ),
-          ),
-        ),
-      ),
       strip('wave', 'Волны', ['Ленты', 'Прибой', 'Орбиты']),
       strip('size', 'Размер сферы', ['Меньше', 'Обычный', 'Больше'], 1),
       slider('energy', 'Интенсивность движения'),
@@ -534,6 +527,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
             Press(
               () => setState(() {
                 p.data['profile'] = i;
+                widget.onEdit?.call();
                 p.data.removeWhere((k, v) => k.startsWith('tone.'));
               }),
               Container(
@@ -566,6 +560,7 @@ class _PersonalPanelState extends State<PersonalPanel> {
       ),
       for (final id in soundNames.keys) ...[
         DropdownButton<int>(
+          icon: Mark(I.chevron_down, color: blue, size: 14),
           value: p.index('tone.$id', 7, 7),
           isDense: true,
           underline: const SizedBox(),
@@ -716,49 +711,9 @@ class _PersonalPanelState extends State<PersonalPanel> {
     ],
   );
   Widget chat() {
-    const example = 'До встречи осталось 35 минут.';
-    final words = widget.typing == 2;
-    final style = TextStyle(
-      color: ink,
-      fontSize: const [15.0, 17.0, 20.0][widget.font],
-      height: 1.45,
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            decoration: p.bubble(),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: const Text(
-              'Сколько ещё времени?',
-              style: TextStyle(color: Colors.white, fontSize: 15),
-            ),
-          ),
-        ),
-        SizedBox(height: p.gap),
-        Text(
-          'Атлас',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: blue,
-          ),
-        ),
-        if (widget.typing == 0 || MediaQuery.disableAnimationsOf(context))
-          Text(example, style: style)
-        else
-          WordAnswer(
-            example,
-            style,
-            key: ValueKey((widget.typing, p.index('pace', 1))),
-            byWord: words,
-            interval: p.interval(words),
-            budget: p.budget(words),
-            onStep: () {},
-          ),
-        const SizedBox(height: 18),
         strip('finish', 'Поверхность', ['Ровная', 'Градиент', 'Кант']),
         strip('bubble', 'Мои сообщения', ['Акцент', 'Графит', 'Океан']),
         strip('spacing', 'Интервал между сообщениями', [
@@ -774,82 +729,10 @@ class _PersonalPanelState extends State<PersonalPanel> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(top: 16, bottom: 8),
-        child: Text(
-          'Персонализация',
-          style: TextStyle(
-            color: ink,
-            fontWeight: FontWeight.w600,
-            fontSize: 18,
-          ),
-        ),
-      ),
-      for (final (i, e) in const [
-        (I.waveform, 'Сфера'),
-        (I.speaker_2, 'Звуки'),
-        (I.apps, 'Карточки'),
-        (I.text_quote, 'Чат'),
-      ].indexed) ...[
-        if (i != 0) const Divider(height: 1),
-        Semantics(
-          button: true,
-          expanded: section == i,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              sample?.stop();
-              setState(() => section = section == i ? null : i);
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Row(
-                children: [
-                  Mark(e.$1, color: blue, size: 21),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      e.$2,
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  AnimatedRotation(
-                    turns: section == i ? .5 : 0,
-                    duration: const Duration(milliseconds: 260),
-                    curve: ease,
-                    child: Mark(I.chevron_down, color: muted, size: 16),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        AnimatedSize(
-          duration: Duration(
-            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 360,
-          ),
-          alignment: Alignment.topCenter,
-          curve: Curves.easeOutCubic,
-          child: section != i
-              ? const SizedBox.shrink()
-              : Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: switch (i) {
-                    0 => sphere(),
-                    1 => sounds(),
-                    2 => shortcuts(),
-                    _ => chat(),
-                  },
-                ),
-        ),
-      ],
-    ],
-  );
+  Widget build(BuildContext context) => switch (widget.part) {
+    0 => sphere(),
+    1 => sounds(),
+    2 => shortcuts(),
+    _ => chat(),
+  };
 }

@@ -217,7 +217,7 @@ void main() {
     expect(find.byType(AccessChoice), findsNothing);
     await tester.tap(find.bySemanticsLabel('Тише'));
     await tester.pump();
-    expect(find.text('75%'), findsOneWidget);
+    expect(find.text('80%'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 220));
     await capture('Volume');
     final center = tester.getCenter(
@@ -225,7 +225,7 @@ void main() {
     );
     await tester.dragFrom(center + const Offset(47, 0), const Offset(-70, 0));
     await tester.pump();
-    expect(find.text('75%'), findsNothing);
+    expect(find.text('80%'), findsNothing);
     await tester.tap(
       find.byWidgetPredicate((w) => w is Liquid && w.toggle).first,
     );
@@ -284,7 +284,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 540));
     await capture('Access');
-    await tester.tap(find.text('Готово'));
+    await tester.tap(find.bySemanticsLabel('Готово'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await Scrollable.ensureVisible(
@@ -303,7 +303,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     await tester.pump();
-    expect(prefs.getDouble('volume'), closeTo(.75, .001));
+    expect(prefs.getDouble('volume'), closeTo(.8, .001));
     expect(find.text('Выбор функций'), findsNothing);
     expect(prefs.getString('appearance'), 'light');
     expect(dark.value, false);

@@ -233,7 +233,6 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(next:Intent){
         super.onNewIntent(next)
         setIntent(next)
-        if(::bridge.isInitialized&&next.hasExtra("shortcut"))bridge.invokeMethod("shortcut",null)
         if(::bridge.isInitialized) bridge.invokeMethod("overlay",next.action==Intent.ACTION_ASSIST)
     }
     private fun endSpeech(){
@@ -410,7 +409,6 @@ class MainActivity : FlutterActivity() {
                     "stopInbox"->{inboxVoice?.stop();inboxVoice?.shutdown();inboxVoice=null;result.success(null)}
                     "speakInbox"->inbox(result)
                     "appearance"->result.success(Windows.configure(this,call))
-                    "shortcut"->{val v=Windows.readShortcut(this,intent);intent.removeExtra("shortcut");result.success(v)}
                     "chat_txt","chat_pdf","qr_create","collage"->fileActions.pick(call.method,result,call.argument<String>("text").orEmpty())
                     "park","parking","send_position","traffic_today","screen_today","rare_apps","frequent_callers","missed_one","cinema","old_captures","home_note","charge_watch"->Desk.queue.execute{
                         val text=runCatching{PhoneKit.action(this,call)}.getOrElse{"Не удалось выполнить действие. Проверьте разрешения Android."}

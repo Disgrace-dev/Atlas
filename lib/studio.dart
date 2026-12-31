@@ -12,15 +12,6 @@ import 'orb.dart';
 import 'personal.dart';
 import 'live.dart';
 
-const palettes = <String, List<int>>{
-  'Glacier': [0xff238bea, 0xffb7e9ff],
-  'Midnight': [0xff3458d9, 0xff637da7],
-  'Solar': [0xffea631a, 0xffffbf49],
-  'Arctic': [0xff439ac9, 0xffecfbff],
-  'Titanium': [0xff707e8e, 0xffd0d5df],
-  'Ocean': [0xff008bb5, 0xff20d8d1],
-  'Crimson': [0xffd22550, 0xfffe8096],
-};
 const modes = [
   'Классика',
   'Плазма',
@@ -33,22 +24,15 @@ const modes = [
 const bridge = MethodChannel('jarvis/actions');
 Future<void> applyAppearance(Personal p, {bool audible = true}) async {
   customColor.value = p.rgb == null ? null : Color(p.rgb!);
-  trueBlack.value = p.data['black'] == true;
+  transparency.value = p.fraction('transparency', 0);
 
   accentIndex.value = p.look.tint;
   try {
     final v = await bridge.invokeMethod<int>('appearance', {
       'auto': p.data['autoColor'] == true,
-      'blur': (p.fraction('blur', .4) * 75).round(),
-      'opacity': p.fraction('glass', .92),
-      'widget': p.fraction('widget', .84),
-      'tone': p.rgb ?? accentFills[p.look.tint].toARGB32(),
-      'shortcuts': p.data['shortcuts'] ?? [0, 1, 2, 3],
-      'mini': p.index('mini'),
       'sound': p.tone('job'),
       'soundOn': audible && p.enabled('job'),
       'gain': p.volume,
-      'island': p.data['island'] == true,
     });
     if (v != null && v != 0 && p.data['autoColor'] == true) {
       customColor.value = Color(v);
@@ -56,9 +40,56 @@ Future<void> applyAppearance(Personal p, {bool audible = true}) async {
   } catch (_) {}
 }
 
+Future<bool?> openStudio(
+  BuildContext c,
+  Personal p, {
+  required bool allowSounds,
+  required int typing,
+  required int font,
+}) {
+  final reduced = MediaQuery.disableAnimationsOf(c);
+  return Navigator.of(c).push<bool>(
+    PageRouteBuilder(
+      transitionDuration: Duration(milliseconds: reduced ? 0 : 430),
+      reverseTransitionDuration: Duration(milliseconds: reduced ? 0 : 290),
+      pageBuilder: (_, _, _) =>
+          Studio(p, allowSounds: allowSounds, typing: typing, font: font),
+      transitionsBuilder: (_, a, _, child) {
+        final t = CurvedAnimation(
+          parent: a,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInOutCubic,
+        );
+        return FadeTransition(
+          opacity: t,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0, .14),
+              end: Offset.zero,
+            ).animate(t),
+            child: ScaleTransition(
+              scale: Tween(begin: .94, end: 1.0).animate(t),
+              alignment: Alignment.bottomCenter,
+              child: child,
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class Studio extends StatefulWidget {
-  const Studio(this.style, {super.key});
+  const Studio(
+    this.style, {
+    super.key,
+    this.allowSounds = true,
+    this.typing = 1,
+    this.font = 1,
+  });
   final Personal style;
+  final bool allowSounds;
+  final int typing, font;
   @override
   State<Studio> createState() => _Studio();
 }
@@ -80,23 +111,37 @@ class _Studio extends State<Studio> {
   @override
   void initState() {
     super.initState();
+    scroll.addListener(track);
     updateHex();
   }
 
   @override
   void dispose() {
+    scroll.dispose();
     hex.dispose();
     super.dispose();
   }
 
   void change(String k, dynamic v) => setState(() {
     p.data[k] = v;
-    if (k == 'separate') updateHex();
+    current =
+        const {
+          'scene',
+          'wall',
+          'season',
+          'density',
+          'holidays',
+          'transparency',
+          'backdrop',
+        }.contains(k)
+        ? 1
+        : 0;
   });
   void setColor(int n, {bool field = true}) {
     setState(() {
       p.data[channel == 0 ? p.colorKey : 'secondary'] = 0xff000000 | n;
       p.data['autoColor'] = false;
+      current = 0;
       if (field) updateHex();
     });
   }
@@ -142,11 +187,7 @@ class _Studio extends State<Studio> {
       Expanded(
         child: Text(t, style: TextStyle(color: ink)),
       ),
-      Liquid(
-        (p.data[k] ?? k.startsWith('day.')) == true ? 1 : 0,
-        (v) => change(k, v > .5),
-        toggle: true,
-      ),
+      Liquid(p.data[k] == true ? 1 : 0, (v) => change(k, v > .5), toggle: true),
     ],
   );
   Widget slider(String k, String t, double f) => Column(
@@ -175,6 +216,7 @@ class _Studio extends State<Studio> {
       if (bytes.length > 1600000) throw const FormatException();
       if (mounted) {
         setState(() {
+          current = 1;
           p.data['backdrop'] = base64Encode(bytes);
           p.data['scene'] = 2;
           error = null;
@@ -185,272 +227,378 @@ class _Studio extends State<Studio> {
     }
   }
 
+  final scroll = ScrollController();
+  final zones = List.generate(5, (_) => GlobalKey());
+  final viewport = GlobalKey();
+  int current = 0, generation = 0;
+  void track() {
+    final view = viewport.currentContext?.findRenderObject() as RenderBox?;
+    if (view == null || !view.hasSize) return;
+    final y = view.localToGlobal(Offset.zero).dy + view.size.height * .19;
+    var next = 0;
+    for (final (i, k) in zones.indexed) {
+      final box = k.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null &&
+          box.hasSize &&
+          box.localToGlobal(Offset.zero).dy <= y) {
+        next = i;
+      }
+    }
+    if (scroll.hasClients && scroll.position.extentAfter <= 2) next = 4;
+    if (current != next && mounted) setState(() => current = next);
+  }
+
+  Widget area(int index, String title, List<Widget> children) => Container(
+    key: zones[index],
+    margin: const EdgeInsets.only(bottom: 14),
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+    decoration: surfaceStyle(24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            color: ink,
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...children,
+      ],
+    ),
+  );
+  Widget panel(int i) => PersonalPanel(
+    p,
+    key: ValueKey((generation, i)),
+    part: i,
+    typing: widget.typing,
+    font: widget.font,
+    allowSounds: widget.allowSounds,
+    onEdit: () {
+      if (mounted) {
+        setState(() {
+          current = const [0, 4, 3, 2][i];
+        });
+      }
+    },
+  );
+  Widget preview() {
+    final tint = p.look.primary ?? accentFills[p.look.tint];
+    if (current == 0) {
+      return Center(
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: Pulse(
+            [
+              Phase.idle,
+              Phase.listening,
+              Phase.thinking,
+              Phase.speaking,
+            ][phase],
+            .8,
+            () => setState(() => phase = (phase + 1) % 4),
+            () {},
+            look: p.look,
+          ),
+        ),
+      );
+    }
+    Widget sample(Widget child) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: panelColor(tile, p.fraction('transparency', 0)),
+        border: Border.all(color: ink.withValues(alpha: .09)),
+      ),
+      child: child,
+    );
+    final content = switch (current) {
+      2 => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: p.bubble(),
+              child: const Text(
+                'Мои планы',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          ),
+          SizedBox(height: p.gap),
+          studioReply(p, widget.font, widget.typing),
+        ],
+      ),
+      3 => Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        alignment: WrapAlignment.center,
+        children: [
+          for (final v in p.home(0))
+            sample(Text(v.$2, style: TextStyle(color: ink, fontSize: 12))),
+        ],
+      ),
+      4 => sample(
+        Row(
+          children: [
+            Mark(I.speaker_2, size: 24, color: blue),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                profiles[p.index('profile', 0, 6)],
+                style: TextStyle(color: ink, fontWeight: FontWeight.w600),
+              ),
+            ),
+            for (int i = 1; i <= 16; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 3,
+                height: 9 + 18 * math.sin(i * 1.1).abs(),
+                margin: const EdgeInsets.only(left: 3),
+                decoration: BoxDecoration(
+                  color: i <= p.volume * 16
+                      ? blue
+                      : muted.withValues(alpha: .28),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+          ],
+        ),
+      ),
+      _ => sample(
+        Row(
+          children: [
+            Mark(I.add, color: blue, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Спросите Атласа',
+                style: TextStyle(color: ink, fontSize: 15),
+              ),
+            ),
+            Mark(I.mic_fill, color: blue, size: 22),
+          ],
+        ),
+      ),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(25),
+        child: BackdropScene(
+          style: p,
+          mini: false,
+          decoration: chatBackdrop(p, tint),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Center(child: SingleChildScrollView(child: content)),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final custom = (p.data['palettes'] as List? ?? []).cast<List>();
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       backgroundColor: paper,
       body: SafeArea(
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
               child: Row(
                 children: [
-                  IconButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    icon: Mark(I.close, color: muted, size: 21),
+                  iconTap(
+                    'Закрыть студию',
+                    I.close,
+                    () => Navigator.pop(context, false),
+                    circle: true,
                   ),
                   Expanded(
                     child: Text(
                       'Студия',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 19,
+                        fontSize: 20,
                         fontWeight: FontWeight.w700,
                         color: ink,
                       ),
                     ),
                   ),
-                  IconButton(
-                    onPressed: () {
-                      widget.style.data
-                        ..clear()
-                        ..addAll(p.data);
-                      Navigator.pop(context, true);
-                    },
-                    icon: Mark(I.done, color: blue, size: 24),
-                  ),
+                  doneCircle(() {
+                    widget.style.data
+                      ..clear()
+                      ..addAll(p.data);
+                    Navigator.pop(context, true);
+                  }, label: 'Применить студию'),
                 ],
               ),
             ),
-            if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
-                MediaQuery.sizeOf(context).height > 520)
+            if (!keyboard && MediaQuery.sizeOf(context).height > 460)
               SizedBox(
-                height: math.min(183, MediaQuery.sizeOf(context).height * .22),
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: Pulse(
-                    [
-                      Phase.idle,
-                      Phase.listening,
-                      Phase.thinking,
-                      Phase.speaking,
-                    ][phase],
-                    .8,
-                    () => setState(() => phase = (phase + 1) % 4),
-                    () {},
-                    look: p.look,
+                height: math.min(
+                  182.0,
+                  MediaQuery.sizeOf(context).height * .21,
+                ),
+                child: AnimatedSwitcher(
+                  duration: Duration(milliseconds: reduce ? 0 : 350),
+                  reverseDuration: const Duration(milliseconds: 170),
+                  switchInCurve: ease,
+                  transitionBuilder: (w, a) => FadeTransition(
+                    opacity: a,
+                    child: ScaleTransition(
+                      scale: Tween(begin: .94, end: 1.0).animate(a),
+                      child: w,
+                    ),
                   ),
+                  child: KeyedSubtree(key: ValueKey(current), child: preview()),
                 ),
               ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(22, 0, 22, 44),
-                physics: const BouncingScrollPhysics(),
-                children: [
-                  Text(
-                    'Коснитесь сферы для смены состояния',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: muted, fontSize: 13),
-                  ),
-                  heading('Материал сферы'),
-                  choice('material', modes),
-                  slider('glow', 'Свечение', .55),
-                  slider('speed', 'Скорость потоков', .55),
-                  sw('waveMode', 'Превращать в волну при разговоре'),
-                  sw('noOrb', 'Скрыть сферу в чате'),
-                  heading('Палитра'),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+              key: viewport,
+              child: EdgeFade(
+                SingleChildScrollView(
+                  controller: scroll,
+                  physics: const BouncingScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final (i, e) in [
-                        ...palettes.entries,
-                        ...custom.indexed.map(
-                          (v) => MapEntry('Моя ${v.$1 + 1}', v.$2.cast<int>()),
-                        ),
-                      ].indexed)
-                        Press(
-                          () => setState(() {
-                            p.data[p.colorKey] = e.value.first;
-                            p.data['secondary'] = e.value.last;
-                            p.data['autoColor'] = false;
+                      area(0, 'Сфера', [
+                        choice('material', modes),
+                        slider('glow', 'Свечение', .55),
+                        slider('speed', 'Скорость потоков', .55),
+                        sw('waveMode', 'Превращать в волну при разговоре'),
+                        sw('noOrb', 'Скрыть сферу в чате'),
+                        panel(0),
+                        heading('Цвет сферы'),
+                        OptionStrip(
+                          'Цвет',
+                          ['Акцент', 'Перелив'],
+                          channel,
+                          (v) => setState(() {
+                            channel = v;
                             updateHex();
                           }),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 13,
-                              vertical: 10,
+                        ),
+                        Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: color,
+                                shape: BoxShape.circle,
+                              ),
                             ),
-                            decoration: surfaceStyle(24),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 21,
-                                  height: 21,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    gradient: LinearGradient(
-                                      colors: e.value.map(Color.new).toList(),
-                                    ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: TextField(
+                                controller: hex,
+                                style: TextStyle(color: ink),
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(
+                                    RegExp('[0-9a-fA-F]'),
                                   ),
+                                  LengthLimitingTextInputFormatter(6),
+                                ],
+                                decoration: const InputDecoration(
+                                  prefixText: '# ',
+                                  labelText: 'HEX',
                                 ),
-                                const SizedBox(width: 7),
-                                Text(e.key, style: TextStyle(color: ink)),
-                                if (i >= palettes.length)
-                                  GestureDetector(
-                                    onTap: () => change(
-                                      'palettes',
-                                      custom.toList()
-                                        ..removeAt(i - palettes.length),
-                                    ),
-                                    child: Mark(
-                                      I.close,
-                                      size: 18,
-                                      color: muted,
-                                    ),
-                                  ),
-                              ],
+                                onChanged: (v) {
+                                  if (v.length == 6) {
+                                    setColor(
+                                      int.parse(v, radix: 16),
+                                      field: false,
+                                    );
+                                  }
+                                },
+                              ),
                             ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  OptionStrip(
-                    'Цвет',
-                    ['Акцент', 'Перелив'],
-                    channel,
-                    (v) => setState(() {
-                      channel = v;
-                      updateHex();
-                    }),
-                  ),
-                  Row(
-                    children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: TextField(
-                          controller: hex,
-                          style: TextStyle(color: ink),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp('[0-9a-fA-F]'),
-                            ),
-                            LengthLimitingTextInputFormatter(6),
                           ],
-                          decoration: const InputDecoration(
-                            prefixText: '# ',
-                            labelText: 'HEX',
+                        ),
+                        const SizedBox(height: 14),
+                        Spectrum(color, (v) => setColor(v.toARGB32())),
+                        sw('autoColor', 'Акцент из обоев Android'),
+                      ]),
+                      area(1, 'Фон', [
+                        choice('scene', ['Обычный', 'В движении', 'Снимок']),
+                        if (p.index('scene') == 0)
+                          OptionStrip(
+                            'Фон чата',
+                            const ['Сияние', 'Чистый', 'Закат'],
+                            p.index('wall'),
+                            (v) => change('wall', v),
                           ),
-                          onChanged: (v) {
-                            if (v.length == 6) {
-                              setColor(int.parse(v, radix: 16), field: false);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Spectrum(color, (v) => setColor(v.toARGB32())),
-                  const SizedBox(height: 8),
-                  StudioButton(
-                    onPressed: custom.length >= 12
-                        ? null
-                        : () => change('palettes', [
-                            ...custom,
-                            [
-                              p.rgb ?? accentFills[p.look.tint].toARGB32(),
-                              p.data['secondary'] ?? 0xff98e8ff,
+                        if (p.index('scene') == 2 || p.data['backdrop'] != null)
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              StudioButton(
+                                onPressed: photo,
+                                child: const Text('Выбрать снимок'),
+                              ),
+                              if (p.data['backdrop'] != null)
+                                StudioButton(
+                                  onPressed: () => setState(() {
+                                    p.data.remove('backdrop');
+                                    p.data['scene'] = 0;
+                                  }),
+                                  child: const Text('Удалить'),
+                                ),
                             ],
-                          ]),
-                    child: const Text('Сохранить палитру'),
-                  ),
-                  sw('autoColor', 'Акцент из обоев Android'),
-                  sw('black', 'AMOLED в тёмной теме'),
-                  sw('separate', 'Разные акценты для дня и ночи'),
-                  Text(
-                    dark.value
-                        ? 'Сейчас настраивается тёмная тема'
-                        : 'Сейчас настраивается светлая тема',
-                    style: TextStyle(color: muted, fontSize: 13),
-                  ),
-                  heading('Фон'),
-                  choice('scene', ['Обычный', 'В движении', 'Снимок']),
-                  Wrap(
-                    spacing: 6,
-                    children: [
+                          ),
+                        if (error != null)
+                          Text(error!, style: TextStyle(color: muted)),
+                        const SizedBox(height: 14),
+                        slider('transparency', 'Прозрачность объектов', 0),
+                        heading('Календарные темы'),
+                        choice('season', seasonNames),
+                        sw('holidays', 'Оформление в праздники'),
+                        if (p.index('season', 0, 5) != 0 ||
+                            p.data['holidays'] == true)
+                          slider('density', 'Количество частиц', .45),
+                      ]),
+                      area(2, 'Чат', [panel(3)]),
+                      area(3, 'Карточки', [panel(2)]),
+                      area(4, 'Звуки', [panel(1)]),
                       StudioButton(
-                        onPressed: photo,
-                        child: const Text('Выбрать снимок'),
+                        onPressed: () {
+                          setState(() {
+                            generation++;
+                            p.data.removeWhere(
+                              (k, v) =>
+                                  studioKeys.contains(k) ||
+                                  k.startsWith('tone.') ||
+                                  k.startsWith('on.'),
+                            );
+                            channel = 0;
+                            phase = 0;
+                            error = null;
+                            updateHex();
+                          });
+                          scroll.animateTo(
+                            0,
+                            duration: const Duration(milliseconds: 480),
+                            curve: ease,
+                          );
+                        },
+                        child: const Text('Сбросить настройки студии'),
                       ),
-                      if (p.data['backdrop'] != null)
-                        StudioButton(
-                          onPressed: () => setState(() {
-                            p.data.remove('backdrop');
-                            p.data['scene'] = 0;
-                          }),
-                          child: const Text('Удалить'),
-                        ),
                     ],
                   ),
-                  if (error != null)
-                    Text(error!, style: TextStyle(color: muted)),
-                  if (p.data['backdrop'] != null)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(19),
-                      child: Image.memory(
-                        base64Decode(p.data['backdrop']),
-                        height: 90,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                  heading('Календарные темы'),
-                  choice('season', seasonNames),
-                  sw('holidays', 'Оформление в праздники'),
-                  if (p.data['holidays'] == true) ...[
-                    for (final h in festivals.keys) sw('day.$h', h),
-                  ],
-                  slider('density', 'Количество частиц', .45),
-                  StudioSample(p),
-                  heading('Мини-окно'),
-                  choice('mini', ['Обычное', 'Без подсказок', 'Только голос']),
-                  slider('glass', 'Непрозрачность', .92),
-                  slider('blur', 'Размытие', .4),
-                  StudioSample(p, mini: true),
-                  Text(
-                    'Размытие других приложений зависит от устройства.',
-                    style: TextStyle(fontSize: 13, color: muted),
-                  ),
-                  sw('island', 'Компактный голосовой диалог'),
-                  heading('Виджеты'),
-                  slider('widget', 'Непрозрачность фона', .84),
-                  WidgetPanel(p, (items) => change('shortcuts', items)),
-                  const SizedBox(height: 28),
-                  StudioButton(
-                    onPressed: () => setState(() {
-                      p.data.removeWhere((k, v) => studioKeys.contains(k));
-                      channel = 0;
-                      phase = 0;
-                      error = null;
-                      updateHex();
-                    }),
-                    child: const Text("Сбросить настройки студии"),
-                  ),
-                  if (error != null)
-                    Text(error!, style: TextStyle(color: muted)),
-                ],
+                ),
               ),
             ),
           ],
@@ -493,10 +641,7 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final p = widget.style;
     final mode = p.index('scene');
-    final animate =
-        mode == 1 &&
-        !MediaQuery.disableAnimationsOf(context) &&
-        !(dark.value && trueBlack.value);
+    final animate = mode == 1 && !MediaQuery.disableAnimationsOf(context);
     if (animate != clock.isAnimating) {
       if (animate) {
         clock.repeat();
@@ -508,8 +653,6 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
       cached = p.data['backdrop'];
       bytes = cached == null ? null : base64Decode(cached!);
     }
-    final amoled = dark.value && trueBlack.value;
-    final blur = p.fraction('blur', .4) * 14;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -517,44 +660,36 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
           animation: clock,
           builder: (_, child) {
             final angle = clock.value * math.pi * 2;
-            return Opacity(
-              opacity: widget.mini ? .3 + .7 * p.fraction('glass', .92) : 1,
-              child: DecoratedBox(
-                decoration: amoled
-                    ? const BoxDecoration(color: Colors.black)
-                    : !animate
-                    ? widget.decoration
-                    : BoxDecoration(
-                        gradient: RadialGradient(
-                          center: Alignment(
-                            math.cos(angle) * .78,
-                            math.sin(angle) * .74,
-                          ),
-                          radius: 1.28,
-                          colors: [
-                            Color.lerp(paper, accentGlow, .42)!,
-                            paper,
-                            Color.lerp(
-                              paper,
-                              p.look.secondary ?? accentGlow,
-                              .20,
-                            )!,
-                          ],
+            return DecoratedBox(
+              decoration: !animate
+                  ? widget.decoration
+                  : BoxDecoration(
+                      gradient: RadialGradient(
+                        center: Alignment(
+                          math.cos(angle) * .78,
+                          math.sin(angle) * .74,
                         ),
+                        radius: 1.28,
+                        colors: [
+                          Color.lerp(paper, accentGlow, .42)!,
+                          paper,
+                          Color.lerp(
+                            paper,
+                            p.look.secondary ?? accentGlow,
+                            .20,
+                          )!,
+                        ],
                       ),
-                child: child,
-              ),
+                    ),
+              child: child,
             );
           },
-          child: mode == 2 && !amoled && bytes != null
-              ? ImageFiltered(
-                  imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-                  child: Image.memory(
-                    bytes!,
-                    fit: BoxFit.cover,
-                    color: paper.withValues(alpha: .62),
-                    colorBlendMode: BlendMode.srcOver,
-                  ),
+          child: mode == 2 && bytes != null
+              ? Image.memory(
+                  bytes!,
+                  fit: BoxFit.cover,
+                  color: paper.withValues(alpha: .62),
+                  colorBlendMode: BlendMode.srcOver,
                 )
               : null,
         ),
@@ -640,39 +775,33 @@ class StudioButton extends StatelessWidget {
 }
 
 const seasonNames = ['Выкл', 'По сезону', 'Зима', 'Весна', 'Лето', 'Осень'];
-const festivals = {
-  'Новый год': 0,
-  '14 февраля': 1,
-  '8 марта': 2,
-  'Хэллоуин': 3,
-};
-final studioKeys = {
-  'font',
+const studioKeys = {
   'rgb',
-  'separate',
-  'nightRgb',
-  'dayRgb',
   'secondary',
   'autoColor',
-  'black',
   'material',
   'glow',
   'speed',
   'waveMode',
   'noOrb',
-  'palettes',
   'scene',
   'backdrop',
-  'mini',
-  'glass',
-  'blur',
-  'island',
-  'widget',
-  'shortcuts',
   'season',
   'density',
   'holidays',
-  for (final h in festivals.keys) 'day.$h',
+  'transparency',
+  'profile',
+  'gain',
+  'wave',
+  'size',
+  'energy',
+  'fixed',
+  'cards',
+  'finish',
+  'bubble',
+  'spacing',
+  'pace',
+  'wall',
 };
 int? themeFor(Personal p, DateTime d) {
   if (p.data['holidays'] == true) {
@@ -686,7 +815,7 @@ int? themeFor(Personal p, DateTime d) {
         : n == 1031
         ? 3
         : null;
-    if (h != null && p.data['day.${festivals.keys.elementAt(h)}'] != false) {
+    if (h != null) {
       return 4 + h;
     }
   }
@@ -732,7 +861,7 @@ class _Festive extends State<Festive> with SingleTickerProviderStateMixin {
           painter: _Falling(
             clock,
             kind,
-            (10 + widget.p.fraction('density', .45) * 54).round(),
+            (widget.p.fraction('density', .45) * 72).round(),
           ),
         ),
       ),
@@ -774,23 +903,70 @@ class _Falling extends CustomPainter {
     paint.shader = null;
     final rand = math.Random(268);
     for (int i = 0; i < count; i++) {
-      final a = clock.value * math.pi * 2 + i;
-      final x = rand.nextDouble() * s.width + math.sin(a) * 14,
-          y =
-              ((rand.nextDouble() + clock.value * (1 + i % 2)) % 1) *
-                  (s.height + 24) -
-              12;
+      final depth = rand.nextDouble(), seed = rand.nextDouble() * 2 * math.pi;
+      final angle = clock.value * math.pi * 2;
+      final a = angle + seed;
+      final x =
+          rand.nextDouble() * s.width + math.sin(a) * 18 + math.cos(a * 2) * 4;
+      final y =
+          ((rand.nextDouble() + clock.value * (1 + i % 2)) % 1) *
+              (s.height + 34) -
+          17;
+      final r = 2.2 + depth * 5.7;
+      final light = Color.lerp(color, Colors.white, rand.nextDouble() * .65)!;
+      final tint = kind == 3
+          ? [
+              const Color(0xffed7037),
+              const Color(0xffffb53d),
+              const Color(0xffd95337),
+            ][i % 3]
+          : kind == 4 && i.isEven
+          ? const Color(0xffffd675)
+          : light;
       c.save();
       c.translate(x, y);
-      c.rotate(a);
-      final r = rand.nextDouble() * 4 + 2;
-      paint.color = (kind == 4 && i.isEven ? const Color(0xffffb842) : color)
-          .withValues(alpha: .48);
-      if (kind == 0 || kind == 4) {
-        paint.strokeWidth = 1.2;
-        for (var j = 0; j < 3; j++) {
-          c.rotate(math.pi / 3);
-          c.drawLine(Offset(-r, 0), Offset(r, 0), paint);
+      c.rotate(seed + math.sin(a) * .95);
+      final alpha = (.2 + depth * .57) * (.8 + .19 * math.cos(3 * a));
+      paint
+        ..style = PaintingStyle.fill
+        ..shader = null
+        ..color = tint.withValues(alpha: alpha);
+      if (kind == 0 || kind == 4 || kind == 2) {
+        final halo = Paint()
+          ..shader = ui.Gradient.radial(Offset.zero, 2.4 * r, [
+            tint.withValues(alpha: alpha * .5),
+            tint.withValues(alpha: 0),
+          ]);
+        c.drawCircle(Offset.zero, 2.4 * r, halo);
+        if (i % 3 == 0) {
+          paint
+            ..strokeWidth = .85
+            ..strokeCap = StrokeCap.round;
+          for (int k = 0; k < 6; k++) {
+            c.rotate(math.pi / 3);
+            c.drawLine(Offset.zero, Offset(0, r), paint);
+            for (final dx in [-1, 1]) {
+              c.drawLine(
+                Offset(0, r * .56),
+                Offset(dx * r * .22, r * .76),
+                paint,
+              );
+            }
+          }
+        } else if (i.isEven) {
+          final star = Path()..moveTo(0, -r);
+          for (int j = 0; j < 4; j++) {
+            final b = j * math.pi / 2;
+            star.quadraticBezierTo(
+              r * .12 * (math.cos(b) + math.sin(b)),
+              r * .12 * (math.sin(b) - math.cos(b)),
+              r * math.cos(b),
+              r * math.sin(b),
+            );
+          }
+          c.drawPath(star, paint);
+        } else {
+          c.drawCircle(Offset.zero, r * .32, paint);
         }
       } else if (kind == 5) {
         c.drawPath(
@@ -801,25 +977,49 @@ class _Falling extends CustomPainter {
           paint,
         );
       } else if (kind == 1 || kind == 6) {
+        final petal = Path()
+          ..moveTo(0, 0)
+          ..cubicTo(-r * .95, -r * .82, -r * .15, -r * 1.22, 0, -r * .82)
+          ..cubicTo(.18 * r, -r * 1.22, .92 * r, -r * .82, 0, 0);
         for (int j = 0; j < 5; j++) {
-          c.rotate(2 * math.pi / 5);
-          c.drawCircle(Offset(0, r * .6), r * .42, paint);
+          c.rotate(math.pi * .4);
+          c.drawPath(petal, paint);
         }
-      } else if (kind == 3) {
-        c.drawPath(
-          Path()
-            ..moveTo(0, -r)
-            ..quadraticBezierTo(r, 0, 0, r)
-            ..quadraticBezierTo(-r, 0, 0, -r),
-          paint,
+        c.drawCircle(
+          Offset.zero,
+          r * .19,
+          paint..color = Color(0xffffce64).withValues(alpha: alpha),
         );
+      } else if (kind == 3) {
+        c.scale(.75 + .25 * math.sin(a * 2), 1);
+        final leaf = Path()
+          ..moveTo(0, -r * 1.4)
+          ..quadraticBezierTo(1.45 * r, 0, 0, r)
+          ..quadraticBezierTo(-1.22 * r, 0, 0, -r * 1.4);
+        paint.shader = ui.Gradient.linear(Offset(-r, 0), Offset(r, 0), [
+          tint.withValues(alpha: alpha),
+          const Color(0xffffcf63).withValues(alpha: alpha),
+        ]);
+        c.drawPath(leaf, paint);
+        paint
+          ..shader = null
+          ..strokeWidth = .8
+          ..color = tint.withValues(alpha: alpha);
+        c.drawLine(Offset(0, -r), Offset(0, r * 1.5), paint);
       } else {
-        c.drawCircle(Offset.zero, r * .76, paint);
-        if (kind == 7) {
-          paint.color = paper;
-          c.drawCircle(Offset(-r * .3, 0), r * .15, paint);
-          c.drawCircle(Offset(r * .3, 0), r * .15, paint);
+        for (int j = -1; j <= 1; j++) {
+          c.drawOval(
+            Rect.fromCenter(
+              center: Offset(j * r * .42, 0),
+              width: r,
+              height: r * 1.52,
+            ),
+            paint,
+          );
         }
+        paint.color = paper;
+        c.drawCircle(Offset(-r * .32, 0), r * .13, paint);
+        c.drawCircle(Offset(r * .32, 0), r * .13, paint);
       }
       c.restore();
     }
@@ -835,6 +1035,7 @@ class Spectrum extends StatefulWidget {
 }
 
 class _Spectrum extends State<Spectrum> {
+  bool tracking = false;
   late HSVColor hsv = HSVColor.fromColor(widget.color);
   @override
   void didUpdateWidget(Spectrum old) {
@@ -868,8 +1069,14 @@ class _Spectrum extends State<Spectrum> {
               ),
         },
         child: Listener(
-          onPointerDown: (d) => move(d.localPosition),
+          onPointerDown: (d) {
+            tracking = true;
+            move(d.localPosition);
+          },
           onPointerMove: (d) => move(d.localPosition),
+          onPointerUp: (_) => tracking = false,
+          onPointerCancel: (_) => tracking = false,
+
           child: ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(
@@ -907,7 +1114,14 @@ class _Spectrum extends State<Spectrum> {
                         ),
                       ),
                     ),
-                  Positioned(
+                  AnimatedPositioned(
+                    duration: Duration(
+                      milliseconds:
+                          tracking || MediaQuery.disableAnimationsOf(context)
+                          ? 0
+                          : 330,
+                    ),
+                    curve: ease,
                     left: (w - 24) * (hue ? hsv.hue / 360 : hsv.saturation),
                     top: (h - 24) * (hue ? 0.5 : 1 - hsv.value),
                     child: Container(
@@ -936,185 +1150,48 @@ class _Spectrum extends State<Spectrum> {
       Column(children: [area(false), const SizedBox(height: 10), area(true)]);
 }
 
-class StudioSample extends StatelessWidget {
-  const StudioSample(this.p, {super.key, this.mini = false});
-  final Personal p;
-  final bool mini;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 12),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: SizedBox(
-        height: 152,
-        child: BackdropScene(
-          style: p,
-          mini: false,
-          decoration: surfaceStyle(24),
-          child: Center(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(
-                  sigmaX: mini ? p.fraction('blur', .4) * 14 : 0,
-                  sigmaY: mini ? p.fraction('blur', .4) * 14 : 0,
-                ),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  margin: const EdgeInsets.all(14),
-                  padding: const EdgeInsets.all(14),
-                  decoration: surfaceStyle(
-                    22,
-                    paper.withValues(
-                      alpha: mini ? p.fraction('glass', .92) : .64,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Mark(I.mic_fill, color: p.look.primary ?? blue, size: 26),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          !mini
-                              ? 'Какой сегодня день?'
-                              : [
-                                  'Слушаю · спросите о планах',
-                                  'Слушаю…',
-                                  'Только голос',
-                                ][p.index('mini')],
-                          style: TextStyle(
-                            color: ink,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class WidgetPanel extends StatefulWidget {
-  const WidgetPanel(this.p, this.change, {super.key});
-  final Personal p;
-  final ValueChanged<List<int>> change;
-  @override
-  State<WidgetPanel> createState() => _WidgetPanel();
-}
-
-class _WidgetPanel extends State<WidgetPanel> {
-  int slot = 0;
-  static const names = [
-    'Голос',
-    'Планы',
-    'Память',
-    'Камера',
-    'Галерея',
-    'Файл',
-    'Агент',
-  ];
-  static const icons = [
-    I.mic_fill,
-    I.calendar,
-    I.memory,
-    I.camera,
-    I.photo,
-    I.file,
-    I.bolt,
-  ];
-  @override
-  Widget build(BuildContext context) {
-    final list = List<int>.from(widget.p.data['shortcuts'] ?? [0, 1, 2, 3]);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          decoration: surfaceStyle(
-            24,
-            const Color(0xff101e2e)
-                .withValues(alpha: widget.p.fraction('widget', .84)),
-          ),
-          padding: const EdgeInsets.all(8),
-          child: Row(
-            children: [
-              for (final (i, n) in list.indexed)
-                Expanded(
-                  child: Press(
-                    () => setState(() => slot = i),
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
-                        color: i == slot
-                            ? widget.p.look.primary ?? cobalt
-                            : Colors.transparent,
-                      ),
-                      child: Column(
-                        children: [
-                          Mark(icons[n], size: 24, color: Colors.white),
-                          const SizedBox(height: 6),
-                          FittedBox(
-                            child: Text(
-                              names[n],
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Кнопка ${slot + 1} · выберите действие',
-          style: TextStyle(color: muted),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final (i, t) in names.indexed)
-              Press(
-                () {
-                  final prev = list.indexOf(i);
-                  if (prev >= 0) list[prev] = list[slot];
-                  list[slot] = i;
-                  widget.change(list);
-                },
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 11,
-                  ),
-                  decoration: surfaceStyle(
-                    22,
-                    list[slot] == i ? cobalt : muted.withValues(alpha: .1),
-                  ),
-                  child: Text(
-                    t,
-                    style: TextStyle(
-                      color: list[slot] == i ? Colors.white : ink,
-                    ),
-                  ),
-                ),
-              ),
+BoxDecoration chatBackdrop(Personal p, Color accent) => BoxDecoration(
+  gradient: LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: p.index('wall') == 1
+        ? [paper, paper, paper, paper]
+        : p.index('wall') == 2
+        ? [
+            paper,
+            Color.lerp(paper, const Color(0xffe68267), .19)!,
+            Color.lerp(paper, const Color(0xffefb264), .14)!,
+            paper,
+          ]
+        : dark.value
+        ? [
+            const Color(0xff0c151f),
+            Color.lerp(paper, accent, .19)!,
+            paper,
+            const Color(0xff101c2a),
+          ]
+        : [
+            const Color(0xfffbfdff),
+            Color.lerp(Colors.white, accent, .11)!,
+            paper,
+            const Color(0xffeef3fa),
           ],
-        ),
-      ],
-    );
-  }
+    stops: const [0, .32, .71, 1],
+  ),
+);
+Widget studioReply(Personal p, int font, int typing) {
+  const example = 'Встреча в 15:00';
+  final style = TextStyle(color: ink, fontSize: [15.0, 17.0, 20.0][font]);
+  final words = typing == 2;
+  return typing == 0
+      ? Text(example, style: style)
+      : WordAnswer(
+          example,
+          style,
+          key: ValueKey(p.index('pace', 1)),
+          byWord: words,
+          interval: p.interval(words),
+          budget: p.budget(words),
+          onStep: () {},
+        );
 }

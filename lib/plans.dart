@@ -952,7 +952,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
   }
 
   int kind = -1;
-  bool forward = true;
+
   int recurrence = 0, priority = 1;
   static const repeats = [
     'Один раз',
@@ -992,7 +992,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     FocusScope.of(context).unfocus();
     setState(() {
       resetForm();
-      if (i != kind) forward = i > kind;
+
       kind = i;
       if (i == 5) steps.add(TextEditingController());
     });
@@ -1616,25 +1616,33 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     ];
   }
 
-  Widget pageSlide(Key key, Widget child) => ClipRect(
+  Widget pageSlide(Key key, Widget child, {bool detail = false}) => ClipRect(
     child: AnimatedSwitcher(
       duration: Duration(
-        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 330,
+        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340,
       ),
-      transitionBuilder: (child, animation) => AnimatedBuilder(
-        animation: animation,
+      reverseDuration: const Duration(milliseconds: 155),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInQuad,
+      transitionBuilder: (child, a) => AnimatedBuilder(
+        animation: a,
         child: child,
-        builder: (_, content) {
-          final leaving = animation.status == AnimationStatus.reverse;
-          final t = leaving ? 1 - animation.value : animation.value;
-          final progress = Curves.easeOutCubic.transform(t);
-          final offset =
-              (forward ? 1.0 : -1.0) * (leaving ? -progress : 1 - progress);
+        builder: (_, w) {
+          final leaving = a.status == AnimationStatus.reverse;
           return IgnorePointer(
             ignoring: leaving,
-            child: FractionalTranslation(
-              translation: Offset(offset, 0),
-              child: content,
+            child: Opacity(
+              opacity: a.value.clamp(0, 1),
+              child: Transform.translate(
+                offset: detail
+                    ? Offset((1 - a.value) * (leaving ? -28 : 52), 0)
+                    : Offset(0, (1 - a.value) * (leaving ? -4 : 10)),
+                child: Transform.scale(
+                  scale: detail ? 1 : .986 + .014 * a.value,
+                  alignment: Alignment.topCenter,
+                  child: w,
+                ),
+              ),
             ),
           );
         },
@@ -1642,7 +1650,6 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
       child: KeyedSubtree(key: key, child: child),
     ),
   );
-
   @override
   Widget build(BuildContext context) => AnimatedPadding(
     duration: const Duration(milliseconds: 220),
@@ -1717,7 +1724,6 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
                               ['Сообщения', 'Списки', 'Правила'],
                               tab,
                               (i) => setState(() {
-                                if (i != tab) forward = i > tab;
                                 tab = i;
                                 notice = null;
                               }),
@@ -1743,6 +1749,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
                       ),
                     ],
                   ),
+                  detail: true,
                 ),
               ),
             ],
