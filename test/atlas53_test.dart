@@ -61,8 +61,32 @@ void main() {
       expect(find.byType(PlanHelp), findsNothing);
       expect(
         t.widget<EditableText>(find.byType(EditableText).first).controller.text,
-        'Агент, ',
+        '',
       );
+      expect(find.text('Агент'), findsOneWidget);
+      await tap(find.text('Агент'));
+      expect(find.text('Агент'), findsNothing);
+      await t.enterText(find.byType(EditableText), 'агент, план выходных');
+      await wait();
+      expect(find.text('Агент'), findsOneWidget);
+      expect(
+        t.widget<EditableText>(find.byType(EditableText)).controller.text,
+        'план выходных',
+      );
+      expect(t.testTextInput.isVisible, isTrue);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await wait();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await wait();
+      expect(t.testTextInput.isVisible, isFalse);
+      expect(find.text('Агент'), findsOneWidget);
+      await t.enterText(find.byType(EditableText), '');
+      await wait();
+      expect(find.text('Агент'), findsOneWidget);
       await t.pumpWidget(const SizedBox.shrink());
     },
   );

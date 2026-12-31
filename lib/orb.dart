@@ -31,7 +31,8 @@ const pressScale = 1.19,
     buttonRadius = 22.0,
     padding = 14.0;
 const openDuration = 250, closeDuration = 100;
-final customColor = ValueNotifier<Color?>(null);
+final blurStrength = ValueNotifier<double>(.55);
+Color get choiceTrack => ink.withValues(alpha: .065);
 final transparency = ValueNotifier<double>(0);
 double step5(double n) => (n.clamp(0, 1) * 20).round() / 20;
 Color panelColor(Color c, [double? amount]) => c.withValues(
@@ -60,19 +61,9 @@ const accentLights = [
   Color(0xffff93ad),
   Color(0xffced7e5),
 ];
-Color get cobalt {
-  final c = customColor.value;
-  if (c == null) return accentFills[accentIndex.value];
-  return c.computeLuminance() > .32 ? Color.lerp(c, Colors.black, .34)! : c;
-}
-
-Color get blue => customColor.value != null && dark.value
-    ? Color.lerp(customColor.value, Colors.white, .36)!
-    : dark.value
-    ? accentLights[accentIndex.value]
-    : cobalt;
-Color get accentGlow =>
-    customColor.value ?? OrbLook.swatches[accentIndex.value];
+Color get cobalt => accentFills[accentIndex.value];
+Color get blue => dark.value ? accentLights[accentIndex.value] : cobalt;
+Color get accentGlow => OrbLook.swatches[accentIndex.value];
 const ease = Cubic(.23, 1, .32, 1);
 Color get tile => dark.value ? const Color(0xff202f43) : Colors.white;
 BoxDecoration surfaceStyle([double r = 28, Color? tint]) => BoxDecoration(
@@ -636,13 +627,11 @@ class OrbLook {
     Color(0xff98a8bf),
   ];
   Widget apply(Widget child) {
-    final c = primary ?? customColor.value ?? swatches[tint];
+    final c = primary ?? swatches[tint];
     // Map the blue channel to the highlight and preserve the white rim.
     List<double> mix(double channel) => [1 - channel, 0, channel, 0, 0];
     final paint =
-        secondary != null ||
-            material > 0 ||
-            (tint == 0 && primary == null && customColor.value == null)
+        secondary != null || material > 0 || (tint == 0 && primary == null)
         ? child
         : ColorFiltered(
             colorFilter: ColorFilter.matrix([
@@ -834,7 +823,7 @@ class Field extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(size.shortestSide / 250);
     final phase = t.value * 2 * pi * (1 + (look.speed * 5).round());
-    final a = look.primary ?? customColor.value ?? OrbLook.swatches[look.tint],
+    final a = look.primary ?? OrbLook.swatches[look.tint],
         b = look.secondary ?? Color.lerp(a, Colors.white, .70)!;
     final pointer = finger?.value;
     final bands = spectrum.value;
@@ -1923,7 +1912,7 @@ class _StripState extends State<OptionStrip> {
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
-                  color: ink.withValues(alpha: .065),
+                  color: choiceTrack,
                 ),
                 child: Stack(
                   children: [
@@ -2123,10 +2112,20 @@ Widget doneCircle(VoidCallback onDone, {String label = 'Готово'}) => Seman
     ),
   ),
 );
-Widget routeRow(String icon, String label, VoidCallback onTap) => Press(
+Widget routeRow(
+  String icon,
+  String label,
+  VoidCallback onTap, {
+  bool inset = false,
+}) => Press(
   onTap,
   Container(
-    decoration: surfaceStyle(20),
+    decoration: inset
+        ? BoxDecoration(
+            color: choiceTrack,
+            borderRadius: BorderRadius.circular(20),
+          )
+        : surfaceStyle(20),
     padding: const EdgeInsets.all(16),
     child: Row(
       children: [
@@ -2211,22 +2210,25 @@ class Frost extends StatelessWidget {
     required this.child,
     this.radius = 0,
     this.amount,
+    this.blur,
     this.top = false,
   });
   final Widget child;
   final double radius;
-  final double? amount;
+  final double? amount, blur;
   final bool top;
   @override
   Widget build(BuildContext context) {
     final value = amount ?? transparency.value;
+    final sigma = 32 * (blur ?? blurStrength.value);
     return ClipRRect(
       borderRadius: top
           ? BorderRadius.vertical(top: Radius.circular(radius))
           : BorderRadius.circular(radius),
       child: BackdropFilter(
-        enabled: value > 0,
-        filter: ui.ImageFilter.blur(sigmaX: 18 * value, sigmaY: 18 * value),
+        enabled: value > 0 && sigma > 0,
+        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+
         child: child,
       ),
     );
@@ -2326,10 +2328,7 @@ class StyleChoices extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(horizontal ? 24 : 17),
-              color: on ? cobalt : paper,
-              border: Border.all(
-                color: on ? cobalt : muted.withValues(alpha: .14),
-              ),
+              color: on ? cobalt : choiceTrack,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -2379,19 +2378,100 @@ class StyleChoices extends StatelessWidget {
                 MediaQuery.textScalerOf(context).scale(14) > 17
             ? 2
             : 3;
-        return Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (int i = 0; i < labels.length; i++)
-              SizedBox(
-                width: (box.maxWidth - 8 * (count - 1)) / count,
-                child: item(i),
-              ),
-          ],
+        return _ChoiceDrag(
+          count: labels.length,
+          selected: selected,
+          change: change,
+          builder: (keys) => Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (int i = 0; i < labels.length; i++)
+                SizedBox(
+                  key: keys[i],
+                  width: (box.maxWidth - 8 * (count - 1)) / count,
+                  child: item(i),
+                ),
+            ],
+          ),
         );
       },
+    );
+  }
+}
+
+class _ChoiceDrag extends StatefulWidget {
+  const _ChoiceDrag({
+    required this.count,
+    required this.selected,
+    required this.change,
+    required this.builder,
+  });
+  final int count, selected;
+  final ValueChanged<int> change;
+  final Widget Function(List<GlobalKey>) builder;
+  @override
+  State<_ChoiceDrag> createState() => _ChoiceDragState();
+}
+
+class _ChoiceDragState extends State<_ChoiceDrag> {
+  final keys = <GlobalKey>[];
+  int? last;
+  void track(Offset point) {
+    for (final (i, k) in keys.indexed) {
+      final b = k.currentContext?.findRenderObject() as RenderBox?;
+      if (b != null &&
+          b.hasSize &&
+          (Offset.zero & b.size).contains(b.globalToLocal(point))) {
+        if (i != (last ?? widget.selected)) {
+          last = i;
+          widget.change(i);
+          HapticFeedback.selectionClick();
+        }
+        return;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    while (keys.length < widget.count) {
+      keys.add(GlobalKey());
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (d) {
+        last = null;
+        track(d.globalPosition);
+      },
+      onHorizontalDragUpdate: (d) => track(d.globalPosition),
+      onLongPressStart: (d) {
+        last = null;
+        track(d.globalPosition);
+      },
+      onLongPressMoveUpdate: (d) => track(d.globalPosition),
+      child: widget.builder(keys),
+    );
+  }
+}
+
+class ExpansionArrow extends StatelessWidget {
+  const ExpansionArrow({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final controller = ExpansibleController.of(context);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (_, child) => AnimatedRotation(
+        turns: controller.isExpanded ? 0.5 : 0.0,
+        duration: Duration(
+          milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 300,
+        ),
+        curve: ease,
+        child: child,
+      ),
+      child: Mark(I.chevron_down, color: muted, size: 17),
     );
   }
 }

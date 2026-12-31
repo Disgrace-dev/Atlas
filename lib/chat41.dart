@@ -73,7 +73,7 @@ class _QuoteSwipeState extends State<QuoteSwipe> {
                   : Alignment.centerLeft,
               child: Opacity(
                 opacity: (distance.abs() / 54).clamp(0, 1),
-                child: Icon(Icons.reply_rounded, color: blue, size: 25),
+                child: MotionIcon(I.reply, color: blue, size: 25),
               ),
             ),
           AnimatedContainer(

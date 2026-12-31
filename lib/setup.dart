@@ -347,76 +347,79 @@ class _SetupState extends State<Setup> with WidgetsBindingObserver {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 510),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: SizedBox.square(
-                      dimension: 116,
-                      child: sharedOrb(Orb(look: widget.look), widget.look),
+            child: EdgeFade(
+              SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 28, 22, 28),
+
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: SizedBox.square(
+                        dimension: 116,
+                        child: sharedOrb(Orb(look: widget.look), widget.look),
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Знакомство с Атласом',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 27,
-                      letterSpacing: -.85,
-                      fontWeight: FontWeight.w700,
-                      color: ink,
+                    Text(
+                      'Знакомство с Атласом',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 27,
+                        letterSpacing: -.85,
+                        fontWeight: FontWeight.w700,
+                        color: ink,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  row(
-                    I.waveform,
-                    'Нажми и говори',
-                    'Коснись сферы для диктовки или удерживай для диалога. В чате она остаётся наверху.',
-                    null,
-                  ),
-                  row(
-                    I.attach,
-                    'Спроси о файле',
-                    'Прикрепи фото, документ или запись и задай вопрос голосом или текстом.',
-                    null,
-                  ),
-                  const SizedBox(height: 16),
-                  row(
-                    connected ? I.done : I.lock,
-                    connected ? 'Ключ сохранён' : 'Подключить OpenRouter',
-                    connected
-                        ? 'Нажми, чтобы заменить ключ.'
-                        : 'Введи API-ключ для ответов и озвучки.',
-                    () async {
-                      final saved = await widget.configure(context);
-                      if (mounted && saved) setState(() => connected = true);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  row(
-                    chosen ? I.done : I.system,
-                    chosen ? 'Атлас выбран' : 'Помощник по умолчанию',
-                    chosen
-                        ? 'Изменить выбор в Android.'
-                        : 'Открой «Цифровой помощник» и выбери Атлас.',
-                    () => openAssistantSettings(context),
-                  ),
-                  if (widget.permissions != null) ...[
+                    const SizedBox(height: 16),
+                    row(
+                      I.waveform,
+                      'Нажми и говори',
+                      'Коснись сферы для диктовки или удерживай для диалога. В чате она остаётся наверху.',
+                      null,
+                    ),
+                    row(
+                      I.attach,
+                      'Спроси о файле',
+                      'Прикрепи фото, документ или запись и задай вопрос голосом или текстом.',
+                      null,
+                    ),
+                    const SizedBox(height: 16),
+                    row(
+                      connected ? I.done : I.lock,
+                      connected ? 'Ключ сохранён' : 'Подключить OpenRouter',
+                      connected
+                          ? 'Нажми, чтобы заменить ключ.'
+                          : 'Введи API-ключ для ответов и озвучки.',
+                      () async {
+                        final saved = await widget.configure(context);
+                        if (mounted && saved) setState(() => connected = true);
+                      },
+                    ),
                     const SizedBox(height: 12),
                     row(
-                      I.lock,
-                      'Доступы',
-                      'Выбери, к чему у Атласа будет доступ на телефоне.',
-                      widget.permissions!,
+                      chosen ? I.done : I.system,
+                      chosen ? 'Атлас выбран' : 'Помощник по умолчанию',
+                      chosen
+                          ? 'Изменить выбор в Android.'
+                          : 'Открой «Цифровой помощник» и выбери Атлас.',
+                      () => openAssistantSettings(context),
+                    ),
+                    if (widget.permissions != null) ...[
+                      const SizedBox(height: 12),
+                      row(
+                        I.lock,
+                        'Доступы',
+                        'Выбери, к чему у Атласа будет доступ на телефоне.',
+                        widget.permissions!,
+                      ),
+                    ],
+                    const SizedBox(height: 26),
+                    _button(
+                      connected || chosen ? 'Готово' : 'Пропустить',
+                      () => Navigator.maybePop(context),
                     ),
                   ],
-                  const SizedBox(height: 26),
-                  _button(
-                    connected || chosen ? 'Готово' : 'Пропустить',
-                    () => Navigator.maybePop(context),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

@@ -64,9 +64,13 @@ class Personal {
 
   double fraction(String name, double fallback) {
     final f = data[name];
+
     return f is num ? f.clamp(0, 1).toDouble() : fallback;
   }
 
+  bool get ownColors =>
+      data['ownColors'] == true ||
+      (data['ownColors'] == null && (rgb != null || data['secondary'] != null));
   String get colorKey => 'rgb';
   int? get rgb => data['rgb'] as int?;
   OrbLook get look => lookWith(index('color', 0, 4));
@@ -76,8 +80,10 @@ class Personal {
     speed: fraction('speed', .55),
     glow: fraction('glow', .55),
     wave: data['waveMode'] == true,
-    primary: rgb != null ? Color(rgb!) : null,
-    secondary: data['secondary'] is int ? Color(data['secondary']) : null,
+    primary: ownColors && rgb != null ? Color(rgb!) : null,
+    secondary: ownColors && data['secondary'] is int
+        ? Color(data['secondary'])
+        : null,
     shape: index('wave'),
     size: [.8, 1.0, 1.16][index('size', 1)],
     intensity: fraction('energy', .55),
@@ -593,86 +599,108 @@ class _PersonalPanelState extends State<PersonalPanel> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       strip('fixed', 'Карточки на главном экране', ['Автосмена', 'Мой набор']),
-      if (p.fixed) ...[
-        for (int r = 0; r < 2; r++)
-          Row(
-            children: [
-              for (int j = r * 2; j < r * 2 + 2; j++)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: Press(
-                      () => setState(() => slot = j),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: slot == j ? blue : Colors.transparent,
+      AnimatedSwitcher(
+        duration: Duration(
+          milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 400,
+        ),
+        switchInCurve: ease,
+        switchOutCurve: Curves.easeInOut,
+        transitionBuilder: (w, a) => SizeTransition(
+          sizeFactor: a,
+          alignment: Alignment.topCenter,
+          child: FadeTransition(opacity: a, child: w),
+        ),
+        child: p.fixed
+            ? Column(
+                children: [
+                  for (int r = 0; r < 2; r++)
+                    Row(
+                      children: [
+                        for (int j = r * 2; j < r * 2 + 2; j++)
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.all(3),
+                              child: Press(
+                                () => setState(() => slot = j),
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 220),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                      color: slot == j
+                                          ? blue
+                                          : Colors.transparent,
+                                    ),
+                                    color: slot == j
+                                        ? blue.withValues(alpha: .12)
+                                        : ink.withValues(alpha: .055),
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Mark(
+                                        Personal.options[p.cards[j]].$1,
+                                        color: blue,
+                                        size: 20,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        Personal.options[p.cards[j]].$2,
+                                        style: TextStyle(
+                                          color: ink,
+                                          fontSize: 14,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                          color: slot == j
-                              ? blue.withValues(alpha: .12)
-                              : ink.withValues(alpha: .055),
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      ],
+                    ),
+                  const SizedBox(height: 10),
+                  for (final (i, e) in Personal.options.indexed)
+                    Press(
+                      () {
+                        final values = p.cards;
+                        final old = values.indexOf(i);
+                        if (old != -1) values[old] = values[slot];
+                        values[slot] = i;
+                        change('cards', values);
+                      },
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
                           children: [
-                            Mark(
-                              Personal.options[p.cards[j]].$1,
-                              color: blue,
-                              size: 20,
+                            Mark(e.$1, color: blue, size: 19),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                e.$2,
+                                style: TextStyle(color: ink, fontSize: 15),
+                              ),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              Personal.options[p.cards[j]].$2,
-                              style: TextStyle(color: ink, fontSize: 14),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            if (p.cards.contains(i))
+                              Text(
+                                '${p.cards.indexOf(i) + 1}',
+                                style: TextStyle(
+                                  color: p.cards[slot] == i ? blue : muted,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                           ],
                         ),
                       ),
                     ),
-                  ),
-                ),
-            ],
-          ),
-        const SizedBox(height: 10),
-        for (final (i, e) in Personal.options.indexed)
-          Press(
-            () {
-              final values = p.cards;
-              final old = values.indexOf(i);
-              if (old != -1) values[old] = values[slot];
-              values[slot] = i;
-              change('cards', values);
-            },
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                children: [
-                  Mark(e.$1, color: blue, size: 19),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      e.$2,
-                      style: TextStyle(color: ink, fontSize: 15),
-                    ),
-                  ),
-                  if (p.cards.contains(i))
-                    Text(
-                      '${p.cards.indexOf(i) + 1}',
-                      style: TextStyle(
-                        color: p.cards[slot] == i ? blue : muted,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
                 ],
-              ),
-            ),
-          ),
-      ],
+              )
+            : const SizedBox.shrink(),
+      ),
     ],
   );
   Widget chat() {

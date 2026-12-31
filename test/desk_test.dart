@@ -350,6 +350,8 @@ void main() {
       await settle();
     }
 
+    await tap('Свой цвет');
+    await settle();
     final spectrum = find.byType(Spectrum);
     await jump(spectrum);
     await t.dragFrom(

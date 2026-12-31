@@ -101,7 +101,7 @@ class Atlas extends StatelessWidget {
     listenable: Listenable.merge([
       dark,
       accentIndex,
-      customColor,
+      blurStrength,
       transparency,
     ]),
     builder: (_, child) => MaterialApp(
@@ -298,7 +298,7 @@ class _HomeState extends State<Home>
     if (menuOpen) changeMenu(false);
     pendingTone = assist ? 'summon' : null;
     if (assist) scheduleTone();
-    FocusScope.of(context).unfocus();
+    closeComposer();
     setState(() => overlay = assist);
     if (!assist) queueSetup();
     if (assist) sheet.value = 0;
@@ -334,7 +334,7 @@ class _HomeState extends State<Home>
       await saving;
       if (mounted && sheet.value == 0) await phone.invokeMethod('dismiss');
     } else if (target == 1) {
-      FocusScope.of(context).unfocus();
+      closeComposer();
       setState(() => overlay = false);
     }
     bottom();
@@ -564,15 +564,7 @@ class _HomeState extends State<Home>
                                     if (!mounted) return;
                                   }
 
-                                  if (!wantsPlan(input.text)) {
-                                    final next = 'Агент, ${input.text}';
-                                    input.value = TextEditingValue(
-                                      text: next,
-                                      selection: TextSelection.collapsed(
-                                        offset: next.length,
-                                      ),
-                                    );
-                                  }
+                                  input.agent.value = true;
                                 },
                           blue,
                         ),
@@ -648,7 +640,18 @@ class _HomeState extends State<Home>
   late String keyValue = widget.initial,
       voice = widget.prefs.getString('voice') ?? '';
   late bool speak = !(widget.prefs.getBool('muted') ?? false);
-  final input = TextEditingController();
+  final input = AgentDraft();
+  final composerFocus = FocusNode(
+    debugLabel: 'Atlas composer',
+    skipTraversal: true,
+  );
+  void closeComposer() {
+    composerFocus.unfocus();
+    if (ModalRoute.of(context)?.isCurrent == true) {
+      SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+    }
+  }
+
   final scroll = ScrollController();
   final rows = <Json>[], history = <Json>[];
   Uint8List? photo;
@@ -800,6 +803,7 @@ class _HomeState extends State<Home>
     audioRequest?.cancel();
     cues?.dispose();
     player?.dispose();
+    composerFocus.dispose();
     input.dispose();
     scroll.dispose();
     super.dispose();
@@ -1098,6 +1102,7 @@ class _HomeState extends State<Home>
   Future<void> settings() => openPanel(false);
   Future<void> openPanel(bool factsOnly) async {
     if (editing || clearing) return;
+    closeComposer();
     if (dialogue) {
       setState(endDialogue);
       if (listening) await cancelSpeech();
@@ -1163,7 +1168,7 @@ class _HomeState extends State<Home>
     bool matches(MapEntry<String, String> e) =>
         '${e.value} ${e.key}'.toLowerCase().contains(filter) &&
         (policy == 0 || levels[e.key] == (policy == 2));
-    bool scrolled = false, reset = false;
+    bool reset = false;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -1262,931 +1267,894 @@ class _HomeState extends State<Home>
                 radius: overlay ? 36 : 30,
                 child: SafeArea(
                   top: false,
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: (n) {
-                      if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
-                        final value = n.metrics.pixels > 8;
-                        if (scrolled != value) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (c.mounted && scrolled != value) {
-                              update(() => scrolled = value);
-                            }
-                          });
-                        }
-                      }
-                      return false;
-                    },
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          top: 76,
-                          bottom: 64,
-                          child: EdgeFade(
-                            SingleChildScrollView(
-                              key: Key('settings-scroll'),
-                              physics: BouncingScrollPhysics(),
-                              keyboardDismissBehavior:
-                                  ScrollViewKeyboardDismissBehavior.onDrag,
-                              padding: EdgeInsets.fromLTRB(15, 24, 15, 26),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (factsOnly) ...[
-                                    if (memory != null) ...[
-                                      group([
-                                        toggle(
-                                          'Использовать память',
-                                          'Учитывать факты в ответах',
-                                          enabled,
-                                          (x) => update(() => enabled = x),
-                                        ),
-                                        if (enabled) ...[
-                                          Divider(height: 1),
-                                          toggle(
-                                            'Память диалогов',
-                                            'Продолжать прошлые разговоры',
-                                            continuity,
-                                            (v) => update(() => continuity = v),
-                                          ),
-                                          if (continuity) ...[
-                                            Divider(height: 1),
-                                            toggle(
-                                              'Поиск по смыслу',
-                                              'Для подбора контекста запрос и до 12 фрагментов и записи памяти отправляются в Nemotron Embed через OpenRouter',
-                                              semantic,
-                                              (v) => update(() => semantic = v),
-                                            ),
-                                          ],
-                                          Divider(height: 1),
-                                          toggle(
-                                            'Автозапоминание',
-                                            'Замечать важные факты в чате',
-                                            learn,
-                                            (x) => update(() => learn = x),
-                                          ),
-                                          if (learn) ...[
-                                            Divider(height: 1),
-                                            toggle(
-                                              'Спрашивать перед записью',
-                                              'Подтверждать каждый новый факт',
-                                              levels['remember']!,
-                                              (x) => update(
-                                                () => levels['remember'] = x,
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ]),
-                                      const SizedBox(height: 14),
-                                      group([
-                                        TextField(
-                                          controller: searchMemory,
-                                          onChanged: (value) =>
-                                              update(() => memoryQuery = value),
-                                          decoration: InputDecoration(
-                                            suffixIcon: memoryQuery.isEmpty
-                                                ? null
-                                                : IconButton(
-                                                    icon: Mark(
-                                                      I.close,
-                                                      color: muted,
-                                                      size: 16,
-                                                    ),
-                                                    onPressed: () => update(() {
-                                                      searchMemory.clear();
-                                                      memoryQuery = '';
-                                                    }),
-                                                  ),
-                                            hintText: 'Поиск в памяти',
-                                            border: InputBorder.none,
-                                          ),
-                                        ),
-                                      ]),
-                                      const SizedBox(height: 10),
-                                      StyleChoices(
-                                        Memory.categories,
-                                        memoryTab,
-                                        (i) => update(() => memoryTab = i),
-                                        horizontal: true,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        top: 76,
+                        bottom: 64,
+                        child: EdgeFade(
+                          SingleChildScrollView(
+                            key: Key('settings-scroll'),
+                            physics: BouncingScrollPhysics(),
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: EdgeInsets.fromLTRB(15, 24, 15, 26),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (factsOnly) ...[
+                                  if (memory != null) ...[
+                                    group([
+                                      toggle(
+                                        'Использовать память',
+                                        'Учитывать факты в ответах',
+                                        enabled,
+                                        (x) => update(() => enabled = x),
                                       ),
-                                      const SizedBox(height: 10),
-                                      if (original!.changes.isNotEmpty)
-                                        group([
-                                          ExpansionTile(
-                                            tilePadding: EdgeInsets.zero,
-                                            title: const Text(
-                                              'История изменений',
-                                            ),
-                                            children: [
-                                              for (final entry
-                                                  in original.changes)
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        bottom: 8,
-                                                      ),
-                                                  child: Text(
-                                                    entry,
-                                                    style: TextStyle(
-                                                      color: muted,
-                                                      fontSize: 13,
-                                                    ),
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        ]),
-                                      AnimatedSize(
-                                        duration: Duration(
-                                          milliseconds: reduced ? 0 : 340,
+                                      if (enabled) ...[
+                                        Divider(height: 1),
+                                        toggle(
+                                          'Память диалогов',
+                                          'Продолжать прошлые разговоры',
+                                          continuity,
+                                          (v) => update(() => continuity = v),
                                         ),
-                                        alignment: Alignment.topCenter,
-                                        curve: ease,
-                                        child: TweenAnimationBuilder<double>(
-                                          key: ValueKey(memoryTab),
-                                          duration: Duration(
-                                            milliseconds: reduced ? 0 : 310,
+                                        if (continuity) ...[
+                                          Divider(height: 1),
+                                          toggle(
+                                            'Поиск по смыслу',
+                                            'Для подбора контекста запрос и до 12 фрагментов и записи памяти отправляются в Nemotron Embed через OpenRouter',
+                                            semantic,
+                                            (v) => update(() => semantic = v),
                                           ),
-                                          curve: ease,
-                                          tween: Tween(begin: 0, end: 1),
-                                          builder: (_, t, w) =>
-                                              Transform.translate(
-                                                offset: Offset(0, 9 * (1 - t)),
-                                                child: Opacity(
-                                                  opacity: t,
-                                                  child: w,
+                                        ],
+                                        Divider(height: 1),
+                                        toggle(
+                                          'Автозапоминание',
+                                          'Замечать важные факты в чате',
+                                          learn,
+                                          (x) => update(() => learn = x),
+                                        ),
+                                        if (learn) ...[
+                                          Divider(height: 1),
+                                          toggle(
+                                            'Спрашивать перед записью',
+                                            'Подтверждать каждый новый факт',
+                                            levels['remember']!,
+                                            (x) => update(
+                                              () => levels['remember'] = x,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ]),
+                                    const SizedBox(height: 14),
+                                    group([
+                                      TextField(
+                                        controller: searchMemory,
+                                        onChanged: (value) =>
+                                            update(() => memoryQuery = value),
+                                        decoration: InputDecoration(
+                                          suffixIcon: memoryQuery.isEmpty
+                                              ? null
+                                              : IconButton(
+                                                  icon: Mark(
+                                                    I.close,
+                                                    color: muted,
+                                                    size: 16,
+                                                  ),
+                                                  onPressed: () => update(() {
+                                                    searchMemory.clear();
+                                                    memoryQuery = '';
+                                                  }),
+                                                ),
+                                          hintText: 'Поиск в памяти',
+                                          border: InputBorder.none,
+                                        ),
+                                      ),
+                                    ]),
+                                    const SizedBox(height: 10),
+                                    StyleChoices(
+                                      Memory.categories,
+                                      memoryTab,
+                                      (i) => update(() => memoryTab = i),
+                                      horizontal: true,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    if (original!.changes.isNotEmpty)
+                                      group([
+                                        ExpansionTile(
+                                          trailing: const ExpansionArrow(),
+                                          tilePadding: EdgeInsets.zero,
+                                          title: const Text(
+                                            'История изменений',
+                                          ),
+                                          children: [
+                                            for (final entry
+                                                in original.changes)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  bottom: 8,
+                                                ),
+                                                child: Text(
+                                                  entry,
+                                                  style: TextStyle(
+                                                    color: muted,
+                                                    fontSize: 13,
+                                                  ),
                                                 ),
                                               ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            children: [
-                                              if (enabled &&
-                                                  memoryTab == 4) ...[
-                                                for (final person
-                                                    in PeopleBook.profiles(
-                                                      entries.values,
-                                                    ).entries)
-                                                  if (memoryQuery.isEmpty ||
-                                                      person.value.any(
-                                                        (s) => Memory.matches(
-                                                          s,
-                                                          memoryQuery,
-                                                        ),
-                                                      ))
-                                                    Padding(
-                                                      padding:
-                                                          const EdgeInsets.only(
-                                                            top: 10,
-                                                          ),
-                                                      child: group([
-                                                        ExpansionTile(
-                                                          leading: Mark(
-                                                            I.memory,
-                                                            size: 21,
-                                                            color: blue,
-                                                          ),
-                                                          title: Text(
-                                                            person.key,
-                                                          ),
-                                                          children: [
-                                                            for (final f
-                                                                in person.value)
-                                                              ListTile(
-                                                                title: Text(f),
-                                                              ),
-                                                          ],
-                                                        ),
-                                                      ]),
-                                                    ),
-                                                if (entries.length <
-                                                    Memory.limit)
-                                                  StudioButton(
-                                                    onPressed: () async {
-                                                      final value =
-                                                          await personDialog(c);
-                                                      if (value != null &&
-                                                          c.mounted) {
-                                                        update(
-                                                          () =>
-                                                              entries[UniqueKey()] =
-                                                                  value,
-                                                        );
-                                                      }
-                                                    },
-                                                    child: const Text(
-                                                      'Добавить человека',
-                                                    ),
-                                                  ),
-                                              ],
-                                              if (enabled &&
-                                                  memoryTab == 0 &&
-                                                  entries.values.any(
-                                                    original.stale,
-                                                  ))
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        top: 10,
+                                          ],
+                                        ),
+                                      ]),
+                                    AnimatedSize(
+                                      duration: Duration(
+                                        milliseconds: reduced ? 0 : 340,
+                                      ),
+                                      alignment: Alignment.topCenter,
+                                      curve: ease,
+                                      child: TweenAnimationBuilder<double>(
+                                        key: ValueKey(memoryTab),
+                                        duration: Duration(
+                                          milliseconds: reduced ? 0 : 310,
+                                        ),
+                                        curve: ease,
+                                        tween: Tween(begin: 0, end: 1),
+                                        builder: (_, t, w) =>
+                                            Transform.translate(
+                                              offset: Offset(0, 9 * (1 - t)),
+                                              child: Opacity(
+                                                opacity: t,
+                                                child: w,
+                                              ),
+                                            ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            if (enabled && memoryTab == 4) ...[
+                                              for (final person
+                                                  in PeopleBook.profiles(
+                                                    entries.values,
+                                                  ).entries)
+                                                if (memoryQuery.isEmpty ||
+                                                    person.value.any(
+                                                      (s) => Memory.matches(
+                                                        s,
+                                                        memoryQuery,
                                                       ),
-                                                  child: group([
-                                                    ExpansionTile(
-                                                      title: const Text(
-                                                        'Проверить актуальность',
-                                                      ),
-                                                      children: [
-                                                        for (final fact
-                                                            in entries.values.where(
-                                                              (f) =>
-                                                                  original
-                                                                      .stale(
-                                                                        f,
-                                                                      ) &&
-                                                                  reviewed[f] ==
-                                                                      original
-                                                                          .reviewed[f],
-                                                            ))
-                                                          ListTile(
-                                                            title: Text(fact),
-                                                            trailing: IconButton(
-                                                              onPressed: () => update(
-                                                                () => reviewed[fact] =
-                                                                    DateTime.now()
-                                                                        .millisecondsSinceEpoch,
-                                                              ),
-                                                              icon: Mark(
-                                                                I.done,
-                                                                color: blue,
-                                                                size: 20,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                      ],
-                                                    ),
-                                                  ]),
-                                                ),
-                                              if (enabled &&
-                                                  learn &&
-                                                  entries.length <
-                                                      Memory.limit &&
-                                                  (memoryTab == 5 ||
-                                                      memoryTab == 0))
-                                                if (PeopleBook.preference(
-                                                      history
-                                                          .where(
-                                                            (h) =>
-                                                                h['role'] ==
-                                                                'user',
-                                                          )
-                                                          .map(
-                                                            (h) => h['content']
-                                                                .toString(),
-                                                          ),
-                                                      entries.values,
-                                                    )
-                                                    case final String pref)
+                                                    ))
                                                   Padding(
                                                     padding:
                                                         const EdgeInsets.only(
                                                           top: 10,
                                                         ),
                                                     child: group([
-                                                      ListTile(
-                                                        contentPadding:
-                                                            EdgeInsets.zero,
-                                                        title: Text(pref),
-                                                        subtitle: const Text(
-                                                          'Повторяется в чате · запомнить?',
+                                                      ExpansionTile(
+                                                        trailing:
+                                                            const ExpansionArrow(),
+                                                        leading: Mark(
+                                                          I.memory,
+                                                          size: 21,
+                                                          color: blue,
                                                         ),
-                                                        trailing: IconButton(
-                                                          onPressed: () => update(
-                                                            () =>
-                                                                entries[UniqueKey()] =
-                                                                    pref,
-                                                          ),
-                                                          icon: Mark(
-                                                            I.add,
-                                                            color: blue,
-                                                            size: 22,
-                                                          ),
-                                                        ),
+                                                        title: Text(person.key),
+                                                        children: [
+                                                          for (final f
+                                                              in person.value)
+                                                            ListTile(
+                                                              title: Text(f),
+                                                            ),
+                                                        ],
                                                       ),
                                                     ]),
                                                   ),
-                                              if ((memoryTab == 0 ||
-                                                      memoryTab == 2) &&
-                                                  past.isNotEmpty) ...[
-                                                SizedBox(height: 16),
-                                                group([
-                                                  Padding(
-                                                    padding: EdgeInsets.only(
-                                                      top: 14,
-                                                      bottom: 6,
-                                                    ),
-                                                    child: Row(
-                                                      children: [
-                                                        Mark(
-                                                          I.past,
-                                                          color: blue,
-                                                          size: 20,
-                                                        ),
-                                                        SizedBox(width: 8),
-                                                        Text(
-                                                          'Разговоры',
-                                                          style:
-                                                              AtlasType.section,
-                                                        ),
-                                                        Spacer(),
-                                                        Text(
-                                                          '${past.length} / ${Memory.capacity}',
-                                                          style: TextStyle(
-                                                            color: muted,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                  for (final item in past.where(
-                                                    (v) => Memory.matches(
-                                                      v,
-                                                      memoryQuery,
-                                                    ),
-                                                  ))
-                                                    Row(
-                                                      key: ValueKey(item),
-                                                      children: [
-                                                        Expanded(
-                                                          child: Press(
-                                                            () => update(() {
-                                                              if (!expanded.add(
-                                                                item,
-                                                              )) {
-                                                                expanded.remove(
-                                                                  item,
-                                                                );
-                                                              }
-                                                            }),
-                                                            Align(
-                                                              alignment: Alignment
-                                                                  .centerLeft,
-                                                              child: Text(
-                                                                item,
-                                                                maxLines:
-                                                                    expanded
-                                                                        .contains(
-                                                                          item,
-                                                                        )
-                                                                    ? null
-                                                                    : 2,
-                                                                overflow:
-                                                                    expanded
-                                                                        .contains(
-                                                                          item,
-                                                                        )
-                                                                    ? TextOverflow
-                                                                          .visible
-                                                                    : TextOverflow
-                                                                          .ellipsis,
-                                                                style:
-                                                                    TextStyle(
-                                                                      fontSize:
-                                                                          14,
-                                                                      height:
-                                                                          1.35,
-                                                                    ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        iconTap(
-                                                          'Удалить разговор',
-                                                          I.trash,
-                                                          () => update(
-                                                            () => past.remove(
-                                                              item,
-                                                            ),
-                                                          ),
-                                                          color:
-                                                              Colors.redAccent,
-                                                        ),
-                                                      ],
-                                                    ),
-                                                ]),
-                                              ],
-                                              if (memoryTab == 2 &&
-                                                  !past.any(
-                                                    (t) => Memory.matches(
-                                                      t,
-                                                      memoryQuery,
-                                                    ),
-                                                  ))
-                                                Padding(
-                                                  padding: const EdgeInsets.all(
-                                                    24,
-                                                  ),
-                                                  child: Text(
-                                                    'Нет бесед',
-                                                    style: TextStyle(
-                                                      color: muted,
-                                                    ),
-                                                    textAlign: TextAlign.center,
+                                              if (entries.length < Memory.limit)
+                                                StudioButton(
+                                                  onPressed: () async {
+                                                    final value =
+                                                        await personDialog(c);
+                                                    if (value != null &&
+                                                        c.mounted) {
+                                                      update(
+                                                        () =>
+                                                            entries[UniqueKey()] =
+                                                                value,
+                                                      );
+                                                    }
+                                                  },
+                                                  child: const Text(
+                                                    'Добавить человека',
                                                   ),
                                                 ),
-                                              if (memoryTab != 2) ...[
-                                                const SizedBox(height: 16),
-                                                group([
-                                                  Padding(
-                                                    padding:
-                                                        EdgeInsets.symmetric(
-                                                          vertical: 12,
-                                                        ),
-                                                    child: Row(
-                                                      children: [
-                                                        Expanded(
-                                                          child: Text(
-                                                            memoryTab == 0
-                                                                ? 'Мои факты'
-                                                                : Memory
-                                                                      .categories[memoryTab],
-                                                            style: AtlasType
-                                                                .section,
-                                                          ),
-                                                        ),
-                                                        Text(
-                                                          '${entries.length} / ${Memory.limit}',
-                                                          style: TextStyle(
-                                                            color: muted,
-                                                          ),
-                                                        ),
-                                                      ],
+                                            ],
+                                            if (enabled &&
+                                                memoryTab == 0 &&
+                                                entries.values.any(
+                                                  original.stale,
+                                                ))
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 10,
+                                                ),
+                                                child: group([
+                                                  ExpansionTile(
+                                                    trailing:
+                                                        const ExpansionArrow(),
+                                                    title: const Text(
+                                                      'Проверить актуальность',
                                                     ),
-                                                  ),
-                                                  for (final id in entries.keys)
-                                                    if ((memoryTab == 0 ||
-                                                            Memory.category(
-                                                                  entries[id]!,
-                                                                ) ==
-                                                                memoryTab) &&
-                                                        Memory.matches(
-                                                          entries[id]!,
-                                                          memoryQuery,
-                                                        ))
-                                                      MemoryLine(
-                                                        key: id,
-                                                        text: entries[id]!,
-                                                        focus: newEntry == id,
-                                                        pinned: pinned.contains(
-                                                          entries[id],
-                                                        ),
-                                                        others: entries.values
-                                                            .where(
-                                                              (e) =>
-                                                                  e !=
-                                                                      entries[id] &&
-                                                                  (Memory.conflict(
-                                                                        e,
-                                                                        entries[id]!,
-                                                                      ) ||
-                                                                      Memory.linked(
-                                                                        e,
-                                                                        entries[id]!,
-                                                                      )),
-                                                            )
-                                                            .take(2)
-                                                            .toList(),
-                                                        pin: () => update(() {
-                                                          final value =
-                                                              entries[id]!;
-                                                          if (!pinned.remove(
-                                                            value,
-                                                          )) {
-                                                            pinned.add(value);
-                                                          }
-                                                        }),
-                                                        remove: () => update(
-                                                          () {
-                                                            final v = entries
-                                                                .remove(id);
-                                                            pinned.remove(v);
-                                                            reviewed.remove(v);
-                                                          },
-                                                        ),
-                                                        edit: (value) {
-                                                          final old =
-                                                              entries[id]!;
-                                                          if (pinned.remove(
-                                                                old,
-                                                              ) &&
-                                                              value
-                                                                  .isNotEmpty) {
-                                                            pinned.add(value);
-                                                          }
-                                                          entries[id] = value;
-                                                          reviewed.remove(old);
-                                                        },
-                                                      ),
-                                                  if (!entries.values.any(
-                                                    (v) =>
-                                                        (memoryTab == 0 ||
-                                                            Memory.category(
-                                                                  v,
-                                                                ) ==
-                                                                memoryTab) &&
-                                                        Memory.matches(
-                                                          v,
-                                                          memoryQuery,
-                                                        ),
-                                                  ))
-                                                    Padding(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            vertical: 18,
+                                                    children: [
+                                                      for (final fact
+                                                          in entries.values.where(
+                                                            (f) =>
+                                                                original.stale(
+                                                                  f,
+                                                                ) &&
+                                                                reviewed[f] ==
+                                                                    original
+                                                                        .reviewed[f],
+                                                          ))
+                                                        ListTile(
+                                                          title: Text(fact),
+                                                          trailing: IconButton(
+                                                            onPressed: () => update(
+                                                              () => reviewed[fact] =
+                                                                  DateTime.now()
+                                                                      .millisecondsSinceEpoch,
+                                                            ),
+                                                            icon: Mark(
+                                                              I.done,
+                                                              color: blue,
+                                                              size: 20,
+                                                            ),
                                                           ),
-                                                      child: Text(
-                                                        memoryQuery.isEmpty
-                                                            ? 'Записей пока нет'
-                                                            : 'Ничего не найдено',
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ]),
+                                              ),
+                                            if (enabled &&
+                                                learn &&
+                                                entries.length < Memory.limit &&
+                                                (memoryTab == 5 ||
+                                                    memoryTab == 0))
+                                              if (PeopleBook.preference(
+                                                    history
+                                                        .where(
+                                                          (h) =>
+                                                              h['role'] ==
+                                                              'user',
+                                                        )
+                                                        .map(
+                                                          (h) => h['content']
+                                                              .toString(),
+                                                        ),
+                                                    entries.values,
+                                                  )
+                                                  case final String pref)
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        top: 10,
+                                                      ),
+                                                  child: group([
+                                                    ListTile(
+                                                      contentPadding:
+                                                          EdgeInsets.zero,
+                                                      title: Text(pref),
+                                                      subtitle: const Text(
+                                                        'Повторяется в чате · запомнить?',
+                                                      ),
+                                                      trailing: IconButton(
+                                                        onPressed: () => update(
+                                                          () =>
+                                                              entries[UniqueKey()] =
+                                                                  pref,
+                                                        ),
+                                                        icon: Mark(
+                                                          I.add,
+                                                          color: blue,
+                                                          size: 22,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ]),
+                                                ),
+                                            if ((memoryTab == 0 ||
+                                                    memoryTab == 2) &&
+                                                past.isNotEmpty) ...[
+                                              SizedBox(height: 16),
+                                              group([
+                                                Padding(
+                                                  padding: EdgeInsets.only(
+                                                    top: 14,
+                                                    bottom: 6,
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      Mark(
+                                                        I.past,
+                                                        color: blue,
+                                                        size: 20,
+                                                      ),
+                                                      SizedBox(width: 8),
+                                                      Text(
+                                                        'Разговоры',
+                                                        style:
+                                                            AtlasType.section,
+                                                      ),
+                                                      Spacer(),
+                                                      Text(
+                                                        '${past.length} / ${Memory.capacity}',
                                                         style: TextStyle(
                                                           color: muted,
                                                         ),
-                                                        textAlign:
-                                                            TextAlign.center,
                                                       ),
-                                                    ),
-
-                                                  if (entries.length <
-                                                      Memory.limit)
-                                                    Press(
-                                                      () => update(() {
-                                                        memoryTab = 0;
-                                                        memoryQuery = '';
-                                                        searchMemory.clear();
-                                                        newEntry = UniqueKey();
-                                                        entries[newEntry!] = '';
-                                                      }),
-                                                      SizedBox(
-                                                        height: 52,
-                                                        child: Center(
-                                                          child: Row(
-                                                            mainAxisSize:
-                                                                MainAxisSize
-                                                                    .min,
-                                                            children: [
-                                                              Mark(
-                                                                I.add,
-                                                                size: 20,
-                                                                color: blue,
+                                                    ],
+                                                  ),
+                                                ),
+                                                for (final item in past.where(
+                                                  (v) => Memory.matches(
+                                                    v,
+                                                    memoryQuery,
+                                                  ),
+                                                ))
+                                                  Row(
+                                                    key: ValueKey(item),
+                                                    children: [
+                                                      Expanded(
+                                                        child: Press(
+                                                          () => update(() {
+                                                            if (!expanded.add(
+                                                              item,
+                                                            )) {
+                                                              expanded.remove(
+                                                                item,
+                                                              );
+                                                            }
+                                                          }),
+                                                          Align(
+                                                            alignment: Alignment
+                                                                .centerLeft,
+                                                            child: Text(
+                                                              item,
+                                                              maxLines:
+                                                                  expanded
+                                                                      .contains(
+                                                                        item,
+                                                                      )
+                                                                  ? null
+                                                                  : 2,
+                                                              overflow:
+                                                                  expanded
+                                                                      .contains(
+                                                                        item,
+                                                                      )
+                                                                  ? TextOverflow
+                                                                        .visible
+                                                                  : TextOverflow
+                                                                        .ellipsis,
+                                                              style: TextStyle(
+                                                                fontSize: 14,
+                                                                height: 1.35,
                                                               ),
-                                                              SizedBox(
-                                                                width: 5,
-                                                              ),
-                                                              Text(
-                                                                'Добавить факт',
-                                                                style: TextStyle(
-                                                                  color: blue,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w600,
-                                                                  fontSize: 16,
-                                                                ),
-                                                              ),
-                                                            ],
+                                                            ),
                                                           ),
                                                         ),
                                                       ),
+                                                      iconTap(
+                                                        'Удалить разговор',
+                                                        I.trash,
+                                                        () => update(
+                                                          () =>
+                                                              past.remove(item),
+                                                        ),
+                                                        color: Colors.redAccent,
+                                                      ),
+                                                    ],
+                                                  ),
+                                              ]),
+                                            ],
+                                            if (memoryTab == 2 &&
+                                                !past.any(
+                                                  (t) => Memory.matches(
+                                                    t,
+                                                    memoryQuery,
+                                                  ),
+                                                ))
+                                              Padding(
+                                                padding: const EdgeInsets.all(
+                                                  24,
+                                                ),
+                                                child: Text(
+                                                  'Нет бесед',
+                                                  style: TextStyle(
+                                                    color: muted,
+                                                  ),
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                              ),
+                                            if (memoryTab != 2) ...[
+                                              const SizedBox(height: 16),
+                                              group([
+                                                Padding(
+                                                  padding: EdgeInsets.symmetric(
+                                                    vertical: 12,
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      Expanded(
+                                                        child: Text(
+                                                          memoryTab == 0
+                                                              ? 'Мои факты'
+                                                              : Memory
+                                                                    .categories[memoryTab],
+                                                          style:
+                                                              AtlasType.section,
+                                                        ),
+                                                      ),
+                                                      Text(
+                                                        '${entries.length} / ${Memory.limit}',
+                                                        style: TextStyle(
+                                                          color: muted,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                for (final id in entries.keys)
+                                                  if ((memoryTab == 0 ||
+                                                          Memory.category(
+                                                                entries[id]!,
+                                                              ) ==
+                                                              memoryTab) &&
+                                                      Memory.matches(
+                                                        entries[id]!,
+                                                        memoryQuery,
+                                                      ))
+                                                    MemoryLine(
+                                                      key: id,
+                                                      text: entries[id]!,
+                                                      focus: newEntry == id,
+                                                      pinned: pinned.contains(
+                                                        entries[id],
+                                                      ),
+                                                      others: entries.values
+                                                          .where(
+                                                            (e) =>
+                                                                e !=
+                                                                    entries[id] &&
+                                                                (Memory.conflict(
+                                                                      e,
+                                                                      entries[id]!,
+                                                                    ) ||
+                                                                    Memory.linked(
+                                                                      e,
+                                                                      entries[id]!,
+                                                                    )),
+                                                          )
+                                                          .take(2)
+                                                          .toList(),
+                                                      pin: () => update(() {
+                                                        final value =
+                                                            entries[id]!;
+                                                        if (!pinned.remove(
+                                                          value,
+                                                        )) {
+                                                          pinned.add(value);
+                                                        }
+                                                      }),
+                                                      remove: () => update(() {
+                                                        final v = entries
+                                                            .remove(id);
+                                                        pinned.remove(v);
+                                                        reviewed.remove(v);
+                                                      }),
+                                                      edit: (value) {
+                                                        final old =
+                                                            entries[id]!;
+                                                        if (pinned.remove(
+                                                              old,
+                                                            ) &&
+                                                            value.isNotEmpty) {
+                                                          pinned.add(value);
+                                                        }
+                                                        entries[id] = value;
+                                                        reviewed.remove(old);
+                                                      },
                                                     ),
-                                                ]),
-                                              ],
+                                                if (!entries.values.any(
+                                                  (v) =>
+                                                      (memoryTab == 0 ||
+                                                          Memory.category(v) ==
+                                                              memoryTab) &&
+                                                      Memory.matches(
+                                                        v,
+                                                        memoryQuery,
+                                                      ),
+                                                ))
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          vertical: 18,
+                                                        ),
+                                                    child: Text(
+                                                      memoryQuery.isEmpty
+                                                          ? 'Записей пока нет'
+                                                          : 'Ничего не найдено',
+                                                      style: TextStyle(
+                                                        color: muted,
+                                                      ),
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                    ),
+                                                  ),
+
+                                                if (entries.length <
+                                                    Memory.limit)
+                                                  Press(
+                                                    () => update(() {
+                                                      memoryTab = 0;
+                                                      memoryQuery = '';
+                                                      searchMemory.clear();
+                                                      newEntry = UniqueKey();
+                                                      entries[newEntry!] = '';
+                                                    }),
+                                                    SizedBox(
+                                                      height: 52,
+                                                      child: Center(
+                                                        child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Mark(
+                                                              I.add,
+                                                              size: 20,
+                                                              color: blue,
+                                                            ),
+                                                            SizedBox(width: 5),
+                                                            Text(
+                                                              'Добавить факт',
+                                                              style: TextStyle(
+                                                                color: blue,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                                fontSize: 16,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ]),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                  ] else
+                                    group([
+                                      Text(
+                                        'Память недоступна. Перезапустите приложение.',
+                                      ),
+                                    ]),
+                                ] else ...[
+                                  group([
+                                    TextField(
+                                      onChanged: (v) => update(
+                                        () => settingQuery = v
+                                            .trim()
+                                            .toLowerCase(),
+                                      ),
+                                      decoration: const InputDecoration(
+                                        hintText: 'Найти настройку',
+                                        border: InputBorder.none,
+                                      ),
+                                    ),
+                                    if (settingQuery.isNotEmpty)
+                                      for (final e in sections.entries.where(
+                                        (e) => e.key.toLowerCase().contains(
+                                          settingQuery,
+                                        ),
+                                      ))
+                                        ListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: Text(e.key),
+                                          onTap: () {
+                                            FocusScope.of(c).unfocus();
+                                            final to = e.value.currentContext;
+                                            if (to != null) {
+                                              Scrollable.ensureVisible(
+                                                to,
+                                                duration: const Duration(
+                                                  milliseconds: 400,
+                                                ),
+                                                curve: ease,
+                                              );
+                                            }
+                                          },
+                                        ),
+                                  ]),
+                                  const SizedBox(height: 14),
+                                  anchor(0),
+                                  group([
+                                    Row(
+                                      children: [
+                                        Mark(I.lock, color: blue, size: 21),
+                                        SizedBox(width: 12),
+                                        Expanded(
+                                          child: SideFade(
+                                            TextFormField(
+                                              initialValue: secret,
+                                              autocorrect: false,
+                                              enableSuggestions: false,
+                                              obscureText: hidden,
+                                              onChanged: (a) =>
+                                                  secret = a.trim(),
+                                              decoration: InputDecoration(
+                                                hintText: 'API-ключ OpenRouter',
+                                                border: InputBorder.none,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        iconTap(
+                                          'Видимость ключа',
+                                          hidden ? I.eye : I.eye_slash,
+                                          () => update(() => hidden = !hidden),
+                                          color: muted,
+                                        ),
+                                      ],
+                                    ),
+                                  ]),
+                                  const SizedBox(height: 16),
+
+                                  anchor(1),
+                                  group([
+                                    Padding(
+                                      padding: EdgeInsets.only(top: 14),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              'Громкость голоса',
+                                              style: TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ),
+                                          if (!speak)
+                                            MotionIcon(
+                                              I.speaker_slash,
+                                              color: Colors.redAccent,
+                                              size: 22,
+                                            )
+                                          else
+                                            VolumeNumber((level * 100).round()),
+                                        ],
+                                      ),
+                                    ),
+                                    ExcludeSemantics(
+                                      excluding: !speak,
+                                      child: IgnorePointer(
+                                        ignoring: !speak,
+                                        child: AnimatedOpacity(
+                                          duration: Duration(milliseconds: 220),
+                                          opacity: speak ? 1 : .36,
+                                          child: Column(
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  iconTap(
+                                                    'Тише',
+                                                    I.speaker_1,
+                                                    speak
+                                                        ? () => adjust(
+                                                            level - .05,
+                                                          )
+                                                        : null,
+                                                    color: muted,
+                                                  ),
+                                                  Expanded(
+                                                    child: Liquid(
+                                                      speak ? level : 0,
+                                                      (x) {
+                                                        if (speak) adjust(x);
+                                                      },
+                                                    ),
+                                                  ),
+                                                  iconTap(
+                                                    'Громче',
+                                                    I.speaker_2,
+                                                    speak
+                                                        ? () => adjust(
+                                                            level + .05,
+                                                          )
+                                                        : null,
+                                                    color: muted,
+                                                  ),
+                                                ],
+                                              ),
+                                              Divider(height: 1),
+                                              Row(
+                                                children: [
+                                                  Mark(
+                                                    I.waveform,
+                                                    color: blue,
+                                                    size: 21,
+                                                  ),
+                                                  const SizedBox(width: 12),
+                                                  Expanded(
+                                                    child: SideFade(
+                                                      TextFormField(
+                                                        initialValue: v,
+                                                        enabled: speak,
+                                                        obscureText: maskVoice,
+                                                        autocorrect: false,
+                                                        enableSuggestions:
+                                                            false,
+                                                        onChanged: (a) =>
+                                                            v = a.trim(),
+                                                        decoration:
+                                                            const InputDecoration(
+                                                              hintText: 'ID голоса Fish Audio',
+                                                              border:
+                                                                  InputBorder
+                                                                      .none,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  iconTap(
+                                                    'Видимость ID голоса',
+                                                    maskVoice
+                                                        ? I.eye
+                                                        : I.eye_slash,
+                                                    () => update(
+                                                      () => maskVoice =
+                                                          !maskVoice,
+                                                    ),
+                                                    color: muted,
+                                                  ),
+                                                ],
+                                              ),
                                             ],
                                           ),
                                         ),
                                       ),
-                                      const SizedBox(height: 16),
-                                    ] else
-                                      group([
-                                        Text(
-                                          'Память недоступна. Перезапустите приложение.',
-                                        ),
-                                      ]),
-                                  ] else ...[
-                                    group([
-                                      TextField(
-                                        onChanged: (v) => update(
-                                          () => settingQuery = v
-                                              .trim()
-                                              .toLowerCase(),
-                                        ),
-                                        decoration: const InputDecoration(
-                                          hintText: 'Найти настройку',
-                                          border: InputBorder.none,
-                                        ),
+                                    ),
+                                    OptionStrip(
+                                      'Скорость речи',
+                                      ['0,85×', '1×', '1,2×'],
+                                      draftStyle.index('voiceRate', 1),
+                                      (n) => update(
+                                        () => draftStyle.data['voiceRate'] = n,
                                       ),
-                                      if (settingQuery.isNotEmpty)
-                                        for (final e in sections.entries.where(
-                                          (e) => e.key.toLowerCase().contains(
-                                            settingQuery,
-                                          ),
-                                        ))
-                                          ListTile(
-                                            contentPadding: EdgeInsets.zero,
-                                            title: Text(e.key),
-                                            onTap: () {
-                                              FocusScope.of(c).unfocus();
-                                              final to = e.value.currentContext;
-                                              if (to != null) {
-                                                Scrollable.ensureVisible(
-                                                  to,
-                                                  duration: const Duration(
-                                                    milliseconds: 400,
-                                                  ),
-                                                  curve: ease,
-                                                );
-                                              }
-                                            },
-                                          ),
-                                    ]),
-                                    const SizedBox(height: 14),
-                                    anchor(0),
-                                    group([
-                                      Row(
-                                        children: [
-                                          Mark(I.lock, color: blue, size: 21),
-                                          SizedBox(width: 12),
-                                          Expanded(
-                                            child: SideFade(
-                                              TextFormField(
-                                                initialValue: secret,
-                                                autocorrect: false,
-                                                enableSuggestions: false,
-                                                obscureText: hidden,
-                                                onChanged: (a) =>
-                                                    secret = a.trim(),
-                                                decoration: InputDecoration(
-                                                  hintText:
-                                                      'API-ключ OpenRouter',
-                                                  border: InputBorder.none,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          iconTap(
-                                            'Видимость ключа',
-                                            hidden ? I.eye : I.eye_slash,
-                                            () =>
-                                                update(() => hidden = !hidden),
-                                            color: muted,
-                                          ),
-                                        ],
-                                      ),
-                                    ]),
-                                    const SizedBox(height: 16),
+                                    ),
+                                    const SizedBox(height: 10),
 
-                                    anchor(1),
-                                    group([
-                                      Padding(
-                                        padding: EdgeInsets.only(top: 14),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                'Громкость голоса',
-                                                style: TextStyle(
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                            ),
-                                            if (!speak)
-                                              MotionIcon(
-                                                I.speaker_slash,
-                                                color: Colors.redAccent,
-                                                size: 22,
-                                              )
-                                            else
-                                              VolumeNumber(
-                                                (level * 100).round(),
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                      ExcludeSemantics(
-                                        excluding: !speak,
-                                        child: IgnorePointer(
-                                          ignoring: !speak,
-                                          child: AnimatedOpacity(
-                                            duration: Duration(
-                                              milliseconds: 220,
-                                            ),
-                                            opacity: speak ? 1 : .36,
-                                            child: Column(
-                                              children: [
-                                                Row(
-                                                  children: [
-                                                    iconTap(
-                                                      'Тише',
-                                                      I.speaker_1,
-                                                      speak
-                                                          ? () => adjust(
-                                                              level - .05,
-                                                            )
-                                                          : null,
-                                                      color: muted,
-                                                    ),
-                                                    Expanded(
-                                                      child: Liquid(
-                                                        speak ? level : 0,
-                                                        (x) {
-                                                          if (speak) adjust(x);
-                                                        },
-                                                      ),
-                                                    ),
-                                                    iconTap(
-                                                      'Громче',
-                                                      I.speaker_2,
-                                                      speak
-                                                          ? () => adjust(
-                                                              level + .05,
-                                                            )
-                                                          : null,
-                                                      color: muted,
-                                                    ),
-                                                  ],
-                                                ),
-                                                Divider(height: 1),
-                                                Row(
-                                                  children: [
-                                                    Mark(
-                                                      I.waveform,
-                                                      color: blue,
-                                                      size: 21,
-                                                    ),
-                                                    const SizedBox(width: 12),
-                                                    Expanded(
-                                                      child: SideFade(
-                                                        TextFormField(
-                                                          initialValue: v,
-                                                          enabled: speak,
-                                                          obscureText:
-                                                              maskVoice,
-                                                          autocorrect: false,
-                                                          enableSuggestions:
-                                                              false,
-                                                          onChanged: (a) =>
-                                                              v = a.trim(),
-                                                          decoration:
-                                                              const InputDecoration(
-                                                                hintText: 'ID голоса Fish Audio',
-                                                                border:
-                                                                    InputBorder
-                                                                        .none,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    iconTap(
-                                                      'Видимость ID голоса',
-                                                      maskVoice
-                                                          ? I.eye
-                                                          : I.eye_slash,
-                                                      () => update(
-                                                        () => maskVoice =
-                                                            !maskVoice,
-                                                      ),
-                                                      color: muted,
-                                                    ),
-                                                  ],
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      OptionStrip(
-                                        'Скорость речи',
-                                        ['0,85×', '1×', '1,2×'],
-                                        draftStyle.index('voiceRate', 1),
-                                        (n) => update(
-                                          () =>
-                                              draftStyle.data['voiceRate'] = n,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 10),
-
-                                      Divider(height: 1),
+                                    Divider(height: 1),
+                                    toggle(
+                                      'Отправлять голосом',
+                                      'Сразу после распознавания',
+                                      auto,
+                                      (a) => update(() => auto = a),
+                                    ),
+                                    Divider(height: 1),
+                                    toggle(
+                                      'Тихий ввод',
+                                      'Речь распознаётся на телефоне на русском языке',
+                                      quiet,
+                                      (a) => update(() => quiet = a),
+                                    ),
+                                    Divider(height: 1),
+                                    if (quiet)
                                       toggle(
-                                        'Отправлять голосом',
-                                        'Сразу после распознавания',
-                                        auto,
-                                        (a) => update(() => auto = a),
-                                      ),
-                                      Divider(height: 1),
-                                      toggle(
-                                        'Тихий ввод',
-                                        'Речь распознаётся на телефоне на русском языке',
-                                        quiet,
-                                        (a) => update(() => quiet = a),
-                                      ),
-                                      Divider(height: 1),
-                                      if (quiet)
-                                        toggle(
-                                          'Шумоподавление',
-                                          'В тихом вводе, если поддерживается микрофоном',
-                                          draftStyle.data['noise'] != false,
-                                          (a) => update(
-                                            () => draftStyle.data['noise'] = a,
-                                          ),
-                                        ),
-                                      OptionStrip(
-                                        'Пауза в речи',
-                                        ['Короткая', 'Авто', 'Длинная'],
-                                        draftStyle.index('pause', 1),
-                                        (v) => update(
-                                          () => draftStyle.data['pause'] = v,
+                                        'Шумоподавление',
+                                        'В тихом вводе, если поддерживается микрофоном',
+                                        draftStyle.data['noise'] != false,
+                                        (a) => update(
+                                          () => draftStyle.data['noise'] = a,
                                         ),
                                       ),
-                                      const SizedBox(height: 10),
-                                      toggle(
-                                        'Слушать «Атлас»',
-                                        'Скажи «Атлас» на главном экране и произнеси команду. Ключевое слово распознаётся на телефоне. Во время озвучки оно остановит ответ.',
-                                        listenForAtlas,
-                                        (enabled) async {
-                                          final granted =
-                                              enabled && await requestWakeMic();
-                                          if (!c.mounted) return;
-                                          update(
-                                            () => listenForAtlas = granted,
+                                    OptionStrip(
+                                      'Пауза в речи',
+                                      ['Короткая', 'Авто', 'Длинная'],
+                                      draftStyle.index('pause', 1),
+                                      (v) => update(
+                                        () => draftStyle.data['pause'] = v,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    toggle(
+                                      'Слушать «Атлас»',
+                                      'Скажи «Атлас» на главном экране и произнеси команду. Ключевое слово распознаётся на телефоне. Во время озвучки оно остановит ответ.',
+                                      listenForAtlas,
+                                      (enabled) async {
+                                        final granted =
+                                            enabled && await requestWakeMic();
+                                        if (!c.mounted) return;
+                                        update(() => listenForAtlas = granted);
+                                        if (enabled && !granted) {
+                                          await confirm(
+                                            c,
+                                            'Нужен микрофон',
+                                            'Разреши доступ к микрофону в настройках Android и включи «Слушать Атлас» ещё раз.',
+                                            'Понятно',
                                           );
-                                          if (enabled && !granted) {
-                                            await confirm(
-                                              c,
-                                              'Нужен микрофон',
-                                              'Разреши доступ к микрофону в настройках Android и включи «Слушать Атлас» ещё раз.',
-                                              'Понятно',
-                                            );
-                                          }
-                                        },
+                                        }
+                                      },
+                                    ),
+                                    Divider(height: 1),
+                                    ExpansionTile(
+                                      trailing: const ExpansionArrow(),
+                                      tilePadding: EdgeInsets.zero,
+                                      shape: const Border(),
+                                      collapsedShape: const Border(),
+                                      title: Text(
+                                        'Словарь произношения',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w500,
+                                          color: ink,
+                                        ),
                                       ),
-                                      Divider(height: 1),
-                                      ExpansionTile(
-                                        tilePadding: EdgeInsets.zero,
-                                        shape: const Border(),
-                                        collapsedShape: const Border(),
-                                        title: Text(
-                                          'Словарь произношения',
+                                      children: [
+                                        Text(
+                                          'По одной замене в строке. Например, Atlas = Атлас. Замены применяются только к озвучке.',
                                           style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w500,
-                                            color: ink,
+                                            color: muted,
+                                            fontSize: 13,
                                           ),
                                         ),
-                                        children: [
-                                          Text(
-                                            'По одной замене в строке. Например, Atlas = Атлас. Замены применяются только к озвучке.',
-                                            style: TextStyle(
-                                              color: muted,
-                                              fontSize: 13,
-                                            ),
-                                          ),
-                                          TextFormField(
-                                            initialValue: dictionary,
-                                            minLines: 2,
-                                            maxLines: 6,
-                                            maxLength: 1600,
-                                            onChanged: (v) => dictionary = v,
-                                            decoration: const InputDecoration(
-                                              hintText:
-                                                  'OpenRouter = оупен роутер',
-                                              border: InputBorder.none,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      Divider(height: 1),
-                                      toggle(
-                                        'Звуки действий',
-                                        'Настройте события в студии',
-                                        sounds,
-                                        (a) => update(() => sounds = a),
-                                      ),
-                                    ]),
-                                    SizedBox(height: 16),
-                                    anchor(2),
-                                    group([
-                                      Padding(
-                                        padding: EdgeInsets.only(
-                                          top: 16,
-                                          bottom: 13,
-                                        ),
-                                        child: Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            'Оформление',
-                                            style: AtlasType.section,
+                                        TextFormField(
+                                          initialValue: dictionary,
+                                          minLines: 2,
+                                          maxLines: 6,
+                                          maxLength: 1600,
+                                          onChanged: (v) => dictionary = v,
+                                          decoration: const InputDecoration(
+                                            hintText:
+                                                'OpenRouter = оупен роутер',
+                                            border: InputBorder.none,
                                           ),
                                         ),
+                                      ],
+                                    ),
+                                    Divider(height: 1),
+                                    toggle(
+                                      'Звуки действий',
+                                      'Настройте события в студии',
+                                      sounds,
+                                      (a) => update(() => sounds = a),
+                                    ),
+                                  ]),
+                                  SizedBox(height: 16),
+                                  anchor(2),
+                                  group([
+                                    Padding(
+                                      padding: EdgeInsets.only(
+                                        top: 16,
+                                        bottom: 13,
                                       ),
-                                      anchor(3),
-                                      routeRow(I.slider_horizontal_3, 'Студия', () async {
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          'Оформление',
+                                          style: AtlasType.section,
+                                        ),
+                                      ),
+                                    ),
+                                    anchor(3),
+                                    routeRow(
+                                      I.slider_horizontal_3,
+                                      'Студия',
+                                      () async {
                                         final changed = await openStudio(
                                           c,
                                           draftStyle,
@@ -2219,617 +2187,551 @@ class _HomeState extends State<Home>
                                             );
                                           }
                                         }
-                                      }),
-                                      AccentPicker(draftStyle.look.tint, (i) {
-                                        update(
-                                          () => draftStyle.data['color'] = i,
-                                        );
-                                        draftStyle.data.remove(
-                                          draftStyle.colorKey,
-                                        );
-                                        draftStyle.data.remove('rgb');
-                                        draftStyle.data.remove('secondary');
-
-                                        customColor.value = null;
-                                        accentIndex.value = i;
-                                        if (mounted) {
-                                          setState(() {});
-                                        }
-                                      }),
-
-                                      ThemePicker(
-                                        mode,
-                                        (v) => themeCurtain(c, v, () {
-                                          if (c.mounted) {
-                                            update(() {
-                                              mode = v;
-                                              dark.value = themeDark(v);
-                                              customColor.value =
-                                                  draftStyle.look.primary;
-                                            });
-                                          }
-                                        }),
-                                      ),
-                                      SizedBox(height: 16),
-                                      OptionStrip(
-                                        'Как показывать ответ',
-                                        const [
-                                          'Целиком',
-                                          'По буквам',
-                                          'По словам',
-                                        ],
-                                        speed,
-                                        (n) => update(() => speed = n),
-                                      ),
-                                      OptionStrip(
-                                        'Размер шрифта ответа',
-                                        const ['Мелкий', 'Обычный', 'Крупный'],
-                                        sizeIndex,
-                                        (n) => update(() => sizeIndex = n),
-                                      ),
-                                    ]),
-                                    SizedBox(height: 16),
-                                    group([
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: 16,
-                                          bottom: 8,
-                                        ),
-                                        child: Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            'Контекст телефона',
-                                            style: AtlasType.section,
-                                          ),
-                                        ),
-                                      ),
-                                      Text(
-                                        'Выбранные сведения добавляются к запросам в OpenRouter. Места передаются только по названию.',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: muted,
-                                        ),
-                                      ),
-                                      for (final (id, title, sub) in [
-                                        (
-                                          'power',
-                                          'Питание и сеть',
-                                          'Зарядка и тип подключения',
-                                        ),
-                                        (
-                                          'sound',
-                                          'Аудиоустройства',
-                                          'Музыка, Bluetooth и наушники',
-                                        ),
-                                        if (draftStyle.data['ctx.sound'] ==
-                                            true)
-                                          (
-                                            'headset',
-                                            'Озвучивать только в наушниках',
-                                            'Учитывает общий выключатель звука',
-                                          ),
-                                        (
-                                          'meeting',
-                                          'Тишина на встречах',
-                                          'Занятость в календаре без названий событий',
-                                        ),
-                                        (
-                                          'usage',
-                                          'Последнее приложение',
-                                          'За последний час. Разрешите статистику использования Android',
-                                        ),
-                                        (
-                                          'place',
-                                          'Места и движение',
-                                          'По последней геопозиции. Скорость доступна не всегда',
-                                        ),
-                                      ])
-                                        toggle(
-                                          title,
-                                          sub,
-                                          draftStyle.data['ctx.$id'] == true,
-                                          (v) async {
-                                            update(() {
-                                              draftStyle.data['ctx.$id'] = v;
-                                              if (id == 'sound' && !v) {
-                                                draftStyle.data['ctx.headset'] =
-                                                    false;
-                                              }
-                                            });
-                                            if (v && id == 'usage') {
-                                              await phone.invokeMethod(
-                                                'usage_access',
-                                              );
-                                            }
-                                            if (v &&
-                                                [
-                                                  'place',
-                                                  'meeting',
-                                                ].contains(id)) {
-                                              await phone.invokeMethod(
-                                                'grant',
-                                                id == 'place'
-                                                    ? 'city'
-                                                    : 'agenda',
-                                              );
-                                            }
-                                          },
-                                        ),
-                                      if (draftStyle.data['ctx.place'] == true)
-                                        Wrap(
-                                          children: [
-                                            for (final v in [
-                                              'Дом',
-                                              'Работа',
-                                              '',
-                                            ])
-                                              TextButton(
-                                                onPressed: () async {
-                                                  final answer = await phone
-                                                      .invokeMethod<String>(
-                                                        'place',
-                                                        {'label': v},
-                                                      );
-                                                  if (mounted) {
-                                                    notify(answer ?? '');
-                                                  }
-                                                },
-                                                child: Text(
-                                                  v.isEmpty
-                                                      ? 'Удалить места'
-                                                      : 'Здесь $v',
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                    ]),
-                                    SizedBox(height: 16),
-                                    anchor(4),
-                                    group([
-                                      PromptPreview(basePrompt),
-                                      const SizedBox(height: 16),
-                                      OptionStrip(
-                                        'Длина ответов ИИ',
-                                        const [
-                                          'Кратко',
-                                          'По задаче',
-                                          'Подробно',
-                                        ],
-                                        draftStyle.index('length', 1),
-                                        (v) => update(
-                                          () => draftStyle.data['length'] = v,
-                                        ),
-                                      ),
-                                      Padding(
-                                        padding: EdgeInsets.only(
-                                          top: 16,
-                                          bottom: 10,
-                                        ),
-                                        child: Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            'Мои инструкции',
-                                            style: AtlasType.section,
-                                          ),
-                                        ),
-                                      ),
-                                      Divider(height: 1),
-                                      Padding(
-                                        padding: EdgeInsets.only(bottom: 14),
-                                        child: TextFormField(
-                                          initialValue: instructions,
-                                          textAlignVertical:
-                                              TextAlignVertical.top,
-                                          onChanged: (a) =>
-                                              instructions = a.trim(),
-                                          minLines: 3,
-                                          maxLines: 6,
-                                          maxLength: 1500,
-                                          decoration: InputDecoration(
-                                            isDense: true,
-                                            contentPadding:
-                                                EdgeInsets.symmetric(
-                                                  vertical: 12,
-                                                ),
-                                            hintStyle: TextStyle(
-                                              color: muted,
-                                              fontSize: 15,
-                                            ),
-                                            counterStyle: TextStyle(
-                                              color: muted,
-                                              fontSize: 12,
-                                            ),
-                                            hintText: 'Как к вам обращаться, стиль ответов…',
-                                            border: InputBorder.none,
-                                          ),
-                                        ),
-                                      ),
-                                    ]),
-                                    SizedBox(height: 16),
-                                    anchor(5),
-                                    routeRow(I.verified, 'Доступ к функциям', () async {
-                                      filter = '';
-                                      policy = 0;
-                                      await atlasSheet(
-                                        c,
-                                        'Доступ к функциям',
-                                        (page) => StatefulBuilder(
-                                          builder: (context, update) => ListView(
-                                            key: const PageStorageKey(
-                                              'permissions',
-                                            ),
-                                            keyboardDismissBehavior:
-                                                ScrollViewKeyboardDismissBehavior
-                                                    .onDrag,
-                                            padding: const EdgeInsets.fromLTRB(
-                                              16,
-                                              24,
-                                              16,
-                                              32,
-                                            ),
-                                            children: [
-                                              group([
-                                                const SizedBox(height: 14),
-                                                Container(
-                                                  decoration: BoxDecoration(
-                                                    color: ink.withValues(
-                                                      alpha: .055,
-                                                    ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          14,
-                                                        ),
-                                                  ),
-                                                  padding: EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                  ),
-                                                  child: SideFade(
-                                                    TextField(
-                                                      onChanged: (value) =>
-                                                          update(
-                                                            () => filter = value
-                                                                .toLowerCase()
-                                                                .trim(),
-                                                          ),
-                                                      decoration: InputDecoration(
-                                                        hintText:
-                                                            'Найти функцию',
-                                                        border:
-                                                            InputBorder.none,
-                                                        isDense: true,
-                                                        contentPadding:
-                                                            EdgeInsets.symmetric(
-                                                              vertical: 12,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                                SizedBox(height: 14),
-                                                OptionStrip(
-                                                  'Показать',
-                                                  const [
-                                                    'Все',
-                                                    'Сразу',
-                                                    'С запросом',
-                                                  ],
-                                                  policy,
-                                                  (n) =>
-                                                      update(() => policy = n),
-                                                ),
-                                                for (final e in labels.entries)
-                                                  FilterRow(
-                                                    key: ValueKey(
-                                                      'filter.${e.key}',
-                                                    ),
-                                                    visible: matches(e),
-                                                    child: Column(
-                                                      children: [
-                                                        AccessChoice(
-                                                          e.value,
-                                                          levels[e.key]!,
-                                                          (a) => update(
-                                                            () =>
-                                                                levels[e.key] =
-                                                                    a,
-                                                          ),
-                                                          key: ValueKey(
-                                                            'access.${e.key}',
-                                                          ),
-                                                        ),
-                                                        Divider(height: 1),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                FilterRow(
-                                                  visible: !labels.entries.any(
-                                                    matches,
-                                                  ),
-                                                  child: Padding(
-                                                    padding: EdgeInsets.all(18),
-                                                    child: Text(
-                                                      'Ничего не найдено',
-                                                      style: TextStyle(
-                                                        color: muted,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ], live: true),
-                                            ],
-                                          ),
-                                        ),
-                                        mini: overlay,
+                                      },
+                                      inset: true,
+                                    ),
+                                    const SizedBox(height: 20),
+                                    AccentPicker(draftStyle.look.tint, (i) {
+                                      update(
+                                        () => draftStyle.data['color'] = i,
                                       );
-                                      if (c.mounted) update(() {});
+                                      accentIndex.value = i;
+                                      if (mounted) {
+                                        setState(() {});
+                                      }
                                     }),
 
-                                    SizedBox(height: 18),
-                                    anchor(6),
-                                    AccessEntry(
+                                    ThemePicker(
+                                      mode,
+                                      (v) => themeCurtain(c, v, () {
+                                        if (c.mounted) {
+                                          update(() {
+                                            mode = v;
+                                            dark.value = themeDark(v);
+                                          });
+                                        }
+                                      }),
+                                    ),
+                                    SizedBox(height: 16),
+                                    OptionStrip(
+                                      'Как показывать ответ',
+                                      const [
+                                        'Целиком',
+                                        'По буквам',
+                                        'По словам',
+                                      ],
+                                      speed,
+                                      (n) => update(() => speed = n),
+                                    ),
+                                    OptionStrip(
+                                      'Размер шрифта ответа',
+                                      const ['Мелкий', 'Обычный', 'Крупный'],
+                                      sizeIndex,
+                                      (n) => update(() => sizeIndex = n),
+                                    ),
+                                  ]),
+                                  SizedBox(height: 16),
+                                  group([
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: 16,
+                                        bottom: 8,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          'Контекст телефона',
+                                          style: AtlasType.section,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      'Выбранные сведения добавляются к запросам в OpenRouter. Места передаются только по названию.',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: muted,
+                                      ),
+                                    ),
+                                    for (final (id, title, sub) in [
+                                      (
+                                        'power',
+                                        'Питание и сеть',
+                                        'Зарядка и тип подключения',
+                                      ),
+                                      (
+                                        'sound',
+                                        'Аудиоустройства',
+                                        'Музыка, Bluetooth и наушники',
+                                      ),
+                                      if (draftStyle.data['ctx.sound'] == true)
+                                        (
+                                          'headset',
+                                          'Озвучивать только в наушниках',
+                                          'Учитывает общий выключатель звука',
+                                        ),
+                                      (
+                                        'meeting',
+                                        'Тишина на встречах',
+                                        'Занятость в календаре без названий событий',
+                                      ),
+                                      (
+                                        'usage',
+                                        'Последнее приложение',
+                                        'За последний час. Разрешите статистику использования Android',
+                                      ),
+                                      (
+                                        'place',
+                                        'Места и движение',
+                                        'По последней геопозиции. Скорость доступна не всегда',
+                                      ),
+                                    ])
+                                      toggle(
+                                        title,
+                                        sub,
+                                        draftStyle.data['ctx.$id'] == true,
+                                        (v) async {
+                                          update(() {
+                                            draftStyle.data['ctx.$id'] = v;
+                                            if (id == 'sound' && !v) {
+                                              draftStyle.data['ctx.headset'] =
+                                                  false;
+                                            }
+                                          });
+                                          if (v && id == 'usage') {
+                                            await phone.invokeMethod(
+                                              'usage_access',
+                                            );
+                                          }
+                                          if (v &&
+                                              [
+                                                'place',
+                                                'meeting',
+                                              ].contains(id)) {
+                                            await phone.invokeMethod(
+                                              'grant',
+                                              id == 'place' ? 'city' : 'agenda',
+                                            );
+                                          }
+                                        },
+                                      ),
+                                    if (draftStyle.data['ctx.place'] == true)
+                                      Wrap(
+                                        children: [
+                                          for (final v in ['Дом', 'Работа', ''])
+                                            TextButton(
+                                              onPressed: () async {
+                                                final answer = await phone
+                                                    .invokeMethod<String>(
+                                                      'place',
+                                                      {'label': v},
+                                                    );
+                                                if (mounted) {
+                                                  notify(answer ?? '');
+                                                }
+                                              },
+                                              child: Text(
+                                                v.isEmpty
+                                                    ? 'Удалить места'
+                                                    : 'Здесь $v',
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                  ]),
+                                  SizedBox(height: 16),
+                                  anchor(4),
+                                  group([
+                                    PromptPreview(basePrompt),
+                                    const SizedBox(height: 16),
+                                    OptionStrip(
+                                      'Длина ответов ИИ',
+                                      const ['Кратко', 'По задаче', 'Подробно'],
+                                      draftStyle.index('length', 1),
+                                      (v) => update(
+                                        () => draftStyle.data['length'] = v,
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: EdgeInsets.only(
+                                        top: 16,
+                                        bottom: 10,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          'Мои инструкции',
+                                          style: AtlasType.section,
+                                        ),
+                                      ),
+                                    ),
+                                    Divider(height: 1),
+                                    Padding(
+                                      padding: EdgeInsets.only(bottom: 14),
+                                      child: TextFormField(
+                                        initialValue: instructions,
+                                        textAlignVertical:
+                                            TextAlignVertical.top,
+                                        onChanged: (a) =>
+                                            instructions = a.trim(),
+                                        minLines: 3,
+                                        maxLines: 6,
+                                        maxLength: 1500,
+                                        decoration: InputDecoration(
+                                          isDense: true,
+                                          contentPadding: EdgeInsets.symmetric(
+                                            vertical: 12,
+                                          ),
+                                          hintStyle: TextStyle(
+                                            color: muted,
+                                            fontSize: 15,
+                                          ),
+                                          counterStyle: TextStyle(
+                                            color: muted,
+                                            fontSize: 12,
+                                          ),
+                                          hintText: 'Как к вам обращаться, стиль ответов…',
+                                          border: InputBorder.none,
+                                        ),
+                                      ),
+                                    ),
+                                  ]),
+                                  SizedBox(height: 16),
+                                  anchor(5),
+                                  routeRow(I.verified, 'Доступ к функциям', () async {
+                                    filter = '';
+                                    policy = 0;
+                                    await atlasSheet(
+                                      c,
+                                      'Доступ к функциям',
+                                      (page) => StatefulBuilder(
+                                        builder: (context, update) => ListView(
+                                          key: const PageStorageKey(
+                                            'permissions',
+                                          ),
+                                          keyboardDismissBehavior:
+                                              ScrollViewKeyboardDismissBehavior
+                                                  .onDrag,
+                                          padding: const EdgeInsets.fromLTRB(
+                                            16,
+                                            24,
+                                            16,
+                                            32,
+                                          ),
+                                          children: [
+                                            group([
+                                              const SizedBox(height: 14),
+                                              Container(
+                                                decoration: BoxDecoration(
+                                                  color: ink.withValues(
+                                                    alpha: .055,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                ),
+                                                padding: EdgeInsets.symmetric(
+                                                  horizontal: 12,
+                                                ),
+                                                child: SideFade(
+                                                  TextField(
+                                                    onChanged: (value) =>
+                                                        update(
+                                                          () => filter = value
+                                                              .toLowerCase()
+                                                              .trim(),
+                                                        ),
+                                                    decoration: InputDecoration(
+                                                      hintText: 'Найти функцию',
+                                                      border: InputBorder.none,
+                                                      isDense: true,
+                                                      contentPadding:
+                                                          EdgeInsets.symmetric(
+                                                            vertical: 12,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              SizedBox(height: 14),
+                                              OptionStrip(
+                                                'Показать',
+                                                const [
+                                                  'Все',
+                                                  'Сразу',
+                                                  'С запросом',
+                                                ],
+                                                policy,
+                                                (n) => update(() => policy = n),
+                                              ),
+                                              for (final e in labels.entries)
+                                                FilterRow(
+                                                  key: ValueKey(
+                                                    'filter.${e.key}',
+                                                  ),
+                                                  visible: matches(e),
+                                                  child: Column(
+                                                    children: [
+                                                      AccessChoice(
+                                                        e.value,
+                                                        levels[e.key]!,
+                                                        (a) => update(
+                                                          () =>
+                                                              levels[e.key] = a,
+                                                        ),
+                                                        key: ValueKey(
+                                                          'access.${e.key}',
+                                                        ),
+                                                      ),
+                                                      Divider(height: 1),
+                                                    ],
+                                                  ),
+                                                ),
+                                              FilterRow(
+                                                visible: !labels.entries.any(
+                                                  matches,
+                                                ),
+                                                child: Padding(
+                                                  padding: EdgeInsets.all(18),
+                                                  child: Text(
+                                                    'Ничего не найдено',
+                                                    style: TextStyle(
+                                                      color: muted,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ], live: true),
+                                          ],
+                                        ),
+                                      ),
                                       mini: overlay,
-                                      child: Container(
-                                        decoration: surfaceStyle(20),
-                                        padding: const EdgeInsets.all(16),
-                                        margin: const EdgeInsets.only(
-                                          bottom: 16,
+                                    );
+                                    if (c.mounted) update(() {});
+                                  }),
+
+                                  SizedBox(height: 18),
+                                  anchor(6),
+                                  AccessEntry(
+                                    mini: overlay,
+                                    child: Container(
+                                      decoration: surfaceStyle(20),
+                                      padding: const EdgeInsets.all(16),
+                                      margin: const EdgeInsets.only(bottom: 16),
+                                      child: Row(
+                                        children: [
+                                          MotionIcon(
+                                            I.lock,
+                                            color: blue,
+                                            size: 20,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              'Доступы',
+                                              style: TextStyle(
+                                                color: ink,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                          MotionIcon(
+                                            I.chevron_down,
+                                            color: muted,
+                                            size: 16,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+
+                                  UpdateOptions(widget.prefs),
+                                  const SizedBox(height: 14),
+                                  group([
+                                    Press(
+                                      checkingRelease
+                                          ? null
+                                          : () async {
+                                              update(() {
+                                                checkingRelease = true;
+                                                updateHint = null;
+                                              });
+                                              await checkRelease(
+                                                c,
+                                                widget.prefs,
+                                                () =>
+                                                    c.mounted &&
+                                                    ModalRoute.of(c)
+                                                            ?.isCurrent ==
+                                                        true,
+                                                report: (hint) {
+                                                  if (c.mounted) {
+                                                    update(
+                                                      () => updateHint = hint,
+                                                    );
+                                                  }
+                                                },
+                                              );
+                                              if (c.mounted) {
+                                                update(
+                                                  () => checkingRelease = false,
+                                                );
+                                              }
+                                            },
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 15,
                                         ),
                                         child: Row(
                                           children: [
-                                            MotionIcon(
-                                              I.lock,
-                                              color: blue,
-                                              size: 20,
-                                            ),
+                                            Mark(I.past, color: blue, size: 21),
                                             const SizedBox(width: 12),
                                             Expanded(
-                                              child: Text(
-                                                'Доступы',
-                                                style: TextStyle(
-                                                  color: ink,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    checkingRelease
+                                                        ? 'Проверяю GitHub…'
+                                                        : 'Проверить обновления',
+                                                    style: TextStyle(
+                                                      color: ink,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      fontSize: 16,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    updateHint ??
+                                                        'Атлас $currentVersion',
+                                                    style: TextStyle(
+                                                      color: muted,
+                                                      fontSize: 13,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                            MotionIcon(
-                                              I.chevron_down,
-                                              color: muted,
-                                              size: 16,
-                                            ),
+                                            if (checkingRelease)
+                                              const CupertinoActivityIndicator()
+                                            else
+                                              Mark(
+                                                I.chevron_down,
+                                                color: muted,
+                                                size: 16,
+                                              ),
                                           ],
                                         ),
                                       ),
                                     ),
-
-                                    UpdateOptions(widget.prefs),
-                                    const SizedBox(height: 14),
-                                    group([
-                                      Press(
-                                        checkingRelease
-                                            ? null
-                                            : () async {
-                                                update(() {
-                                                  checkingRelease = true;
-                                                  updateHint = null;
-                                                });
-                                                await checkRelease(
-                                                  c,
-                                                  widget.prefs,
-                                                  () =>
-                                                      c.mounted &&
-                                                      ModalRoute.of(c)
-                                                              ?.isCurrent ==
-                                                          true,
-                                                  report: (hint) {
-                                                    if (c.mounted) {
-                                                      update(
-                                                        () => updateHint = hint,
-                                                      );
-                                                    }
-                                                  },
-                                                );
-                                                if (c.mounted) {
-                                                  update(
-                                                    () =>
-                                                        checkingRelease = false,
-                                                  );
-                                                }
-                                              },
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 15,
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Mark(
-                                                I.past,
-                                                color: blue,
-                                                size: 21,
-                                              ),
-                                              const SizedBox(width: 12),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      checkingRelease
-                                                          ? 'Проверяю GitHub…'
-                                                          : 'Проверить обновления',
-                                                      style: TextStyle(
-                                                        color: ink,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        fontSize: 16,
-                                                      ),
-                                                    ),
-                                                    Text(
-                                                      updateHint ??
-                                                          'Атлас $currentVersion',
-                                                      style: TextStyle(
-                                                        color: muted,
-                                                        fontSize: 13,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              if (checkingRelease)
-                                                const CupertinoActivityIndicator()
-                                              else
-                                                Mark(
-                                                  I.chevron_down,
-                                                  color: muted,
-                                                  size: 16,
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                      const Divider(height: 1),
-                                      Press(
-                                        () async {
-                                          final yes = await confirm(
-                                            c,
-                                            'Сбросить настройки?',
-                                            'Вернутся исходные настройки голоса, темы, инструкций и доступа к функциям. Ключ OpenRouter, чат и память сохранятся.',
-                                            'Сбросить',
-                                          );
-                                          if (yes == true && c.mounted) {
-                                            reset = true;
-                                            Navigator.pop(c, true);
-                                          }
-                                        },
-                                        Center(
-                                          child: Text(
-                                            'Сбросить настройки',
-                                            style: TextStyle(
-                                              color: Colors.redAccent,
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ]),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          child: AnimatedContainer(
-                            duration: Duration(milliseconds: 180),
-                            height: 76,
-                            decoration: BoxDecoration(
-                              color: overlay
-                                  ? paper
-                                  : panelColor(paper, transparency.value * .55),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: paper.withValues(
-                                    alpha: scrolled ? .88 : .65,
-                                  ),
-                                  blurRadius: 18,
-                                  offset: Offset(0, 7),
-                                ),
-                              ],
-                            ),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Positioned(
-                                  top: 8,
-                                  child: Container(
-                                    width: 38,
-                                    height: 4,
-                                    decoration: BoxDecoration(
-                                      color: muted.withValues(alpha: .32),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 31,
-                                  child: Text(
-                                    factsOnly ? 'Память' : 'Настройки',
-                                    style: AtlasType.title,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  paper.withValues(alpha: 0),
-                                  paper.withValues(alpha: .95),
-                                  paper,
-                                ],
-                                stops: [0, .48, 1],
-                              ),
-                            ),
-                            child: Padding(
-                              padding: EdgeInsets.only(top: 6, bottom: 10),
-                              child: Center(
-                                child: Press(
-                                  () => Navigator.pop(c, true),
-                                  Container(
-                                    height: 48,
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 28,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: cobalt,
-                                      borderRadius: BorderRadius.circular(26),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: cobalt.withValues(alpha: .21),
-                                          offset: Offset(0, 5),
-                                          blurRadius: 14,
-                                        ),
-                                      ],
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Mark(
-                                          I.done,
-                                          color: Colors.white,
-                                          size: 20,
-                                        ),
-                                        SizedBox(width: 8),
-                                        Text(
-                                          'Сохранить',
+                                    const Divider(height: 1),
+                                    Press(
+                                      () async {
+                                        final yes = await confirm(
+                                          c,
+                                          'Сбросить настройки?',
+                                          'Вернутся исходные настройки голоса, темы, инструкций и доступа к функциям. Ключ OpenRouter, чат и память сохранятся.',
+                                          'Сбросить',
+                                        );
+                                        if (yes == true && c.mounted) {
+                                          reset = true;
+                                          Navigator.pop(c, true);
+                                        }
+                                      },
+                                      Center(
+                                        child: Text(
+                                          'Сбросить настройки',
                                           style: TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w600,
+                                            color: Colors.redAccent,
                                             fontSize: 16,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
-                                      ],
+                                      ),
                                     ),
-                                  ),
-                                  tip: 'Сохранить',
-                                ),
-                              ),
+                                  ]),
+                                ],
+                              ],
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: AnimatedContainer(
+                          duration: Duration(milliseconds: 180),
+                          height: 76,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Positioned(
+                                top: 8,
+                                child: Container(
+                                  width: 38,
+                                  height: 4,
+                                  decoration: BoxDecoration(
+                                    color: muted.withValues(alpha: .32),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: 31,
+                                child: Text(
+                                  factsOnly ? 'Память' : 'Настройки',
+                                  style: AtlasType.title,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Padding(
+                          padding: EdgeInsets.only(top: 6, bottom: 10),
+                          child: Center(
+                            child: Press(
+                              () => Navigator.pop(c, true),
+                              Container(
+                                height: 48,
+                                padding: EdgeInsets.symmetric(horizontal: 28),
+                                decoration: BoxDecoration(
+                                  color: cobalt,
+                                  borderRadius: BorderRadius.circular(26),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: cobalt.withValues(alpha: .21),
+                                      offset: Offset(0, 5),
+                                      blurRadius: 14,
+                                    ),
+                                  ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Mark(I.done, color: Colors.white, size: 20),
+                                    SizedBox(width: 8),
+                                    Text(
+                                      'Сохранить',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 16,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              tip: 'Сохранить',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -3825,6 +3727,14 @@ class _HomeState extends State<Home>
         ? 'Что на фото?'
         : '';
     if (question.isEmpty) return;
+    final asAgent = input.agent.value;
+    if (asAgent) {
+      if (image != null || document != null || interpreting != null) {
+        notify('Для плана нужен текст без вложений и режима перевода.');
+        return;
+      }
+      question = 'Агент, $question';
+    }
     if (image == null && document == null && interpreting == null) {
       final ask = {
         'создай qr-код': 'Какой текст или ссылку записать в код?',
@@ -3849,7 +3759,8 @@ class _HomeState extends State<Home>
       setState(endDialogue);
       return;
     }
-    if (interpreting == null &&
+    if (!asAgent &&
+        interpreting == null &&
         image == null &&
         document == null &&
         quote == null) {
@@ -3931,7 +3842,7 @@ class _HomeState extends State<Home>
         ).hasMatch(question);
     final requestPlanMode =
         interpreting == null &&
-        quickCommand(question)?.$1 != "agent_job" &&
+        (asAgent || quickCommand(question)?.$1 != "agent_job") &&
         canPlan &&
         (wantsPlan(question) || continuing);
     if (continuation != null &&
@@ -4448,11 +4359,12 @@ class _HomeState extends State<Home>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      composerFocus.unfocus();
+    }
     if (state == AppLifecycleState.resumed) {
-      if (ModalRoute.of(context)?.isCurrent == true && !overlay) {
-        FocusScope.of(context).unfocus();
-      }
-
+      if (mounted) closeComposer();
       lookForUpdate();
     }
     if (state == AppLifecycleState.resumed && pendingTone != null) {
@@ -4715,6 +4627,9 @@ class _HomeState extends State<Home>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !composerFocus.hasFocus) closeComposer();
+    });
     overlay = widget.assist;
     if (!overlay && introPending) {
       pendingTone = 'arrival';
@@ -6013,43 +5928,110 @@ class _HomeState extends State<Home>
                                                             ),
                                                           ),
                                                           Expanded(
-                                                            child: TextField(
-                                                              controller: input,
-                                                              style: AtlasType
-                                                                  .body,
-                                                              onTap: () {
-                                                                if (attaching) {
-                                                                  setState(
-                                                                    () => attaching =
-                                                                        false,
+                                                            child: LayoutBuilder(
+                                                              builder: (_, constraints) => ValueListenableBuilder<bool>(
+                                                                valueListenable:
+                                                                    input.agent,
+                                                                builder: (_, active, field) {
+                                                                  final narrow =
+                                                                      constraints
+                                                                              .maxWidth <
+                                                                          176 ||
+                                                                      MediaQuery.textScalerOf(
+                                                                            context,
+                                                                          ).scale(
+                                                                            14,
+                                                                          ) >
+                                                                          19;
+                                                                  return Flex(
+                                                                    direction:
+                                                                        narrow
+                                                                        ? Axis.vertical
+                                                                        : Axis.horizontal,
+                                                                    mainAxisSize:
+                                                                        MainAxisSize
+                                                                            .min,
+                                                                    crossAxisAlignment:
+                                                                        narrow
+                                                                        ? CrossAxisAlignment
+                                                                              .start
+                                                                        : CrossAxisAlignment
+                                                                              .center,
+                                                                    children: [
+                                                                      AnimatedSize(
+                                                                        alignment:
+                                                                            Alignment.centerLeft,
+                                                                        duration: Duration(
+                                                                          milliseconds:
+                                                                              reduced
+                                                                              ? 0
+                                                                              : 280,
+                                                                        ),
+                                                                        curve:
+                                                                            ease,
+                                                                        child:
+                                                                            active
+                                                                            ? AgentBadge(() => input.agent.value = false)
+                                                                            : const SizedBox.shrink(),
+                                                                      ),
+                                                                      if (narrow)
+                                                                        field!
+                                                                      else
+                                                                        Expanded(
+                                                                          child:
+                                                                              field!,
+                                                                        ),
+                                                                    ],
                                                                   );
-                                                                }
-                                                              },
-                                                              readOnly:
-                                                                  listening,
-                                                              minLines: 1,
-                                                              maxLines: 4,
-                                                              textInputAction:
-                                                                  TextInputAction
-                                                                      .send,
-                                                              onTapOutside: (_) =>
-                                                                  FocusScope.of(
-                                                                    context,
-                                                                  ).unfocus(),
-                                                              onSubmitted: (
-                                                                _,
-                                                              ) => send(),
-                                                              decoration: InputDecoration(
-                                                                hintText:
-                                                                    'Сообщение',
-                                                                hintStyle:
-                                                                    TextStyle(
-                                                                      color:
-                                                                          muted,
-                                                                    ),
-                                                                border:
-                                                                    InputBorder
-                                                                        .none,
+                                                                },
+                                                                child: TextField(
+                                                                  key: const ValueKey(
+                                                                    'composer',
+                                                                  ),
+                                                                  controller:
+                                                                      input,
+                                                                  focusNode:
+                                                                      composerFocus,
+
+                                                                  style:
+                                                                      AtlasType
+                                                                          .body,
+                                                                  onTap: () {
+                                                                    if (attaching) {
+                                                                      setState(
+                                                                        () => attaching =
+                                                                            false,
+                                                                      );
+                                                                    }
+                                                                  },
+                                                                  readOnly:
+                                                                      listening,
+                                                                  minLines: 1,
+                                                                  maxLines: 4,
+                                                                  textInputAction:
+                                                                      TextInputAction
+                                                                          .send,
+                                                                  onTapOutside:
+                                                                      (
+                                                                        _,
+                                                                      ) => FocusScope.of(
+                                                                        context,
+                                                                      ).unfocus(),
+                                                                  onSubmitted: (
+                                                                    _,
+                                                                  ) => send(),
+                                                                  decoration: InputDecoration(
+                                                                    hintText: 'Сообщение',
+                                                                    hintStyle:
+                                                                        TextStyle(
+                                                                          color:
+                                                                              muted,
+                                                                        ),
+                                                                    border:
+                                                                        InputBorder
+                                                                            .none,
+                                                                  ),
+                                                                ),
                                                               ),
                                                             ),
                                                           ),
@@ -6365,12 +6347,12 @@ class _PlanHelp extends State<PlanHelp> {
           ),
           const SizedBox(height: 14),
           Text(
-            'Атлас добавит «Агент, » в поле сообщения. Допиши цель и отправь запрос. Атлас предложит шаги и попросит подтвердить их перед выполнением.',
+            'В поле ввода появится метка «Агент». Напиши цель и отправь запрос. Атлас предложит шаги и попросит подтвердить их перед выполнением. Крестик на метке вернёт обычный режим.',
             style: TextStyle(color: ink, fontSize: 16, height: 1.45),
           ),
           const SizedBox(height: 12),
           Text(
-            'Например, «Агент, проверь погоду и напомни взять зонт перед выходом».',
+            'Например, «Проверь погоду и напомни взять зонт перед выходом».',
             style: TextStyle(color: muted, fontSize: 15, height: 1.4),
           ),
           const SizedBox(height: 16),

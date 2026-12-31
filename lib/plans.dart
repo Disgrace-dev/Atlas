@@ -539,6 +539,7 @@ class _DeskState extends State<_Desk> with WidgetsBindingObserver {
     if ((data['historyRules'] as List? ?? []).isNotEmpty)
       block([
         ExpansionTile(
+          trailing: const ExpansionArrow(),
           title: const Text('Журнал правил'),
           children: [
             for (final v in (data['historyRules'] as List).reversed)

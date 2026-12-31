@@ -242,3 +242,70 @@ class ProgressPlan extends StatelessWidget {
     ),
   );
 }
+
+class AgentDraft extends TextEditingController {
+  final agent = ValueNotifier(false);
+  static final prefix = RegExp(r'^\s*агент\s*,\s*', caseSensitive: false);
+  @override
+  set value(TextEditingValue next) {
+    final match = prefix.firstMatch(next.text);
+    if (match != null) {
+      agent.value = true;
+      next = next.replaced(TextRange(start: 0, end: match.end), '');
+    }
+    super.value = next;
+  }
+
+  @override
+  void clear() {
+    agent.value = false;
+    super.clear();
+  }
+
+  @override
+  void dispose() {
+    agent.dispose();
+    super.dispose();
+  }
+}
+
+class AgentBadge extends StatelessWidget {
+  const AgentBadge(this.remove, {super.key});
+  final VoidCallback remove;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Выйти из режима агента',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: remove,
+      child: Container(
+        margin: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
+        padding: const EdgeInsets.fromLTRB(11, 7, 9, 7),
+        decoration: BoxDecoration(
+          color: blue.withValues(alpha: .14),
+          borderRadius: BorderRadius.circular(26),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                'Агент',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: blue,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            MotionIcon(I.close, color: blue, size: 14),
+          ],
+        ),
+      ),
+    ),
+  );
+}

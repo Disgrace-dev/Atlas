@@ -24,7 +24,7 @@ const modes = [
 ];
 const bridge = MethodChannel('jarvis/actions');
 Future<void> applyAppearance(Personal p, {bool audible = true}) async {
-  customColor.value = p.rgb == null ? null : Color(p.rgb!);
+  blurStrength.value = p.fraction('blur', .55);
   transparency.value = p.fraction('transparency', 0);
 
   accentIndex.value = p.look.tint;
@@ -129,6 +129,7 @@ class _Studio extends State<Studio> {
           'density',
           'holidays',
           'transparency',
+          'blur',
           'backdrop',
         }.contains(k)
         ? 1
@@ -136,6 +137,7 @@ class _Studio extends State<Studio> {
   });
   void setColor(int n, {bool field = true}) {
     setState(() {
+      p.data['ownColors'] = true;
       p.data[channel == 0 ? p.colorKey : 'secondary'] = 0xff000000 | n;
 
       current = 0;
@@ -176,12 +178,8 @@ class _Studio extends State<Studio> {
               ),
             ),
       ),
-      'season' when i > 1 => CustomPaint(
-        size: const Size.square(23),
-        painter: _SeasonMark(i, c),
-      ),
       'season' => Mark(
-        i == 0 ? I.xmark_circle : I.calendar,
+        const [I.xmark_circle, I.calendar, I.snow, I.flower, I.sun, I.leaf][i],
         color: c,
         size: 22,
       ),
@@ -312,7 +310,6 @@ class _Studio extends State<Studio> {
     },
   );
   Widget preview() {
-    final tint = p.look.primary ?? accentFills[p.look.tint];
     if (current == 0) {
       return Center(
         child: AspectRatio(
@@ -335,6 +332,7 @@ class _Studio extends State<Studio> {
     Widget sample(Widget child) => Frost(
       radius: 20,
       amount: p.fraction('transparency', 0),
+      blur: p.fraction('blur', .55),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
@@ -433,22 +431,9 @@ class _Studio extends State<Studio> {
       ),
     };
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(25),
-        child: BackdropScene(
-          style: p,
-          mini: false,
-          decoration: chatBackdrop(p, tint),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Center(
-              child: current == 3
-                  ? content
-                  : SingleChildScrollView(child: content),
-            ),
-          ),
-        ),
+      padding: const EdgeInsets.all(14),
+      child: Center(
+        child: current == 3 ? content : SingleChildScrollView(child: content),
       ),
     );
   }
@@ -498,30 +483,44 @@ class _Studio extends State<Studio> {
                   182.0,
                   MediaQuery.sizeOf(context).height * .21,
                 ),
-                child: AnimatedSwitcher(
-                  duration: Duration(milliseconds: reduce ? 0 : 350),
-                  reverseDuration: Duration(milliseconds: reduce ? 0 : 280),
-                  switchInCurve: ease,
-                  transitionBuilder: (w, a) => FadeTransition(
-                    opacity: a,
-                    child: ScaleTransition(
-                      scale: Tween(begin: .94, end: 1.0).animate(a),
-                      child: w,
-                    ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 4,
                   ),
-                  child: KeyedSubtree(
-                    key: ValueKey(switch (current) {
-                      0 => (0, p.look.material, p.look.shape, p.look.wave),
-                      1 => (
-                        1,
-                        p.index('scene'),
-                        p.index('wall'),
-                        p.data['backdrop'],
-                        themeFor(p, DateTime.now()),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(25),
+                    child: BackdropScene(
+                      style: p,
+                      mini: false,
+                      decoration: chatBackdrop(p, accentFills[p.look.tint]),
+                      child: AnimatedSwitcher(
+                        duration: Duration(milliseconds: reduce ? 0 : 350),
+                        reverseDuration: Duration(
+                          milliseconds: reduce ? 0 : 280,
+                        ),
+                        switchInCurve: ease,
+                        transitionBuilder: (w, a) => FadeTransition(
+                          opacity: a,
+                          child: ScaleTransition(
+                            scale: Tween(begin: .94, end: 1.0).animate(a),
+                            child: w,
+                          ),
+                        ),
+                        child: KeyedSubtree(
+                          key: ValueKey(switch (current) {
+                            0 => (
+                              0,
+                              p.look.material,
+                              p.look.shape,
+                              p.look.wave,
+                            ),
+                            _ => current,
+                          }),
+                          child: preview(),
+                        ),
                       ),
-                      _ => current,
-                    }),
-                    child: preview(),
+                    ),
                   ),
                 ),
               ),
@@ -546,53 +545,75 @@ class _Studio extends State<Studio> {
                         panel(0),
                         heading('Цвет сферы'),
                         OptionStrip(
-                          'Цвет',
-                          ['Акцент', 'Перелив'],
-                          channel,
-                          (v) => setState(() {
-                            channel = v;
+                          '',
+                          const ['Как в приложении', 'Свой цвет'],
+                          p.ownColors ? 1 : 0,
+                          (v) {
+                            change('ownColors', v == 1);
                             updateHex();
-                          }),
+                          },
                         ),
-                        Row(
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: color,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: TextField(
-                                controller: hex,
-                                style: TextStyle(color: ink),
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(
-                                    RegExp('[0-9a-fA-F]'),
-                                  ),
-                                  LengthLimitingTextInputFormatter(6),
-                                ],
-                                decoration: const InputDecoration(
-                                  prefixText: '# ',
-                                  labelText: 'HEX',
-                                ),
-                                onChanged: (v) {
-                                  if (v.length == 6) {
-                                    setColor(
-                                      int.parse(v, radix: 16),
-                                      field: false,
-                                    );
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
+                        reveal(
+                          p.ownColors
+                              ? Column(
+                                  children: [
+                                    OptionStrip(
+                                      'Цвет',
+                                      ['Основной', 'Перелив'],
+                                      channel,
+                                      (v) => setState(() {
+                                        channel = v;
+                                        updateHex();
+                                      }),
+                                    ),
+                                    Row(
+                                      children: [
+                                        Container(
+                                          width: 38,
+                                          height: 38,
+                                          decoration: BoxDecoration(
+                                            color: color,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: hex,
+                                            style: TextStyle(color: ink),
+                                            inputFormatters: [
+                                              FilteringTextInputFormatter.allow(
+                                                RegExp('[0-9a-fA-F]'),
+                                              ),
+                                              LengthLimitingTextInputFormatter(
+                                                6,
+                                              ),
+                                            ],
+                                            decoration: const InputDecoration(
+                                              prefixText: '# ',
+                                              labelText: 'HEX',
+                                            ),
+                                            onChanged: (v) {
+                                              if (v.length == 6) {
+                                                setColor(
+                                                  int.parse(v, radix: 16),
+                                                  field: false,
+                                                );
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Spectrum(
+                                      color,
+                                      (v) => setColor(v.toARGB32()),
+                                    ),
+                                  ],
+                                )
+                              : null,
                         ),
-                        const SizedBox(height: 14),
-                        Spectrum(color, (v) => setColor(v.toARGB32())),
                       ]),
                       area(1, 'Фон', [
                         choice('scene', ['Обычный', 'В движении', 'Снимок']),
@@ -636,6 +657,7 @@ class _Studio extends State<Studio> {
                         }),
                         const SizedBox(height: 14),
                         slider('transparency', 'Прозрачность объектов', 0),
+                        slider('blur', 'Размытие фона под объектами', .55),
                         heading('Календарные темы'),
                         choice('season', seasonNames),
                         sw('holidays', 'Оформление в праздники'),
@@ -729,47 +751,54 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
       cached = p.data['backdrop'];
       bytes = cached == null ? null : base64Decode(cached!);
     }
+    final decoration = widget.decoration;
+    final tone = accentGlow;
     return Stack(
       fit: StackFit.expand,
       children: [
-        AnimatedBuilder(
-          animation: clock,
-          builder: (_, child) {
-            final angle = clock.value * math.pi * 2;
-            return DecoratedBox(
-              decoration: !animate
-                  ? widget.decoration
-                  : BoxDecoration(
-                      gradient: RadialGradient(
-                        center: Alignment(
-                          math.cos(angle) * .78,
-                          math.sin(angle) * .74,
-                        ),
-                        radius: 1.28,
-                        colors: [
-                          Color.lerp(paper, accentGlow, .42)!,
-                          paper,
-                          Color.lerp(
+        AnimatedSwitcher(
+          duration: Duration(
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 410,
+          ),
+          switchInCurve: ease,
+          layoutBuilder: (current, previous) =>
+              Stack(fit: StackFit.expand, children: [...previous, ?current]),
+          child: AnimatedBuilder(
+            key: ValueKey((mode, p.index('wall'), mode == 2 ? cached : null)),
+            animation: clock,
+            builder: (_, child) {
+              final angle = clock.value * math.pi * 2;
+              return DecoratedBox(
+                decoration: !animate
+                    ? decoration
+                    : BoxDecoration(
+                        gradient: RadialGradient(
+                          center: Alignment(
+                            math.cos(angle) * .78,
+                            math.sin(angle) * .74,
+                          ),
+                          radius: 1.28,
+                          colors: [
+                            Color.lerp(paper, tone, .42)!,
                             paper,
-                            p.look.secondary ?? accentGlow,
-                            .20,
-                          )!,
-                        ],
+                            Color.lerp(paper, tone, .20)!,
+                          ],
+                        ),
                       ),
-                    ),
-              child: child,
-            );
-          },
-          child: mode == 2 && bytes != null
-              ? Image.memory(
-                  bytes!,
-                  fit: BoxFit.cover,
-                  color: paper.withValues(alpha: .62),
-                  colorBlendMode: BlendMode.srcOver,
-                )
-              : null,
+                child: child,
+              );
+            },
+            child: mode == 2 && bytes != null
+                ? Image.memory(
+                    bytes!,
+                    fit: BoxFit.cover,
+                    color: paper.withValues(alpha: .62),
+                    colorBlendMode: BlendMode.srcOver,
+                  )
+                : null,
+          ),
         ),
-        if (themeFor(p, DateTime.now()) != null) Festive(p),
+        Festive(p),
         widget.child,
       ],
     );
@@ -866,6 +895,8 @@ const studioKeys = {
   'density',
   'holidays',
   'transparency',
+  'blur',
+  'ownColors',
   'profile',
   'gain',
   'wave',
@@ -913,8 +944,13 @@ class Festive extends StatefulWidget {
 class _Festive extends State<Festive> with SingleTickerProviderStateMixin {
   late final clock = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 18),
+    duration: const Duration(days: 1),
   );
+  final layers = <_FallLayer>[];
+  bool initialized = false;
+  int? active;
+  bool? reduced;
+  double get now => clock.value * 86400;
   @override
   void dispose() {
     clock.dispose();
@@ -923,34 +959,76 @@ class _Festive extends State<Festive> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      clock.stop();
-    } else if (!clock.isAnimating) {
+    final kind = themeFor(widget.p, DateTime.now());
+    final still = MediaQuery.disableAnimationsOf(context);
+    final count = (widget.p.fraction('density', .45) * 72).round();
+    if (!initialized || active != kind || still != reduced) {
+      if (still) {
+        layers.clear();
+      }
+      for (final l in layers) {
+        l.end ??= now;
+      }
+      if (kind != null) {
+        layers.add(_FallLayer(kind, count, initialized && !still ? now : null));
+      }
+      initialized = true;
+      active = kind;
+      reduced = still;
+    }
+    if (active != null) layers.last.count = count;
+    if (!still && layers.isNotEmpty && !clock.isAnimating) {
       clock.repeat();
     }
-    final kind = themeFor(widget.p, DateTime.now());
-    if (kind == null) return const SizedBox.shrink();
+    if (still) clock.stop();
     return IgnorePointer(
       child: RepaintBoundary(
-        child: CustomPaint(
-          size: Size.infinite,
-          painter: _Falling(
-            clock,
-            kind,
-            (widget.p.fraction('density', .45) * 72).round(),
-          ),
+        child: AnimatedBuilder(
+          animation: clock,
+          builder: (_, child) {
+            layers.removeWhere((l) => l.end != null && now - l.end! >= 1.5);
+            if (layers.isEmpty) {
+              if (clock.isAnimating) clock.stop();
+              return const SizedBox.shrink();
+            }
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final layer in layers)
+                  CustomPaint(painter: _Falling(now, layer)),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
+class _FallLayer {
+  _FallLayer(this.kind, this.count, this.start);
+  final int kind;
+  int count;
+  final double? start;
+  double? end;
+}
+
 class _Falling extends CustomPainter {
-  _Falling(this.clock, this.kind, this.count) : super(repaint: clock);
-  final Animation<double> clock;
+  _Falling(this.time, _FallLayer l)
+    : kind = l.kind,
+      count = l.count,
+      start = l.start,
+      end = l.end;
+  final double time;
+  final double? start, end;
   final int kind, count;
   @override
-  bool shouldRepaint(_Falling old) => kind != old.kind || count != old.count;
+  bool shouldRepaint(_Falling old) =>
+      kind != old.kind ||
+      count != old.count ||
+      time != old.time ||
+      start != old.start ||
+      end != old.end;
   @override
   void paint(Canvas c, Size s) {
     final color = Color(
@@ -965,14 +1043,18 @@ class _Falling extends CustomPainter {
         0xffef7720,
       ][kind],
     );
+    final t = end ?? time;
+    final age = start == null ? 2.0 : t - start!;
+    final exit = end == null ? 0.0 : (time - end!) / 1.5;
+    final amount = age.clamp(0.0, 1.0) * (1 - exit);
     final paint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          color.withValues(alpha: .17),
+          color.withValues(alpha: .17 * amount),
           color.withValues(alpha: 0),
-          color.withValues(alpha: .08),
+          color.withValues(alpha: .08 * amount),
         ],
       ).createShader(Offset.zero & s);
     c.drawRect(Offset.zero & s, paint);
@@ -980,14 +1062,18 @@ class _Falling extends CustomPainter {
     final rand = math.Random(268);
     for (int i = 0; i < count; i++) {
       final depth = rand.nextDouble(), seed = rand.nextDouble() * 2 * math.pi;
-      final angle = clock.value * math.pi * 2;
+      final angle = time / 18 * math.pi * 2;
       final a = angle + seed;
       final x =
           rand.nextDouble() * s.width + math.sin(a) * 18 + math.cos(a * 2) * 4;
-      final y =
-          ((rand.nextDouble() + clock.value * (1 + i % 2)) % 1) *
-              (s.height + 34) -
-          17;
+      final initial = rand.nextDouble();
+      final speed = (1 + i % 2) / 18;
+      final position = start == null
+          ? (initial + t * speed) % 1
+          : age < 1.6
+          ? initial - (1 - age / 1.6)
+          : (initial + (age - 1.6) * speed) % 1;
+      final y = (position + exit * (.22 + .78 * exit)) * (s.height + 34) - 17;
       final r = 2.2 + depth * 5.7;
       final light = Color.lerp(color, Colors.white, rand.nextDouble() * .65)!;
       final tint = kind == 3
@@ -1277,52 +1363,5 @@ extension StudioSettings on Personal {
     bool managed(String k) => studioKeys.contains(k) || k.startsWith('on.');
     data.removeWhere((k, v) => managed(k));
     data.addEntries(source.data.entries.where((e) => managed(e.key)));
-  }
-}
-
-class _SeasonMark extends CustomPainter {
-  const _SeasonMark(this.id, this.color);
-  final int id;
-  final Color color;
-  @override
-  bool shouldRepaint(_SeasonMark old) => id != old.id || color != old.color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.translate(size.width / 2, size.height / 2);
-    final pen = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 1.6;
-    if (id == 5) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(-7, 7)
-          ..quadraticBezierTo(-13, -6, 8, -10)
-          ..quadraticBezierTo(12, 10, -7, 7)
-          ..close(),
-        pen,
-      );
-      canvas.drawLine(const Offset(-9, 10), const Offset(4, -4), pen);
-      return;
-    }
-    final rays = id == 4 ? 8 : 6;
-    if (id == 4) canvas.drawCircle(Offset.zero, 5, pen);
-    for (int i = 0; i < rays; i++) {
-      if (id == 2) {
-        canvas.drawLine(Offset.zero, const Offset(0, 10), pen);
-        for (final d in [-1, 1]) {
-          canvas.drawLine(const Offset(0, 5), Offset(3.0 * d, 8), pen);
-        }
-      } else if (id == 3) {
-        canvas.drawOval(
-          Rect.fromCenter(center: const Offset(0, 6), width: 5, height: 8),
-          pen,
-        );
-      } else {
-        canvas.drawLine(const Offset(0, 8), const Offset(0, 10), pen);
-      }
-      canvas.rotate(2 * math.pi / rays);
-    }
   }
 }

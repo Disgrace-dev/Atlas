@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.3.0';
+const currentVersion = '5.4.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -706,15 +706,18 @@ Future<void> showNews(BuildContext c) async {
             ),
             for (final (icon, t) in [
               (
-                I.slider_horizontal_3,
-                'Плавная смена сферы и фона. Галочка в студии сразу сохраняет оформление.',
+                I.bolt,
+                '«Агент» в поле ввода. Напишите «Агент,» или выберите «Составить план».',
               ),
               (
-                I.speaker_2,
-                'Один набор звуков для всех событий с прослушиванием при выборе.',
+                I.slider_horizontal_3,
+                'Раздельные цвета сферы и интерфейса. Размытие и прозрачность регулируются отдельно.',
               ),
-              (I.bolt, 'Подсказка перед составлением плана.'),
-              (I.memory, 'Обновлённые категории и поиск в памяти.'),
+              (
+                I.waveform,
+                'Проведите пальцем по вариантам в студии для быстрого выбора.',
+              ),
+              (I.calendar, 'Плавная смена сезонных и праздничных частиц.'),
             ])
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
@@ -875,6 +878,7 @@ class _Archive extends State<ReleaseArchive> {
           return DecoratedBox(
             decoration: surfaceStyle(22),
             child: ExpansionTile(
+              trailing: const ExpansionArrow(),
               key: PageStorageKey(v),
               initiallyExpanded: i == 0,
               shape: const Border(),

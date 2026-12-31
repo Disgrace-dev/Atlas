@@ -195,6 +195,19 @@ class MainActivity : FlutterActivity() {
         override fun onAudioDevicesAdded(addedDevices:Array<out android.media.AudioDeviceInfo>){changed()}
         override fun onAudioDevicesRemoved(removedDevices:Array<out android.media.AudioDeviceInfo>){changed()}
     }
+    // Android can restore the old IME window after Flutter has released focus.
+    private var hideRestoredIme = true
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || !hideRestoredIme) return
+        hideRestoredIme = false
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.hide(android.view.WindowInsets.Type.ime())
+        } else {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        }
+    }
     override fun onResume(){
         super.onResume()
         Updates.opened(this)
@@ -243,6 +256,7 @@ class MainActivity : FlutterActivity() {
         r?.destroy()
     }
     override fun onStop(){
+        hideRestoredIme = true
         inboxVoice?.stop();inboxVoice?.shutdown();inboxVoice=null
         fileActions.halt()
         if(localSpeech.active || recognizer!=null){endSpeech();bridge.invokeMethod("failure","Запись остановлена")}

@@ -136,6 +136,10 @@ void main() {
     await tap(find.text('Орбиты'));
     await move(find.text('Сфера'), .04);
     await snap('Sphere');
+    await tap(find.text('Свой цвет'));
+    await move(find.text('Цвет сферы'), .04);
+    await snap('Tint54');
+    await tap(find.text('Как в приложении'));
     await move(find.text('Звуки'), .08);
     await tap(find.text('Crystal').first);
     await move(find.text('Звуки'), .05);
@@ -183,6 +187,18 @@ void main() {
       'Камера',
     );
     await snap('CustomHome');
+    await t.enterText(
+      find.byType(EditableText),
+      'Агент, Подготовь меня к поездке',
+    );
+    await wait();
+    await snap('Agent54');
+    await t.tap(find.text('Агент'));
+    await wait();
+    expect(
+      t.widget<EditableText>(find.byType(EditableText)).controller.text,
+      'Подготовь меня к поездке',
+    );
     await tap(find.bySemanticsLabel('Настройки'));
     await tap(find.text('Кратко'));
     await t.drag(find.text('Настройки'), const Offset(0, 600));
