@@ -193,6 +193,10 @@ class MainActivity : FlutterActivity() {
         override fun onAudioDevicesAdded(addedDevices:Array<out android.media.AudioDeviceInfo>){changed()}
         override fun onAudioDevicesRemoved(removedDevices:Array<out android.media.AudioDeviceInfo>){changed()}
     }
+    override fun onResume(){
+        super.onResume()
+        Updates.opened(this)
+    }
     override fun onDestroy(){
         inboxVoice?.shutdown();inboxVoice=null
         fileActions.close()
@@ -539,6 +543,7 @@ class MainActivity : FlutterActivity() {
 
                         }
                     }
+                    "updateApk"->result.success(Updates.handle(this,call))
                     "edition" -> result.success(mapOf("version" to packageManager.getPackageInfo(packageName,0).versionName,"personal" to (packageName!="dev.orbit.atlas")))
                     "browse" -> {
                         val uri=Uri.parse(call.arguments as String)

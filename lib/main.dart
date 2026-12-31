@@ -1086,6 +1086,8 @@ class _HomeState extends State<Home>
     final entries = <Key, String>{
       for (final fact in original?.facts ?? <String>[]) UniqueKey(): fact,
     };
+    bool checkingRelease = false;
+    String? updateHint;
     var filter = '', memoryQuery = '', settingQuery = '';
     int memoryTab = 0;
     final sections = {
@@ -2413,6 +2415,89 @@ class _HomeState extends State<Home>
                                     ),
 
                                     group([
+                                      Press(
+                                        checkingRelease
+                                            ? null
+                                            : () async {
+                                                update(() {
+                                                  checkingRelease = true;
+                                                  updateHint = null;
+                                                });
+                                                await checkRelease(
+                                                  c,
+                                                  widget.prefs,
+                                                  () =>
+                                                      c.mounted &&
+                                                      ModalRoute.of(c)
+                                                              ?.isCurrent ==
+                                                          true,
+                                                  report: (hint) {
+                                                    if (c.mounted) {
+                                                      update(
+                                                        () => updateHint = hint,
+                                                      );
+                                                    }
+                                                  },
+                                                );
+                                                if (c.mounted) {
+                                                  update(
+                                                    () =>
+                                                        checkingRelease = false,
+                                                  );
+                                                }
+                                              },
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 15,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Mark(
+                                                I.past,
+                                                color: blue,
+                                                size: 21,
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      checkingRelease
+                                                          ? 'Проверяю GitHub…'
+                                                          : 'Проверить обновления',
+                                                      style: TextStyle(
+                                                        color: ink,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        fontSize: 16,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      updateHint ??
+                                                          'Атлас $currentVersion',
+                                                      style: TextStyle(
+                                                        color: muted,
+                                                        fontSize: 13,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              if (checkingRelease)
+                                                const CupertinoActivityIndicator()
+                                              else
+                                                Mark(
+                                                  I.chevron_down,
+                                                  color: muted,
+                                                  size: 16,
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      const Divider(height: 1),
                                       Press(
                                         () async {
                                           final yes = await confirm(
