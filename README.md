@@ -5,7 +5,7 @@
 
 **Голосовой помощник для Android с памятью, поиском и управлением компьютером**
 
-[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v5.7.0/Atlas-5.7.0.apk) · [AtlasLink для Windows](https://github.com/Disgrace-dev/Atlas/releases/download/v5.7.0/AtlasLink.exe) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
+[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v5.8.0/Atlas-5.8.0.apk) · [AtlasLink для Windows](https://github.com/Disgrace-dev/Atlas/releases/download/v5.8.0/AtlasLink.exe) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
 
 <img src="docs/screens/Welcome.png" alt="Приветствие" width="30%"> &nbsp; <img src="docs/screens/Chat.png" alt="Команды в чате" width="30%"> &nbsp; <img src="docs/screens/Dialogue.png" alt="Голосовой диалог" width="30%">
 </div>
@@ -14,7 +14,13 @@
 
 По умолчанию русскую речь распознаёт Vosk на самом устройстве. После отправки текст запроса получает OpenRouter. В настройках можно вернуться к системной диктовке, выбрать размер шрифта и способ появления ответов.
 
-## Атлас 5.7.0
+## Атлас 5.8.0
+
+Откройте **Настройки → Оформление → Студия → Оформление по описанию** и опишите желаемый вид. Сохраните результат как сценарий, чтобы включать его фразой «Включи оформление Север».
+
+<img src="docs/screens/studio58.png" width="31%" alt="Студия"> <img src="docs/screens/designer58.png" width="31%" alt="Пример диалога с тестовым ответом">
+
+В настройках доступны ключи OpenRouter с автоматическим резервом, статистика и профили голосов. [Пошаговое руководство](docs/guide.md) · [Новые команды компьютера](desktop/README.md)
 
 Подключите телефон через **Устройства** в меню чата. Выберите домашнюю сеть в AtlasLink, отсканируйте код с экрана ПК и сверьте цифры. Добавьте приложение в разделе **Программы**. Теперь можно написать «Запусти Блокнот на ПК», «Сделай громче на ПК» или «Открой тачпад». [Инструкция для ПК](desktop/README.md)
 
@@ -113,7 +119,7 @@
 
 ## Установка
 
-1. Скачайте [Атлас 5.7.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.7.0) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
+1. Скачайте [Атлас 5.8.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.8.0) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
 2. После приветствия нажмите «Настроить» → «Подключить OpenRouter». Вставьте [ключ OpenRouter](https://openrouter.ai/keys) и нажмите «Сохранить ключ». Этот шаг можно отложить.
 3. Коснитесь сферы для диктовки или напишите сообщение. Чтобы вызывать Атлас поверх приложений, выберите его в Android как цифрового помощника по умолчанию. Жест зависит от устройства.
 

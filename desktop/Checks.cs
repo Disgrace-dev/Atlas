@@ -74,6 +74,10 @@ partial class Atlas{
    check(false);
    a.devices[key]="Tablet";check(true);a.CheckTransport(req);
    req["op"]="media";req["key"]="invalid";check(false);
+   req["op"]="sleepAfter";req["minutes"]="0";check(false);
+   req["minutes"]="1441";check(false);
+   req["op"]="cancelPower";check(false);
+   req["op"]="appVolume";req["level"]="101";check(false);
    req["op"]="pointer";check(false);
    req["op"]="start";req["app"]="unknown";check(false);
    foreach(string op in new[]{"push","pull","clear"}){req["op"]=op;check(false);}

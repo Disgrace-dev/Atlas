@@ -15,6 +15,11 @@ import 'personal.dart';
 import 'live.dart';
 import 'suggestions.dart';
 
+import 'panels.dart';
+import 'hub.dart';
+import 'router.dart' as ai;
+part 'atelier.dart';
+
 const modes = [
   'Классика',
   'Плазма',
@@ -103,6 +108,17 @@ class _Studio extends State<Studio> {
     (channel == 0 ? p.rgb : p.data['secondary']) ??
         (channel == 0 ? accentFills[p.look.tint].toARGB32() : 0xff98e8ff),
   );
+  void loadDraft(Personal? source) {
+    if (source == null || !mounted) return;
+    setState(() {
+      p.applyStudio(source, accent: true);
+      generation++;
+      channel = 0;
+      updateHex();
+      current = 0;
+    });
+  }
+
   void updateHex() {
     hex.text = color.toARGB32().toRadixString(16).substring(2).toUpperCase();
   }
@@ -540,6 +556,28 @@ class _Studio extends State<Studio> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      routeRow(
+                        I.bolt,
+                        'Оформление по описанию',
+                        () async => loadDraft(
+                          await paperSheet<Personal>(
+                            context: context,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            showDragHandle: true,
+                            builder: (_) => DesignChat(p),
+                          ),
+                        ),
+                        inset: true,
+                      ),
+                      const SizedBox(height: 8),
+                      routeRow(
+                        I.past,
+                        'Сценарии Студии',
+                        () async => loadDraft(await presets(context, p)),
+                        inset: true,
+                      ),
+                      const SizedBox(height: 14),
                       area(0, 'Сфера', [
                         choice('material', modes),
                         const SizedBox(height: 16),
@@ -755,9 +793,14 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
         clock.stop();
       }
     }
-    if (cached != p.data['backdrop']) {
-      cached = p.data['backdrop'];
-      bytes = cached == null ? null : base64Decode(cached!);
+    final photo = mode == 2 ? p.data['backdrop'] : null;
+    if (cached != photo) {
+      cached = photo;
+      try {
+        bytes = cached == null ? null : base64Decode(cached!);
+      } on FormatException {
+        bytes = null;
+      }
     }
     final decoration = widget.decoration;
     final tone = accentGlow;
@@ -905,6 +948,7 @@ class StudioButton extends StatelessWidget {
 
 const seasonNames = ['Выкл', 'По сезону', 'Зима', 'Весна', 'Лето', 'Осень'];
 const studioKeys = {
+  'color',
   'rgb',
   'secondary',
 
@@ -1477,8 +1521,9 @@ Widget studioReply(Personal p, int font, int typing) {
 }
 
 extension StudioSettings on Personal {
-  void applyStudio(Personal source) {
-    bool managed(String k) => studioKeys.contains(k) || k.startsWith('on.');
+  void applyStudio(Personal source, {bool accent = false}) {
+    bool managed(String k) =>
+        (k == 'color' ? accent : studioKeys.contains(k)) || k.startsWith('on.');
     data.removeWhere((k, v) => managed(k));
     data.addEntries(source.data.entries.where((e) => managed(e.key)));
   }

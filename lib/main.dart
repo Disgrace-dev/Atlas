@@ -1,3 +1,6 @@
+import 'hub.dart';
+import 'panels.dart';
+
 import 'dart:io' as io;
 
 import 'package:crypto/crypto.dart';
@@ -73,6 +76,9 @@ void main() async {
   try {
     key = await vault.read(key: 'openrouter') ?? '';
     saved = await vault.read(key: 'chat') ?? '[]';
+  } catch (_) {}
+  try {
+    await Hub.init(prefs, key);
   } catch (_) {}
   Memory? memory;
   try {
@@ -1214,8 +1220,8 @@ class _HomeState extends State<Home>
     var filter = '', memoryQuery = '', settingQuery = '';
     int memoryTab = 0;
     final sections = {
-      'OpenRouter и API-ключ': GlobalKey(),
-      'Голос, озвучка и микрофон': GlobalKey(),
+      'OpenRouter, API-ключи и статистика': GlobalKey(),
+      'Голос, профили, озвучка и микрофон': GlobalKey(),
       'Оформление и тема': GlobalKey(),
       'Студия, персонализация, сфера, звуки, фон и команды': GlobalKey(),
       'Системный промт и длина ответа': GlobalKey(),
@@ -1232,6 +1238,9 @@ class _HomeState extends State<Home>
 
     var secret = keyValue, v = voice, hidden = true, level = volume;
     bool maskVoice = true;
+    final keyBook = Profiles(Hub.keys.encode())..include(secret);
+    final voiceBook = Profiles(Hub.voices.encode())..include(v);
+    int revKey = 0, revVoice = 0;
     final searchMemory = TextEditingController();
     Key? newEntry;
     var mode = widget.prefs.getString('appearance') ?? 'system',
@@ -1967,6 +1976,7 @@ class _HomeState extends State<Home>
                                         Expanded(
                                           child: SideFade(
                                             TextFormField(
+                                              key: ValueKey(revKey),
                                               initialValue: secret,
                                               autocorrect: false,
                                               enableSuggestions: false,
@@ -1991,6 +2001,29 @@ class _HomeState extends State<Home>
                                   ]),
                                   const SizedBox(height: 16),
 
+                                  routeRow(
+                                    I.lock,
+                                    'Ключи OpenRouter',
+                                    () => profilesSheet(
+                                      c,
+                                      keyBook,
+                                      secret,
+                                      (n) => update(() {
+                                        secret = n;
+                                        revKey++;
+                                        hidden = true;
+                                      }),
+                                    ),
+                                    inset: true,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  routeRow(
+                                    I.past,
+                                    'Статистика OpenRouter',
+                                    () => usageSheet(c, keyBook, secret),
+                                    inset: true,
+                                  ),
+                                  const SizedBox(height: 16),
                                   anchor(1),
                                   group([
                                     Padding(
@@ -2070,6 +2103,7 @@ class _HomeState extends State<Home>
                                                   Expanded(
                                                     child: SideFade(
                                                       TextFormField(
+                                                        key: ValueKey(revVoice),
                                                         initialValue: v,
                                                         enabled: speak,
                                                         obscureText: maskVoice,
@@ -2106,6 +2140,23 @@ class _HomeState extends State<Home>
                                         ),
                                       ),
                                     ),
+                                    routeRow(
+                                      I.waveform,
+                                      'Голосовые профили',
+                                      () => profilesSheet(
+                                        c,
+                                        voiceBook,
+                                        v,
+                                        (n) => update(() {
+                                          v = n;
+                                          revVoice++;
+                                          maskVoice = true;
+                                        }),
+                                        voice: true,
+                                      ),
+                                      inset: true,
+                                    ),
+                                    const SizedBox(height: 10),
                                     OptionStrip(
                                       'Скорость речи',
                                       ['0,85×', '1×', '1,2×'],
@@ -2243,9 +2294,12 @@ class _HomeState extends State<Home>
                                         if (changed == true &&
                                             mounted &&
                                             c.mounted) {
-                                          final updated = Personal(
-                                            personal.encode(),
-                                          )..applyStudio(draftStyle);
+                                          final updated =
+                                              Personal(personal.encode())
+                                                ..applyStudio(
+                                                  draftStyle,
+                                                  accent: true,
+                                                );
                                           if (await widget.prefs.setString(
                                             Personal.key,
                                             updated.encode(),
@@ -2976,6 +3030,7 @@ class _HomeState extends State<Home>
     volume = level;
 
     try {
+      await Hub.save(keyBook, voiceBook, secret, v);
       if (secret != keyValue && secret.isEmpty) {
         await vault.delete(key: 'openrouter');
       } else if (secret != keyValue) {
@@ -3905,6 +3960,10 @@ class _HomeState extends State<Home>
           await p.call(command);
           result = 'Компьютер принял команду.';
         }
+      } else if (pcExtras.containsKey(command) ||
+          command.startsWith('@time:') ||
+          command.startsWith('@mix:')) {
+        result = await pcExtra(context, p, command);
       } else if (command == '@send' || command == '@receive') {
         result = await pcTransfer(p, command == '@send', context, report);
       } else if (command.startsWith('@') &&
@@ -3927,14 +3986,11 @@ class _HomeState extends State<Home>
               ? 'Добавьте программы в AtlasLink на компьютере.'
               : 'На $name доступны\n${apps.map((app) => '• $app').join('\n')}';
         } else {
-          final app = apps.where((s) => s.toLowerCase() == command).firstOrNull;
-          if (app == null) {
-            throw apps.isEmpty
-                ? 'Добавьте программу в AtlasLink на компьютере.'
-                : 'Такой программы нет в списке. Доступны ${apps.join(", ")}.';
+          final names = resolveApps(command, apps);
+          for (final app in names) {
+            await p.call('start', {'app': app});
           }
-          await p.call('start', {'app': app});
-          result = 'Открыл $app на $name.';
+          result = 'Открыл ${names.join(", ")} на $name.';
         }
       }
     } catch (e) {
@@ -4049,6 +4105,34 @@ class _HomeState extends State<Home>
           }
         } finally {
           if (mounted) setState(() => busy = false);
+        }
+        return;
+      }
+      final styleMatch = RegExp(
+        r'^(?:включи|примени|поставь) (?:оформление|тему|сценарий) (.+?)[.!?]?$',
+        caseSensitive: false,
+      ).firstMatch(question);
+      if (styleMatch != null) {
+        final choice = scenarios().entries
+            .where((e) => e.key.toLowerCase() == styleMatch[1]!.toLowerCase())
+            .firstOrNull;
+        input.clear();
+        add({'role': 'user', 'text': question, 'skipHistory': true});
+        var result = 'Такого сценария нет. Сохраните оформление в Студии.';
+        if (choice != null) {
+          final updated = Personal(personal.encode())
+            ..applyStudio(Personal(jsonEncode(choice.value)), accent: true);
+          if (await widget.prefs.setString(Personal.key, updated.encode())) {
+            if (!mounted) return;
+            setState(() => personal = updated);
+            unawaited(applyAppearance(updated, audible: speak && effects));
+            result = 'Применил оформление «${choice.key}».';
+          } else {
+            result = 'Не удалось сохранить оформление.';
+          }
+        }
+        if (mounted) {
+          add({'role': 'assistant', 'text': result, 'skipHistory': true});
         }
         return;
       }
@@ -4379,7 +4463,7 @@ class _HomeState extends State<Home>
       api.semantic = widget.prefs.getBool('semantic') ?? false;
       if (!scan && (image != null || document != null)) vision = api;
       partial.value = '';
-      final phrases = Phrases();
+      final phrases = Phrases(group: true);
       Future<void>? started;
       final ticket = audioId;
       void feed(String text, {bool last = false}) {
@@ -5862,6 +5946,8 @@ class _HomeState extends State<Home>
     try {
       return await keySheet(owner, keyValue.isNotEmpty, (value) async {
         await vault.write(key: 'openrouter', value: value);
+        Hub.selected = value;
+        Hub.keys.include(value);
         unawaited(syncDesk(value, memory?.firstName ?? ''));
         if (mounted) {
           setState(() => keyValue = value);

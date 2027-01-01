@@ -82,6 +82,10 @@ object Devices {
         return place?.locality?:place?.subAdminArea?:"Город не определён."
     }
     fun process(c:Context,call:MethodCall):String{
+        if(call.argument<String>("op")=="usage"){
+            val id=call.argument<String>("id").orEmpty()
+            return Desk.usage(c,id)
+        }
         fun str(key:String)=call.argument<String>(key).orEmpty().trim()
         val s=Desk.load(c)
         fun details(row:JSONObject){
@@ -178,10 +182,14 @@ object Devices {
                     }
                     else->error("operation")
                 }
+                if(s.optString("key").isEmpty()||!s.optBoolean("active"))s.remove("reserves")
+                else if(str("op") in listOf("config","sync") && call.hasArgument("key")){
+                    s.put("reserves",JSONArray(call.argument<List<String>>("reserves").orEmpty()))
+                }
                 if(str("op")!="state"){Desk.save(c,s);Desk.schedule(c,s)}
                 val view=JSONObject(s.toString())
                 view.optJSONArray("rules")?.let{a->for(i in 0 until a.length()){a.getJSONObject(i).remove("lat");a.getJSONObject(i).remove("lng")}}
-                view.remove("places");view.remove("parking");view.remove("threads");view.remove("key")
+                view.remove("places");view.remove("parking");view.remove("threads");view.remove("reserves");view.remove("key")
                 view.put("ai",s.optString("key").isNotEmpty())
                 view.put("allowed",Desk.enabled(c))
                 for(group in listOf("contacts","calls","sms","history","city","agenda","alerts","mic","torch"))view.put("has_"+group,has(c,group))

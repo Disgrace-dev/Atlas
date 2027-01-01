@@ -1,3 +1,4 @@
+import 'hub.dart';
 import 'system_links.dart';
 import 'quick.dart';
 
@@ -13,7 +14,16 @@ final wakeEnabled = ValueNotifier(false);
 const _phone = MethodChannel('jarvis/actions');
 typedef DeskMap = Map<String, dynamic>;
 Future<DeskMap> desk(String op, [DeskMap params = const {}]) async {
-  final raw = await _phone.invokeMethod<String>('desk', {'op': op, ...params});
+  final raw = await _phone.invokeMethod<String>('desk', {
+    'op': op,
+    ...params,
+    if (params['key'] == Hub.selected &&
+        Hub.selected.isNotEmpty &&
+        Hub.keys.automatic)
+      'reserves': Hub.keys.items.values
+          .where((e) => e != Hub.selected)
+          .toList(),
+  });
   return jsonDecode(raw ?? '{}') as DeskMap;
 }
 

@@ -127,7 +127,8 @@ partial class Atlas {
   renew.Text=selected==null?"Обновить сети":"Показать новый QR-код";
   address.Text=seconds>0?"Код действует ещё "+seconds+" с":selected==null?"Подключитесь к домашней сети":"Приём новых устройств закрыт";
   stop.Visible=DateTime.UtcNow<controlUntil;
-  note.Text=DateTime.UtcNow<controlUntil?"Управление активно · "+devices[controller]:selected==null?"Сеть не выбрана":"Связь работает, пока это окно открыто";
+  cancelPower.Visible=powerOwner!=null;
+  note.Text=powerOwner!=null?"Выключение в "+powerAt.ToLocalTime().ToString("HH:mm"):DateTime.UtcNow<controlUntil?"Управление активно · "+devices[controller]:selected==null?"Сеть не выбрана":"Связь работает, пока это окно открыто";
  }
  void Persist(){
   Save("devices",json.Serialize(devices));
@@ -228,11 +229,12 @@ partial class Atlas {
    }
   };
   Section(false,99);Section(true,341);
-  Place(this,note,32,572,595,49,"",Soft,Paper,16);
+  Place(this,note,32,572,411,49,"",Soft,Paper,16);
   note.AutoEllipsis=true;
+  ButtonAt(this,cancelPower,448,574,206,43,"Отменить таймер",Blue,()=>{powerOwner=null;Status();});
   ButtonAt(this,stop,669,574,229,43,"Остановить ввод",Blue,()=>{controlUntil=DateTime.MinValue;Status();});
   RefreshList();Status();
-  var timer=new System.Windows.Forms.Timer{Interval=500};timer.Tick+=(s,e)=>Status();
+  var timer=new System.Windows.Forms.Timer{Interval=500};timer.Tick+=(s,e)=>{PowerTick();Status();};
   if(testFolder==null)Shown+=(s,e)=>{try{Init();timer.Start();}catch(Exception ex){MessageBox.Show(ex.Message);Close();}};
   FormClosing+=(s,e)=>{timer.Dispose();if(listener!=null)listener.Stop();};
  }

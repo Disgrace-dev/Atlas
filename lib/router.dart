@@ -1,3 +1,4 @@
+import 'hub.dart';
 import 'stream_reply.dart';
 import 'sources.dart';
 import 'actions.dart';
@@ -934,6 +935,54 @@ class Router {
   }
 
   Future<Uint8List> post(String path, Json body) async {
+    final kind = path == 'audio/speech'
+        ? 'Fish Audio'
+        : path == 'embeddings'
+        ? 'Память'
+        : body['model'] == fast
+        ? 'Lightning'
+        : 'Nemotron';
+    final order = Hub.order(key);
+    for (final token in order) {
+      if (_cancelled.isCompleted) throw 'Запрос остановлен';
+      final label = Hub.keys.items.length > 1
+          ? '$kind · ${Hub.keys.label(token)}'
+          : kind;
+      Hub.log(
+        token,
+        kind,
+        attempt: true,
+        chars: (body['input'] is String)
+            ? (body['input'] as String).runes.length
+            : 0,
+      );
+      try {
+        return await attempt(path, body, token, kind, label);
+      } catch (e) {
+        if (_cancelled.isCompleted) rethrow;
+        final msg = e is String ? e : '$label · Ошибка соединения.';
+        Hub.log(token, kind, error: msg);
+        if (Hub.keys.automatic && RegExp(r'· (401|402|429)\.').hasMatch(msg)) {
+          if (Hub.cool[token]?.isAfter(DateTime.now()) != true) {
+            Hub.cool[token] = DateTime.now().add(const Duration(seconds: 60));
+          }
+          if (emitted || token == order.last) throw msg;
+          stage?.call('Пробую резервный ключ…');
+          continue;
+        }
+        throw msg;
+      }
+    }
+    throw 'Нет доступных ключей.';
+  }
+
+  Future<Uint8List> attempt(
+    String path,
+    Json body,
+    String token,
+    String kind,
+    String label,
+  ) async {
     final client = _active = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     try {
@@ -941,31 +990,73 @@ class Router {
         Uri.https('openrouter.ai', '/api/v1/$path'),
       );
       req.followRedirects = false;
-      req.headers.set('Authorization', 'Bearer $key');
+      req.headers.set('Authorization', 'Bearer $token');
       req.headers.contentType = ContentType.json;
       req.add(utf8.encode(jsonEncode(safeBody(body))));
       final res = await req.close().timeout(
         Duration(seconds: body['model'] == fast ? 10 : 60),
       );
       if (res.statusCode != 200) {
+        final wait = int.tryParse(res.headers.value('retry-after') ?? '');
+        if (res.statusCode == 429) {
+          String details = '';
+          try {
+            final raw = await res
+                .transform(utf8.decoder)
+                .take(4)
+                .join()
+                .timeout(const Duration(seconds: 3));
+            final err = jsonDecode(raw)['error'];
+            details = '${err?['message']} ${err?['metadata']?['limit_source']}'
+                .toLowerCase();
+          } catch (_) {}
+          if (details.contains('free-models-per-day') ||
+              details.contains('free_model_daily') ||
+              details.contains('requests per day')) {
+            if (Hub.keys.automatic) {
+              Hub.cool[token] = DateTime.now().add(const Duration(minutes: 10));
+            }
+            throw '$label · 429. Исчерпан суточный лимит OpenRouter.';
+          }
+          if (details.contains('per minute') ||
+              details.contains('per-minute')) {
+            throw '$label · 429. Превышен минутный лимит. Повторите через ${wait ?? 60} с.';
+          }
+        }
+        if (Hub.keys.automatic && {401, 402, 429}.contains(res.statusCode)) {
+          Hub.cool[token] = DateTime.now().add(
+            Duration(
+              seconds: (wait ?? (res.statusCode == 429 ? 60 : 300)).clamp(
+                1,
+                86400,
+              ),
+            ),
+          );
+        }
         throw switch (res.statusCode) {
           400 || 413 || 415 || 422
               when !body.containsKey('tools') &&
                   path == 'chat/completions' &&
                   (body['messages'] as List).last['content'] is List =>
             'Модель отклонила запрос с вложением. Попробуйте файл меньшего размера.',
-          503 || 502 => 'Сервис модели временно недоступен. Повторите позже.',
-          401 => 'Проверьте API-ключ в настройках.',
-          429 => 'Лимит бесплатной модели. Повторите позже.',
-          402 => 'Проверьте лимиты аккаунта OpenRouter.',
-          404 =>
-            'Модель недоступна. Проверьте настройки провайдеров OpenRouter.',
-          _ => 'OpenRouter вернул ошибку ${res.statusCode}.',
+          _ => Hub.failure(label, res.statusCode, wait),
         };
       }
       if (path == 'audio/speech' &&
           res.headers.contentType?.mimeType == 'application/json') {
-        throw 'Нет аудио от Fish Audio.';
+        try {
+          final obj = jsonDecode(
+            await res
+                .transform(utf8.decoder)
+                .join()
+                .timeout(const Duration(seconds: 6)),
+          );
+          final code = int.tryParse('${obj['error']?['code']}');
+          if (code != null) throw Hub.failure(label, code);
+        } on String {
+          rethrow;
+        } catch (_) {}
+        throw '$label · Нет аудио от Fish Audio.';
       }
       if (body['stream'] == true &&
           res.headers.contentType?.mimeType == 'text/event-stream') {
@@ -977,6 +1068,8 @@ class Router {
             }
             onPartial?.call(redact(v));
           },
+          (usage) => Hub.log(token, kind, usage: usage),
+          (code) => Hub.failure(label, code),
         );
         return Uint8List.fromList(
           utf8.encode(
@@ -992,7 +1085,18 @@ class Router {
       await for (final b in res.timeout(const Duration(seconds: 40))) {
         bytes.add(b);
       }
-      return bytes.takeBytes();
+      final result = bytes.takeBytes();
+      if (path != 'audio/speech') {
+        final data = jsonDecode(utf8.decode(result));
+        if (data['usage'] is Map) Hub.log(token, kind, usage: data['usage']);
+        if (data['error'] != null) {
+          throw Hub.failure(
+            label,
+            int.tryParse('${data['error']['code']}') ?? 500,
+          );
+        }
+      }
+      return result;
     } finally {
       client.close(force: true);
       if (identical(_active, client)) _active = null;
@@ -1076,7 +1180,7 @@ class Router {
         if (emitted ||
             _cancelled.isCompleted ||
             RegExp(
-              'API-ключ|лимиты аккаунта|остановлен',
+              'API-ключ|лимиты аккаунта|остановлен|· 429',
               caseSensitive: false,
             ).hasMatch('$error')) {
           rethrow;

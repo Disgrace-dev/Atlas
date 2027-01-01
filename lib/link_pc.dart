@@ -337,6 +337,15 @@ class _LinkSheetState extends State<LinkSheet> with WidgetsBindingObserver {
                 title(info?['pc'] ?? 'Компьютер'),
                 if (info == null) row(I.link, 'Подключиться снова', refresh),
                 if (info != null) ...[
+                  row(
+                    I.slider_horizontal_3,
+                    'Управление ПК',
+                    () => remotePanel(
+                      context,
+                      peer!,
+                      (info!['apps'] as List).cast<String>(),
+                    ),
+                  ),
                   row(I.system, 'Тачпад и клавиатура', () async {
                     setState(() => status = 'Разрешите ввод на компьютере');
                     await openTouch(context, peer!, info!['pc']);
@@ -846,6 +855,36 @@ String? pcCommand(String text) {
       .replaceFirst(RegExp(r'^(?:атлас[, ]+)?(?:пожалуйста[, ]+)?'), '')
       .replaceAll(RegExp(r'\s+'), ' ');
   const pc = r'(?:пк|комп(?:ьютер)?[еа]?|ноутбук[ае]?)';
+  if (RegExp(
+    '^(?:покажи )?(?:нагрузку|нагрузка|загрузка|загрузку|производительность) (?:на )?$pc\$',
+  ).hasMatch(v)) {
+    return '@performance';
+  }
+  if (RegExp(
+    '^(?:покажи |пришли |сделай )?(?:скриншот|экран|снимок экрана) (?:с |на )?$pc\$',
+  ).hasMatch(v)) {
+    return '@screen';
+  }
+  if (RegExp('^(?:смени|переключи) окно на $pc\$').hasMatch(v)) {
+    return '@switch';
+  }
+  if (RegExp('^(?:отмени|отменить) (?:таймер )?выключени[ея] $pc\$')
+      .hasMatch(v)) {
+    return '@cancelPower';
+  }
+  if (RegExp('^(следующий|предыдущий) слайд(?: на $pc)?\$').hasMatch(v)) {
+    return v.startsWith('след') ? '@nextSlide' : '@prevSlide';
+  }
+  final timer = RegExp(
+    '^выключи $pc через (\\d{1,4}) (минут[уы]?|мин|час(?:а|ов)?)\$',
+  ).firstMatch(v);
+  if (timer != null) {
+    return '@time:${int.parse(timer[1]!) * (timer[2]!.startsWith("час") ? 60 : 1)}';
+  }
+  final mixer = RegExp(
+    '^(?:установи |поставь |сделай )?громкость (.+?) на $pc (?:на )?(\\d{1,3})(?:%| процент(?:а|ов)?)?\$',
+  ).firstMatch(v);
+  if (mixer != null) return '@mix:${mixer[2]}:${mixer[1]}';
   final power = RegExp('^(выключи|перезагрузи|заблокируй) (?:мой )?$pc\$')
       .firstMatch(v);
   if (power != null) {
@@ -976,4 +1015,216 @@ class _KeyboardIcon extends CustomPainter {
 
   @override
   bool shouldRepaint(_KeyboardIcon oldDelegate) => oldDelegate.color != color;
+}
+
+const pcExtras = {
+  '@switch': 'Переключил окно.',
+  '@nextSlide': 'Команда следующего слайда передана.',
+  '@prevSlide': 'Команда предыдущего слайда передана.',
+  '@cancelPower': 'Таймер выключения отменён.',
+  '@performance': '',
+  '@screen': '',
+};
+List<String> resolveApps(String command, List<String> allowed) {
+  String find(String name) =>
+      allowed
+          .where((a) => a.toLowerCase() == name.trim().toLowerCase())
+          .firstOrNull ??
+      '';
+  final direct = find(command);
+  if (direct.isNotEmpty) return [direct];
+  final names = command.split(RegExp(r'\s+и\s+|,\s*')).map(find).toSet();
+  if (names.isEmpty || names.contains('') || names.length > 6) {
+    throw allowed.isEmpty
+        ? 'Добавьте программы в AtlasLink на компьютере.'
+        : 'Выберите до шести программ из списка · ${allowed.join(", ")}.';
+  }
+  return names.toList();
+}
+
+Future<String> pcExtra(BuildContext c, AtlasPeer peer, String command) async {
+  if (command.startsWith('@time:')) {
+    final n = int.parse(command.substring(6));
+    if (n < 1 || n > 1440) throw 'Выберите от 1 до 1440 минут.';
+    if (await confirm(
+          c,
+          'Выключить ПК через $n мин.?',
+          'Подтвердите действие на ПК. При закрытии AtlasLink таймер отменится.',
+          'Продолжить',
+        ) !=
+        true) {
+      return 'Отменено.';
+    }
+    await peer.call('sleepAfter', {'minutes': '$n'});
+    return 'Выключение через $n мин. Для отмены скажите «Отмени выключение ПК».';
+  }
+  if (command.startsWith('@mix:')) {
+    final parts = command.split(':');
+    final level = int.parse(parts[1]);
+    if (level > 100 || level < 0) throw 'Громкость от 0 до 100%.';
+    final apps = ((await peer.call('info'))['apps'] as List).cast<String>();
+    final app = resolveApps(parts.skip(2).join(':'), apps);
+    if (app.length != 1) throw 'Укажите одну программу.';
+    await peer.call('appVolume', {'app': app.single, 'level': '$level'});
+    return '${app.single} · $level%';
+  }
+  if (!pcExtras.containsKey(command)) throw 'Неизвестная команда';
+  final reply = await peer.call(command.substring(1));
+  if (command == '@performance') return reply['summary'] as String;
+  if (command == '@screen' && c.mounted) {
+    final image = base64Decode(reply['data']);
+    if (image.length > 12000000) throw 'Слишком большой снимок';
+    await showDialog<void>(
+      context: c,
+      builder: (ctx) => Dialog.fullscreen(
+        backgroundColor: paper,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: iconTap(
+                  'Закрыть',
+                  I.close,
+                  () => Navigator.pop(ctx),
+                  color: ink,
+                ),
+              ),
+              Expanded(
+                child: InteractiveViewer(
+                  maxScale: 8,
+                  child: Center(child: Image.memory(image)),
+                ),
+              ),
+              hint('Снимок не сохраняется в чате.'),
+            ],
+          ),
+        ),
+      ),
+    );
+    return 'Просмотр завершён.';
+  }
+  return pcExtras[command]!;
+}
+
+Future<void> remotePanel(
+  BuildContext context,
+  AtlasPeer peer,
+  List<String> apps,
+) async {
+  String status =
+      'Выберите действие. Для снимка и ввода понадобится подтверждение на ПК.';
+  bool waiting = false;
+  double level = .5;
+  String? chosen = apps.firstOrNull;
+  final launch = <String>{};
+  await deck<void>(
+    context,
+    'Управление ПК',
+    StatefulBuilder(
+      builder: (c, update) {
+        Future<void> run(String cmd) async {
+          if (waiting) return;
+          update(() {
+            waiting = true;
+            status = 'Ожидаю ответ ПК…';
+          });
+          try {
+            if (cmd == 'launch') {
+              for (final name in launch.toList()) {
+                await peer.call('start', {'app': name});
+              }
+              status = 'Программы запущены.';
+            } else {
+              status = await pcExtra(c, peer, cmd);
+            }
+          } catch (e) {
+            status = linkError(e);
+          } finally {
+            if (c.mounted) update(() => waiting = false);
+          }
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AnimatedSize(
+              duration: const Duration(milliseconds: 260),
+              child: hint(status),
+            ),
+            chipAction(
+              'Нагрузка ПК',
+              () => run('@performance'),
+              icon: I.system,
+            ),
+            chipAction('Снимок экрана', () => run('@screen'), icon: I.photo),
+            chipAction('Переключить окно', () => run('@switch')),
+            Row(
+              children: [
+                Expanded(child: chipAction('Назад', () => run('@prevSlide'))),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: chipAction('След. слайд', () => run('@nextSlide')),
+                ),
+              ],
+            ),
+            hint('Выключить через'),
+            Row(
+              children: [
+                for (final n in [15, 30, 60])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: chipAction('$n мин', () => run('@time:$n')),
+                    ),
+                  ),
+              ],
+            ),
+            chipAction('Отменить выключение', () => run('@cancelPower')),
+            if (apps.isNotEmpty) ...[
+              hint('Громкость программы · ${(level * 100).round()}%'),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final name in apps)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: chipAction(
+                          name,
+                          () => update(() => chosen = name),
+                          filled: chosen == name,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Liquid(level, (v) => update(() => level = v)),
+              chipAction(
+                'Установить громкость',
+                () => run('@mix:${(level * 100).round()}:$chosen'),
+              ),
+              hint('Одновременный запуск · до 6 программ'),
+              for (final name in apps)
+                chipAction(
+                  name,
+                  () => update(() {
+                    if (!launch.remove(name) && launch.length < 6) {
+                      launch.add(name);
+                    }
+                  }),
+                  filled: launch.contains(name),
+                ),
+              if (launch.isNotEmpty)
+                chipAction(
+                  'Запустить выбранные',
+                  () => run('launch'),
+                  filled: true,
+                ),
+            ],
+          ],
+        );
+      },
+    ),
+  );
 }

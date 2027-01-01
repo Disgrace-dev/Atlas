@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.7.0';
+const currentVersion = '5.8.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -567,6 +567,8 @@ String pronounce(String text, String raw) {
 }
 
 class Phrases {
+  final bool group;
+  Phrases({this.group = false});
   String sent = '';
   String take(String input, {bool finalPart = false}) {
     final text = input.trimLeft();
@@ -576,10 +578,11 @@ class Phrases {
       sent = text;
       return rest;
     }
+    if (group && rest.length < (sent.isEmpty ? 260 : 740)) return '';
     if (rest.length < 42) return '';
     for (final m in RegExp(r'[.!?…]\s+').allMatches(rest)) {
       final part = rest.substring(0, m.end);
-      if (m.end < 36 ||
+      if (m.end < (group ? (sent.isEmpty ? 160 : 540) : 36) ||
           part.split('||').length.isEven ||
           part.split('```').length.isEven) {
         continue;
@@ -707,15 +710,15 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.waveform,
-                'Списки появляются по пунктам, а источники — после ответа. Прокрутка больше не запускает печать заново.',
+                'Опишите оформление в Студии и сохраните его как сценарий.',
               ),
               (
                 I.search,
-                'Краткий поиск учитывает длину ответа. В уведомлениях появились привычные даты.',
+                'В настройках появились профили голосов, ключи и статистика OpenRouter. Озвучка объединяет фразы.',
               ),
               (
                 I.link,
-                'Обнови AtlasLink и напиши «Открой тачпад» или «Сделай громче на ПК».',
+                'Обновите AtlasLink для снимков экрана, слайдов, таймера и управления звуком программ.',
               ),
             ])
               Padding(

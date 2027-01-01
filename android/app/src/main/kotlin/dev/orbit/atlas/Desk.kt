@@ -331,7 +331,7 @@ object Desk {
             403 -> "OpenRouter запретил запрос (403). Проверьте ограничения ключа и модели."
             404 -> "Модель или её провайдер недоступны в OpenRouter (404)."
             408,504 -> "OpenRouter не успел ответить ($code). Попробуйте позже."
-            429 -> "Превышен лимит запросов OpenRouter (429). Попробуйте позже."
+            429 -> "Nemotron · Превышен лимит запросов OpenRouter (429). Попробуйте позже."
             500,502,503 -> "Сбой у OpenRouter или провайдера модели ($code). Попробуйте позже."
             0 -> "Модель не прислала текст. Попробуйте задать вопрос короче."
             else -> "Не удалось выполнить запрос к OpenRouter. Код $code."
@@ -343,7 +343,37 @@ object Desk {
         is java.io.IOException -> "Соединение с OpenRouter прервалось. Попробуйте ещё раз."
         else -> "Не удалось обработать ответ в уведомлении. Попробуйте через чат Атласа."
     }
-    fun answer(key:String,t:JSONObject):String{
+    private fun day()=System.currentTimeMillis()/86400000
+    fun usage(c:Context,id:String):String{
+        if(!id.matches(Regex("[a-f0-9]{64}")))return "{}"
+        val obj=JSONObject(c.getSharedPreferences("atlas.counts",0).getString(id,"{}")?:"{}")
+        return if(obj.optLong("day")==day())obj.toString() else "{}"
+    }
+    private fun record(c:Context,key:String,u:JSONObject?,failed:Boolean){
+        val id=java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString(""){"%02x".format(it)}
+        val obj=JSONObject(usage(c,id)).put("day",day())
+        fun inc(name:String,count:Int){obj.put(name,obj.optInt(name)+count)}
+        inc("requests",1);inc("errors",if(failed)1 else 0)
+        inc("in",u?.optInt("prompt_tokens")?:0);inc("out",u?.optInt("completion_tokens")?:0)
+        c.getSharedPreferences("atlas.counts",0).edit().putString(id,obj.toString()).apply()
+    }
+    private fun routed(c:Context,s:JSONObject,key:String,t:JSONObject):String{
+        val keys=linkedSetOf(key)
+        s.optJSONArray("reserves")?.let{a->for(i in 0 until a.length())keys.add(a.getString(i))}
+        for(candidate in keys){
+            var count:JSONObject?=null
+            var failed=true
+            try{
+                val value=answer(candidate,t){count=it}
+                failed=false
+                return value
+            }catch(e:ReplyFailure){
+                if(candidate==keys.last()||e.code !in listOf(401,402,429))throw e
+            }finally{runCatching{record(c,candidate,count,failed)}}
+        }
+        throw ReplyFailure(0)
+    }
+    private fun answer(key:String,t:JSONObject,report:(JSONObject?)->Unit):String{
         val messages=JSONArray().put(JSONObject().put("role","system").put("content",
             "Ты Атлас. Тихий диалог в уведомлении. Отвечай кратко на русском, 1–3 предложения. У тебя нет инструментов. Не утверждай, что изменил или отправил что-то. Можно подсказать ответы «Готово» или «через 15 минут»."))
         val a=t.getJSONArray("messages")
@@ -377,6 +407,7 @@ object Desk {
                 throw ReplyFailure(status)
             }
             val data=JSONObject(url.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})
+            report(data.optJSONObject("usage"))
             data.optJSONObject("error")?.let{throw ReplyFailure(it.optInt("code",502))}
             val choice=data.optJSONArray("choices")?.optJSONObject(0)?:throw ReplyFailure(0)
             choice.optJSONObject("error")?.let{throw ReplyFailure(it.optInt("code",502))}
@@ -393,7 +424,7 @@ object Desk {
         val key=s.optString("key")
         if(t==null||key.isBlank()||!s.optBoolean("active")){finished();return}
         network.execute{
-            val result=try{answer(key,t) to false}catch(e:Exception){failureText(e) to true}
+            val result=try{routed(c,s,key,t) to false}catch(e:Exception){failureText(e) to true}
             queue.execute{
                 try{
                     val fresh=load(c)

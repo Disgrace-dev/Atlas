@@ -3,8 +3,10 @@ import 'dart:convert';
 // Only completed events may supply executable tool arguments.
 Future<Map<String, dynamic>> readReply(
   Stream<List<int>> bytes,
-  void Function(String) update,
-) async {
+  void Function(String) update, [
+  void Function(Map)? usage,
+  String Function(int)? failure,
+]) async {
   final text = StringBuffer();
   final calls = <int, Map<String, dynamic>>{};
   final reasoning = <dynamic>[];
@@ -21,7 +23,14 @@ Future<Map<String, dynamic>> readReply(
     }
     if (payload.isEmpty) continue;
     final event = jsonDecode(payload);
-    if (event['error'] != null) throw 'Ошибка модели. Повторите запрос.';
+    if (event['usage'] is Map) usage?.call(event['usage']);
+    final issue = event['error'];
+    if (issue != null) {
+      throw failure?.call(
+            issue is Map ? int.tryParse('${issue['code']}') ?? 500 : 500,
+          ) ??
+          'Ошибка модели. Повторите запрос.';
+    }
     final choices = event['choices'] as List?;
     if (choices == null || choices.isEmpty) continue;
     final choice = choices.first;

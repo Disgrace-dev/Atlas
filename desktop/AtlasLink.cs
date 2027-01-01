@@ -175,7 +175,7 @@ partial class Atlas : Form {
    case "pointer":
     if(id!=controller||DateTime.UtcNow>=controlUntil)return denied;
     MouseAction(req);break;
-   default:return denied;
+   default:return Extra(req,op,who,id);
   }
   return new {ok=true};
  }
