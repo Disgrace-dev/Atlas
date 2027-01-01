@@ -5,7 +5,7 @@
 
 **Голосовой помощник для Android с памятью, поиском и управлением компьютером**
 
-[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v5.6.0/Atlas-5.6.0.apk) · [AtlasLink для Windows](https://github.com/Disgrace-dev/Atlas/releases/download/v5.6.0/AtlasLink.exe) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
+[Скачать APK](https://github.com/Disgrace-dev/Atlas/releases/download/v5.7.0/Atlas-5.7.0.apk) · [AtlasLink для Windows](https://github.com/Disgrace-dev/Atlas/releases/download/v5.7.0/AtlasLink.exe) · [Что нового](https://github.com/Disgrace-dev/Atlas/releases) · [Руководство](docs/guide.md)
 
 <img src="docs/screens/Welcome.png" alt="Приветствие" width="30%"> &nbsp; <img src="docs/screens/Chat.png" alt="Команды в чате" width="30%"> &nbsp; <img src="docs/screens/Dialogue.png" alt="Голосовой диалог" width="30%">
 </div>
@@ -14,15 +14,15 @@
 
 По умолчанию русскую речь распознаёт Vosk на самом устройстве. После отправки текст запроса получает OpenRouter. В настройках можно вернуться к системной диктовке, выбрать размер шрифта и способ появления ответов.
 
-## Атлас 5.6.0
+## Атлас 5.7.0
 
-В чате выберите **Поиск в сети** или начните сообщение с `Поиск,`. Напишите вопрос после метки, чтобы получить ответ с источниками. Нажмите на метку для выбора глубины поиска. Крестик сохраняет ваш текст и возвращает обычный режим.
+Подключите телефон через **Устройства** в меню чата. Выберите домашнюю сеть в AtlasLink, отсканируйте код с экрана ПК и сверьте цифры. Добавьте приложение в разделе **Программы**. Теперь можно написать «Запусти Блокнот на ПК», «Сделай громче на ПК» или «Открой тачпад». [Инструкция для ПК](desktop/README.md)
 
-Для плана выберите **Составить план** или введите `Агент,`. Режим виден в шапке и строке ввода. Ответы Агента оформлены отдельными карточками.
+Для плана начните сообщение с `Агент,`, для поиска — с `Поиск,`. Молния отмечает план, лупа — ответ с источниками. Коснитесь метки поиска для выбора числа сайтов. В кратком режиме ответ занимает до 360 символов.
 
-<img src="docs/screens/agent56.png" width="30%" alt="Агент"> <img src="docs/screens/search56.png" width="30%" alt="Поиск в чате"> <img src="docs/screens/link56.png" width="30%" alt="Подключение ПК">
+<img src="docs/screens/chat57.png" width="31%" alt="План и поиск"> <img src="docs/screens/pad57.png" width="31%" alt="Тачпад">
 
-Для связи с компьютером обновите AtlasLink на Windows, выберите сеть и отсканируйте QR-код через **Устройства**. Синхронизация данных удалена. [Инструкция для ПК](desktop/README.md) · [Все изменения](docs/releases/v5.6.0.md)
+![AtlasLink с демонстрационным кодом](docs/screens/desktop57.png)
 
 ## Обновления внутри Атласа
 
@@ -113,7 +113,7 @@
 
 ## Установка
 
-1. Скачайте [Атлас 5.6.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.6.0) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
+1. Скачайте [Атлас 5.7.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.7.0) на Android 7.0 или новее. Контрольная сумма SHA-256 приложена к APK.
 2. После приветствия нажмите «Настроить» → «Подключить OpenRouter». Вставьте [ключ OpenRouter](https://openrouter.ai/keys) и нажмите «Сохранить ключ». Этот шаг можно отложить.
 3. Коснитесь сферы для диктовки или напишите сообщение. Чтобы вызывать Атлас поверх приложений, выберите его в Android как цифрового помощника по умолчанию. Жест зависит от устройства.
 

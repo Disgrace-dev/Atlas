@@ -541,13 +541,20 @@ class _HomeState extends State<Home>
                           ),
                         ],
                       ] else ...[
-                        entry(I.memory, 'Память', () => openPanel(true), ink),
-                        entry(I.calendar, 'Планы', () => openDesk(), ink),
                         if (!overlay)
                           entry(
                             I.link,
                             'Устройства',
                             busy || listening || dialogue ? null : devices,
+                            ink,
+                          ),
+                        entry(I.memory, 'Память', () => openPanel(true), ink),
+                        entry(I.calendar, 'Планы', () => openDesk(), ink),
+                        if (rows.isNotEmpty)
+                          entry(
+                            I.checklist,
+                            'Поиск и выбор',
+                            busy ? null : openShelf,
                             ink,
                           ),
                         entry(
@@ -561,13 +568,6 @@ class _HomeState extends State<Home>
                                 },
                           blue,
                         ),
-                        if (rows.isNotEmpty)
-                          entry(
-                            I.checklist,
-                            'Поиск и выбор',
-                            busy ? null : openShelf,
-                            ink,
-                          ),
                         entry(
                           I.bolt,
                           'Составить план',
@@ -774,8 +774,9 @@ class _HomeState extends State<Home>
     builder: (_, text, _) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: text.isNotEmpty
-          ? messageText(
+          ? Answer(
               text,
+              selectable: false,
               style: TextStyle(
                 fontSize: const [15.0, 17.0, 20.0][fontChoice],
                 height: 1.45,
@@ -3095,6 +3096,7 @@ class _HomeState extends State<Home>
     if (row['role'] == 'error') unawaited(cue('error'));
     if (row['role'] == 'assistant') {
       latest = row;
+      revealedPrefix = 0;
       unawaited(cue('reply'));
     }
     setState(() => rows.add(row));
@@ -3885,6 +3887,11 @@ class _HomeState extends State<Home>
       final p = await AtlasPeer.load();
       if (p == null) throw 'Откройте «Устройства» и подключите компьютер.';
       if (!mounted) return;
+      void report(String s) {
+        if (mounted) setState(() => activity = s);
+      }
+
+      report('Связываюсь с компьютером…');
       if (pcActions.containsKey(command)) {
         if (await confirm(
               context,
@@ -3893,20 +3900,43 @@ class _HomeState extends State<Home>
               'Продолжить',
             ) !=
             true) {
-          return;
+          result = 'Действие отменено.';
+        } else {
+          await p.call(command);
+          result = 'Компьютер принял команду.';
         }
-        await p.call(command);
+      } else if (command == '@send' || command == '@receive') {
+        result = await pcTransfer(p, command == '@send', context, report);
+      } else if (command.startsWith('@') &&
+          pcMedia.containsValue(command.substring(1))) {
+        await p.call('media', {'key': command.substring(1)});
+        result = 'Передал команду мультимедиа на ПК.';
       } else {
-        final apps = (await p.call('info'))['apps'] as List;
-        final app = apps
-            .where((s) => s.toString().toLowerCase() == command)
-            .firstOrNull;
-        if (app == null) {
-          throw 'Добавьте программу в AtlasLink. Доступны · ${apps.join(", ")}';
+        final info = await p.call('info');
+        if (!mounted) return;
+        final name = info['pc'] as String;
+        final apps = (info['apps'] as List).cast<String>();
+        if (command == '@pad') {
+          report('Разрешите ввод на компьютере');
+          await openTouch(context, p, name);
+          result = 'Сеанс управления завершён.';
+        } else if (command == '@info') {
+          result = '$name на связи.';
+        } else if (command == '@apps') {
+          result = apps.isEmpty
+              ? 'Добавьте программы в AtlasLink на компьютере.'
+              : 'На $name доступны\n${apps.map((app) => '• $app').join('\n')}';
+        } else {
+          final app = apps.where((s) => s.toLowerCase() == command).firstOrNull;
+          if (app == null) {
+            throw apps.isEmpty
+                ? 'Добавьте программу в AtlasLink на компьютере.'
+                : 'Такой программы нет в списке. Доступны ${apps.join(", ")}.';
+          }
+          await p.call('start', {'app': app});
+          result = 'Открыл $app на $name.';
         }
-        await p.call('start', {'app': app});
       }
-      result = 'Компьютер принял команду.';
     } catch (e) {
       result = linkError(e);
     }
@@ -4000,6 +4030,7 @@ class _HomeState extends State<Home>
             web,
             widget.prefs.getInt('depth55') ?? 1,
             keyValue.isEmpty ? null : Router(keyValue),
+            length: personal.index('length', 1),
           );
           if (!mounted) return;
           history.addAll([
@@ -4439,7 +4470,13 @@ class _HomeState extends State<Home>
         previewRow = rows.last;
         latest = null;
       }
-      if (partial.value.isNotEmpty) latest = null;
+      if (partial.value.isNotEmpty) {
+        if (answer.startsWith(partial.value)) {
+          revealedPrefix = partial.value.length;
+        } else {
+          latest = null;
+        }
+      }
       finishStream();
       if (interpreting == null &&
           !temporaryRequest &&
@@ -4523,6 +4560,7 @@ class _HomeState extends State<Home>
   bool dialogue = false;
   int session = 0;
   Json? latest;
+  int revealedPrefix = 0;
   final bigKey = GlobalKey(), headKey = GlobalKey();
   Offset origin = Offset.zero;
   double ratio = 1;
@@ -4780,7 +4818,10 @@ class _HomeState extends State<Home>
   }
 
   void followAnswer() {
-    if (mounted && scroll.hasClients && scroll.position.extentAfter < 68) {
+    if (mounted &&
+        scroll.hasClients &&
+        !scroll.position.isScrollingNotifier.value &&
+        scroll.position.extentAfter < 68) {
       bottom();
     }
   }
@@ -5664,7 +5705,7 @@ class _HomeState extends State<Home>
             ),
             Expanded(
               child: Text(
-                agent ? '  Атлас · Агент' : '  $assistant',
+                '  $assistant',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
@@ -5686,19 +5727,28 @@ class _HomeState extends State<Home>
         ),
         if (identical(previewRow, row))
           SelectableText(text, style: TextStyle(fontSize: 17, height: 1.45))
-        else if (identical(row, latest) &&
-            !reduced &&
-            typing != 0 &&
-            !MediaQuery.accessibleNavigationOf(context))
-          WordAnswer(text, AtlasType.message, onStep: followAnswer)
         else
-          Answer(text, selectable: true, style: AtlasType.message),
+          ReplySequence(
+            row,
+            text,
+            key: ObjectKey(row),
+            fresh:
+                identical(row, latest) &&
+                !reduced &&
+                !MediaQuery.accessibleNavigationOf(context),
+            typing: typing,
+            prefs: personal,
+            style: AtlasType.message,
+            onStep: followAnswer,
+            start: identical(row, latest) ? revealedPrefix : 0,
+          ),
         if (identical(previewRow, row) && pendingDelivery != null)
           deliveryButtons(),
-        if (row['refs'] != null) SourceCards(row['refs']) else Sources(text),
       ],
     );
-    return agent ? AgentResponse(child: response) : response;
+    return agent || row['refs'] != null
+        ? AgentResponse(child: response)
+        : response;
   }
 
   late bool introPending =

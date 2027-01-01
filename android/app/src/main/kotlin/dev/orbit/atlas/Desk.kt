@@ -92,7 +92,8 @@ object Desk {
         for(i in 0 until a.length()){
             val m=a.getJSONObject(i)
             val who:CharSequence?=if(m.getString("role")=="user")null else "Атлас"
-            style.addMessage(m.getString("content"),m.getLong("time"),who)
+            val content=m.getString("content")
+            style.addMessage(if(who==null)content else NotificationDates.format(content,System.currentTimeMillis()),m.getLong("time"),who)
         }
         b.setStyle(style).setSmallIcon(android.R.drawable.ic_dialog_email).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_MESSAGE)
@@ -223,7 +224,7 @@ object Desk {
                 send(c,s,"Итоги за 7 дней. Задач выполнено: $completed. Осталось: $pending.")
             }
             s.has("topic") && now>=s.optLong("when") && s.optBoolean("follow")->{
-                val topic=s.remove("topic").toString()
+                val topic=s.remove("topic")?.toString() ?: return
                 if(now-s.optLong("when")>86400000L){save(c,s);return}
                 val verb=when(topic){"экзамен"->"прошёл";"встреча","тренировка","презентация","поездка"->"прошла";else->"прошло"}
                 send(c,s,name+"как "+verb+" "+topic+"?")

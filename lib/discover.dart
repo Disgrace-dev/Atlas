@@ -278,55 +278,218 @@ class _AndroidActionsState extends State<AndroidActions> {
   );
 }
 
-class SourceCards extends StatelessWidget {
-  const SourceCards(this.items, {super.key});
-  final List items;
+class ReplySequence extends StatefulWidget {
+  const ReplySequence(
+    this.row,
+    this.text, {
+    super.key,
+    required this.onStep,
+    required this.fresh,
+    required this.typing,
+    required this.style,
+    required this.prefs,
+    required this.start,
+  });
+  final Json row;
+  final String text;
+  final bool fresh;
+  final int typing, start;
+  final TextStyle style;
+  final Personal prefs;
+  final VoidCallback onStep;
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      for (final (i, r) in items.indexed)
-        Padding(
-          padding: const EdgeInsets.only(top: 9),
-          child: Press(
-            () async {
-              final url = r['url'] as String;
-              if (await confirm(context, 'Открыть источник?', url, 'Открыть') ==
-                  true) {
-                try {
-                  await phone.invokeMethod('browse', url);
-                } catch (_) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                      const SnackBar(content: Text('Браузер недоступен')),
-                    );
-                  }
-                }
-              }
-            },
-            Container(
-              width: double.infinity,
-              decoration: surfaceStyle(18),
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${i + 1}  ·  ${Uri.parse(r['url']).host}',
-                    style: TextStyle(color: blue, fontWeight: FontWeight.w600),
-                  ),
-                  Text(
-                    r['title'],
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: ink),
-                  ),
-                  if (r['price'] != null)
-                    Text(r['price'], style: TextStyle(color: blue)),
-                ],
+  State<ReplySequence> createState() => _ReplySequenceState();
+}
+
+class _ReplySequenceState extends State<ReplySequence>
+    with SingleTickerProviderStateMixin {
+  static final shown = Expando<bool>('revealed');
+  late final bool fresh;
+  late bool complete;
+  late final List refs;
+  late final AnimationController cards;
+  @override
+  void initState() {
+    super.initState();
+    refs = widget.row['refs'] ?? const [];
+    fresh = widget.fresh && shown[widget.row] != true;
+    shown[widget.row] = true;
+    complete =
+        !fresh ||
+        widget.typing == 0 ||
+        widget.text.isEmpty ||
+        widget.start >= previewText(widget.text).length ||
+        widget.text.contains('```') ||
+        widget.text.contains('|') ||
+        widget.text.contains(r'$');
+    cards = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: 320 + max(0, refs.length - 1) * 155),
+      value: fresh ? 0 : 1,
+    );
+    if (complete && fresh && refs.isNotEmpty) cards.forward();
+    cards.addListener(widget.onStep);
+  }
+
+  void finish() {
+    if (!mounted || complete) return;
+    setState(() => complete = true);
+    if (refs.isNotEmpty) cards.forward();
+    widget.onStep();
+  }
+
+  @override
+  void dispose() {
+    cards.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final words = widget.typing == 2;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!complete)
+          WordAnswer(
+            widget.text,
+            widget.style,
+            onStep: widget.onStep,
+            done: finish,
+            byWord: words,
+            interval: widget.prefs.interval(words),
+            budget: widget.prefs.budget(words),
+            start: widget.start,
+          )
+        else
+          Answer(widget.text, style: widget.style),
+        if (complete && refs.isNotEmpty)
+          SourceCards(refs, progress: cards)
+        else if (complete)
+          Sources(widget.text),
+      ],
+    );
+  }
+}
+
+class SourceCards extends StatelessWidget {
+  const SourceCards(this.items, {super.key, required this.progress});
+  final List items;
+  final Animation<double> progress;
+  @override
+  Widget build(BuildContext context) {
+    final total = 320 + 155 * (items.length - 1);
+    return Column(
+      children: [
+        for (final (i, item) in items.indexed)
+          _SourceTile(
+            i,
+            item,
+            progress.drive(
+              CurveTween(
+                curve: Interval(
+                  i * 155 / total,
+                  (i * 155 + 320) / total,
+                  curve: Curves.easeOutCubic,
+                ),
               ),
             ),
           ),
+      ],
+    );
+  }
+}
+
+class _SourceTile extends StatelessWidget {
+  const _SourceTile(this.index, this.r, this.t);
+  final int index;
+  final Json r;
+  final Animation<double> t;
+  @override
+  Widget build(BuildContext context) {
+    final url = r['url'] as String;
+    final host = Uri.parse(url).host.replaceFirst(RegExp(r'^www\.'), '');
+    return AnimatedBuilder(
+      animation: t,
+      builder: (_, child) => t.value == 0
+          ? const SizedBox.shrink()
+          : SizeTransition(
+              sizeFactor: t,
+              alignment: Alignment.topCenter,
+              child: FadeTransition(
+                opacity: t,
+                child: SlideTransition(
+                  position: t.drive(
+                    Tween(begin: const Offset(0, .35), end: Offset.zero),
+                  ),
+                  child: child,
+                ),
+              ),
+            ),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Press(
+          () async {
+            if (await confirm(context, 'Открыть источник?', url, 'Открыть') ==
+                true) {
+              try {
+                await phone.invokeMethod('browse', url);
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    const SnackBar(content: Text('Браузер недоступен')),
+                  );
+                }
+              }
+            }
+          },
+          Container(
+            decoration: BoxDecoration(
+              color: ink.withValues(alpha: .055),
+              borderRadius: BorderRadius.circular(15),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            child: Row(
+              children: [
+                Text(
+                  '${index + 1}',
+                  style: TextStyle(
+                    color: blue,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r['title'],
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
+                      Text(
+                        [host, if (r['price'] != null) r['price']].join(' · '),
+                        style: TextStyle(color: muted, fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Mark(I.link, color: blue, size: 15),
+              ],
+            ),
+          ),
         ),
-    ],
-  );
+      ),
+    );
+  }
 }

@@ -1,5 +1,4 @@
 import 'answer.dart';
-import 'message_text.dart';
 
 import 'dart:async';
 import 'dart:io' show Platform;
@@ -197,6 +196,7 @@ class WordAnswer extends StatefulWidget {
     this.budget,
     this.byWord = false,
     this.done,
+    this.start = 0,
     super.key,
   });
   final String text;
@@ -206,6 +206,7 @@ class WordAnswer extends StatefulWidget {
   final int? budget;
   final bool byWord;
   final VoidCallback? done;
+  final int start;
   @override
   State<WordAnswer> createState() => _WordAnswerState();
 }
@@ -218,15 +219,19 @@ class _WordAnswerState extends State<WordAnswer> {
     super.initState();
     final stops = <int>[];
     var offset = 0;
+    final display = previewText(widget.text);
     final units = widget.byWord
-        ? RegExp(r'\s*\S+|\s+$').allMatches(widget.text).map((m) => m[0]!)
-        : widget.text.characters;
+        ? RegExp(r'\s*\S+|\s+$').allMatches(display).map((m) => m[0]!)
+        : display.characters;
     for (final cluster in units) {
       offset += cluster.length;
-      stops.add(offset);
+      if (offset >= widget.start) stops.add(offset);
     }
     if (stops.length < 2) {
       end = widget.text.length;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.done?.call();
+      });
       return;
     }
     end = stops.first;
@@ -247,6 +252,7 @@ class _WordAnswerState extends State<WordAnswer> {
       widget.onStep();
       if (i == stops.length - 1) {
         t.cancel();
+        end = widget.text.length;
         widget.done?.call();
       }
     });
@@ -268,8 +274,10 @@ class _WordAnswerState extends State<WordAnswer> {
             widget.onStep();
             widget.done?.call();
           },
-          child: messageText(
-            widget.text.substring(0, end),
+          child: Answer(
+            widget.text,
+            visible: end,
+            selectable: false,
             style: widget.style,
           ),
         );

@@ -4,16 +4,80 @@ import 'package:material_ui/material_ui.dart';
 import 'orb.dart';
 import 'message_text.dart';
 
+final listMarker = RegExp(
+  r'^([ \t]*)(?:(\d{1,3})[.)]|[-+*•–])\s+(?:\[([ xX])\]\s+)?(.+)$',
+  multiLine: true,
+);
+
+String previewText(String text) =>
+    text.length > 1400 ? '${text.characters.take(850)}…' : text;
+
+class ListLine extends StatelessWidget {
+  const ListLine(this.match, this.body, {super.key});
+  final RegExpMatch match;
+  final Widget body;
+  @override
+  Widget build(BuildContext context) {
+    final n = match[2],
+        check = match[3],
+        done = check != null && check.trim().isNotEmpty;
+    final inset = match[1]!.replaceAll('\t', '  ').length.clamp(0, 6) * 6.0;
+    return Padding(
+      padding: EdgeInsets.only(left: inset, top: 6, bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            alignment: Alignment.center,
+            margin: const EdgeInsets.only(top: 1),
+            width: n != null && n.length == 3 ? 32 : 23,
+            height: 23,
+            decoration: n != null || check != null
+                ? BoxDecoration(
+                    color: blue.withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(check == null ? 12 : 7),
+                  )
+                : null,
+            child: check != null
+                ? (done ? Mark(I.done, color: blue, size: 16) : null)
+                : n != null
+                ? Text(
+                    n,
+                    style: TextStyle(
+                      color: blue,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                : Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: blue,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 9),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+}
+
 class Answer extends StatefulWidget {
   const Answer(
     this.text, {
     required this.style,
     super.key,
     this.selectable = true,
+    this.visible,
   });
   final String text;
   final TextStyle style;
   final bool selectable;
+  final int? visible;
   @override
   State<Answer> createState() => _Answer();
 }
@@ -95,8 +159,33 @@ class _Answer extends State<Answer> {
         .split('|')
         .map((e) => e.trim())
         .toList();
+    int seen = 0;
     for (int i = 0; i < lines.length; i++) {
-      final line = lines[i].trim();
+      final match = listMarker.firstMatch(lines[i]);
+      final remaining = widget.visible == null ? null : widget.visible! - seen;
+      seen += lines[i].length + 1;
+      if (remaining != null && remaining <= 0) break;
+      if (match != null) {
+        flush();
+        final content = match[4]!;
+        final available = remaining == null
+            ? content.length
+            : remaining - (lines[i].length - content.length);
+        if (available > 0) {
+          result.add(
+            ListLine(
+              match,
+              plain(content.substring(0, available.clamp(0, content.length))),
+            ),
+          );
+        }
+        continue;
+      }
+      final line =
+          (remaining != null && remaining < lines[i].length
+                  ? lines[i].substring(0, remaining)
+                  : lines[i])
+              .trim();
       if (line.startsWith('```')) {
         flush();
         final start = i;
@@ -217,16 +306,22 @@ class _Answer extends State<Answer> {
   @override
   Widget build(BuildContext context) {
     final long = widget.text.length > 1400;
-    final raw = long && !open
-        ? '${String.fromCharCodes(widget.text.runes.take(850))}…'
-        : widget.text;
-    if (!long &&
-        !raw.contains('```') &&
-        !raw.contains('|') &&
-        !raw.contains(r'$') &&
-        !raw.contains(r'\[')) {
-      return plain(raw);
+    final raw = open ? widget.text : previewText(widget.text);
+    final complex =
+        raw.contains('```') ||
+        raw.contains('|') ||
+        raw.contains(r'$') ||
+        raw.contains(r'\[');
+    if (widget.visible != null && !complex) {
+      if (!listMarker.hasMatch(raw)) {
+        return plain(raw.substring(0, widget.visible!.clamp(0, raw.length)));
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: render(raw),
+      );
     }
+    if (!long && !complex && !listMarker.hasMatch(raw)) return plain(raw);
     return AnimatedSize(
       duration: Duration(
         milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340,

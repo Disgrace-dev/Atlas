@@ -230,27 +230,9 @@ class _LinkSheetState extends State<LinkSheet> with WidgetsBindingObserver {
     String action = 'Продолжить',
   ]) async => mounted && await confirm(context, title, detail, action) == true;
   Future<void> files(bool send) async {
-    if (send) {
-      final f = await phone.invokeMapMethod<String, dynamic>('linkFile');
-      if (f == null) return;
-      if (mounted) setState(() => status = 'Выберите место сохранения на ПК');
-      await peer!.call('send', {
-        'name': f['name'],
-        'data': base64Encode(f['data']),
-      });
-    } else {
-      setState(() => status = 'Выберите файл на компьютере');
-      final file = await peer!.call('receive');
-      if (!mounted ||
-          await phone.invokeMethod<bool>('linkSave', {
-                'name': file['name'],
-                'data': base64Decode(file['data']),
-              }) !=
-              true) {
-        return;
-      }
-    }
-    status = 'Файл передан';
+    status = await pcTransfer(peer!, send, context, (value) {
+      if (mounted) setState(() => status = value);
+    });
   }
 
   Widget row(String icon, String label, Future<void> Function() task) =>
@@ -357,19 +339,8 @@ class _LinkSheetState extends State<LinkSheet> with WidgetsBindingObserver {
                 if (info != null) ...[
                   row(I.system, 'Тачпад и клавиатура', () async {
                     setState(() => status = 'Разрешите ввод на компьютере');
-                    await peer!.call('control');
+                    await openTouch(context, peer!, info!['pc']);
                     status = '';
-                    if (!context.mounted) return;
-                    try {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => TouchPad(peer!),
-                        ),
-                      );
-                    } finally {
-                      await peer!.call('stop');
-                    }
                   }),
                   for (final app in info!['apps'])
                     row(I.bolt, 'Запустить · $app', () async {
@@ -426,7 +397,8 @@ const pcActions = {
 };
 
 class TouchPad extends StatefulWidget {
-  const TouchPad(this.peer, {super.key});
+  const TouchPad(this.peer, {super.key, this.name = 'Компьютер'});
+  final String name;
   final AtlasPeer peer;
   @override
   State<TouchPad> createState() => _TouchState();
@@ -449,6 +421,10 @@ class _TouchState extends State<TouchPad> {
   @override
   void dispose() {
     close();
+    timer.cancel();
+    point.dispose();
+    remaining.dispose();
+    focus.dispose();
     typing.dispose();
     super.dispose();
   }
@@ -498,95 +474,506 @@ class _TouchState extends State<TouchPad> {
     }
   }
 
+  final point = ValueNotifier<Offset?>(null);
+  final remaining = ValueNotifier(300);
+  final ends = DateTime.now().add(const Duration(minutes: 5));
+  late final Timer timer;
+  double wheel = 0;
+  bool keyboard = false;
+  final focus = FocusNode();
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: paper,
-    appBar: AppBar(
-      leading: iconTap('Закрыть', I.close, () => Navigator.pop(context)),
-      backgroundColor: paper,
-      foregroundColor: ink,
-      title: const Text('Тачпад · 5 минут'),
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      remaining.value = max(
+        0,
+        (ends.difference(DateTime.now()).inMilliseconds / 1000).ceil(),
+      );
+      if (remaining.value == 0) {
+        timer.cancel();
+        close();
+        Navigator.maybePop(context);
+      }
+    });
+  }
+
+  void submit() {
+    final text = typing.text;
+    if (text.isEmpty) return;
+    pad('text', {'text': text});
+    typing.clear();
+    focus.requestFocus();
+  }
+
+  Widget keycap(
+    String label,
+    String command, {
+    String? icon,
+    bool active = false,
+  }) => Press(
+    () {
+      if (command == 'keyboard') {
+        setState(() => keyboard = !keyboard);
+        if (keyboard) {
+          focus.requestFocus();
+        } else {
+          focus.unfocus();
+        }
+      } else {
+        pad(command);
+      }
+    },
+    AnimatedContainer(
+      duration: const Duration(milliseconds: 190),
+      height: 51,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: active ? blue : choiceTrack,
+      ),
+      child: icon == null
+          ? Text(
+              label,
+              style: TextStyle(
+                color: active ? Colors.white : ink,
+                fontWeight: FontWeight.w600,
+                fontSize: 15,
+              ),
+            )
+          : Semantics(
+              label: label,
+              child: command == "keyboard"
+                  ? CustomPaint(
+                      size: const Size(25, 19),
+                      painter: _KeyboardIcon(active ? Colors.white : blue),
+                    )
+                  : MotionIcon(
+                      icon,
+                      color: active ? Colors.white : blue,
+                      size: 20,
+                    ),
+            ),
     ),
-    body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          children: [
-            if (error.isNotEmpty) Text(error, style: TextStyle(color: ink)),
-            Expanded(
+  );
+  Widget touchArea() => ClipRRect(
+    borderRadius: BorderRadius.circular(32),
+    child: Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: blue.withValues(alpha: .21)),
+        borderRadius: BorderRadius.circular(32),
+        gradient: LinearGradient(
+          colors: [Color.alphaBlend(blue.withValues(alpha: .13), tile), tile],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Listener(
+              onPointerDown: (e) => point.value = e.localPosition,
+              onPointerMove: (e) => point.value = e.localPosition,
+              onPointerUp: (_) => point.value = null,
+              onPointerCancel: (_) => point.value = null,
               child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onPanUpdate: (d) {
                   delta += d.delta * 1.6;
                   pad('move');
                 },
                 onTap: () => pad('left'),
                 onLongPress: () => pad('right'),
-                child: Container(
-                  decoration: surfaceStyle(30),
-                  alignment: Alignment.center,
-                  child: Text(
-                    'Касание · левый клик\nУдержание · правый клик',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: muted),
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _PadGrid(point, blue, ink),
+                    child: const SizedBox.expand(),
                   ),
                 ),
               ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          ),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragStart: (_) => wheel = 0,
+            onVerticalDragUpdate: (d) {
+              wheel += d.delta.dy;
+              final steps = (wheel / 21).truncate();
+              if (steps != 0) {
+                wheel -= 21 * steps;
+                pad('scroll', {'y': -120 * steps});
+              }
+            },
+            child: Semantics(
+              label: 'Прокрутка',
+              child: Container(
+                width: 46,
+                margin: const EdgeInsets.symmetric(vertical: 15),
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(color: muted.withValues(alpha: .22)),
+                  ),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    RotatedBox(
+                      quarterTurns: 2,
+                      child: Mark(I.chevron_down, color: muted, size: 15),
+                    ),
+                    Flexible(
+                      child: Container(
+                        width: 4,
+                        height: 49,
+                        decoration: BoxDecoration(
+                          color: muted.withValues(alpha: .5),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                      ),
+                    ),
+                    Mark(I.chevron_down, color: muted, size: 15),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: paper,
+    body: SafeArea(
+      child: LayoutBuilder(
+        builder: (_, box) {
+          final short = box.maxHeight < 390;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(17, short ? 2 : 12, 17, 10),
+            child: Column(
               children: [
-                for (final k in {
-                  '↑': 'up',
-                  '↓': 'down',
-                  '⌫': 'back',
-                  'Ввод': 'enter',
-                }.entries)
-                  TextButton(
-                    onPressed: () => ['up', 'down'].contains(k.value)
-                        ? pad('scroll', {'y': k.value == 'up' ? 120 : -120})
-                        : pad(k.value),
+                if (box.maxHeight > 230)
+                  Row(
+                    children: [
+                      iconTap(
+                        'Закрыть',
+                        I.close,
+                        () => Navigator.pop(context),
+                        circle: true,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Тачпад',
+                              style: TextStyle(
+                                color: ink,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              widget.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: muted, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: blue.withValues(alpha: .12),
+                          borderRadius: BorderRadius.circular(25),
+                        ),
+                        child: Row(
+                          children: [
+                            Mark(I.timer, color: blue, size: 17),
+                            const SizedBox(width: 7),
+                            ValueListenableBuilder<int>(
+                              valueListenable: remaining,
+                              builder: (_, v, _) => Text(
+                                "${v ~/ 60}:${(v % 60).toString().padLeft(2, '0')}",
+                                style: TextStyle(
+                                  color: blue,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                if (error != '')
+                  Flexible(
+                    flex: 1,
                     child: Text(
-                      k.key,
-                      style: TextStyle(color: blue, fontSize: 19),
+                      error,
+                      maxLines: 2,
+                      style: const TextStyle(color: Colors.redAccent),
                     ),
                   ),
+                if (box.maxHeight > 205) ...[
+                  SizedBox(height: short ? 6 : 20),
+                  Expanded(flex: 6, child: touchArea()),
+                  if (!short && box.maxHeight > 510)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 11, bottom: 3),
+                      child: Text(
+                        'Касание — клик  ·  Справа — прокрутка',
+                        style: TextStyle(color: muted, fontSize: 13),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                ],
+                if (box.maxHeight > 148)
+                  Row(
+                    children: [
+                      Expanded(child: keycap('Левая', 'left')),
+                      const SizedBox(width: 8),
+                      Expanded(child: keycap('Правая', 'right')),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 58,
+                        child: keycap(
+                          'Клавиатура',
+                          'keyboard',
+                          icon: I.text_quote,
+                          active: keyboard,
+                        ),
+                      ),
+                    ],
+                  ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 230),
+                  curve: ease,
+                  child: !keyboard
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 9),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  focusNode: focus,
+                                  controller: typing,
+                                  style: TextStyle(color: ink),
+                                  maxLength: 500,
+                                  onSubmitted: (_) => submit(),
+                                  textInputAction: TextInputAction.send,
+                                  decoration: InputDecoration(
+                                    counterText: '',
+                                    hintText: 'Текст на ПК',
+                                    hintStyle: TextStyle(color: muted),
+                                    filled: true,
+                                    fillColor: tile,
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(24),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                    suffixIcon: iconTap(
+                                      'Отправить',
+                                      I.arrow_up,
+                                      submit,
+                                      color: blue,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              SizedBox(width: 48, child: keycap('⌫', 'back')),
+                              const SizedBox(width: 6),
+                              SizedBox(width: 52, child: keycap('↵', 'enter')),
+                            ],
+                          ),
+                        ),
+                ),
+                if (!keyboard && box.maxHeight <= 148)
+                  keycap('Клавиатура', 'keyboard', icon: I.text_quote),
               ],
             ),
-            TextField(
-              controller: typing,
-              maxLength: 500,
-              style: TextStyle(color: ink),
-              decoration: InputDecoration(
-                labelText: 'Ввести на ПК',
-                suffixIcon: IconButton(
-                  icon: Mark(I.arrow_up, color: blue, size: 20),
-                  onPressed: () {
-                    pad('text', {'text': typing.text});
-                    typing.clear();
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     ),
   );
 }
 
+class _PadGrid extends CustomPainter {
+  _PadGrid(this.point, this.color, this.ink) : super(repaint: point);
+  final ValueNotifier<Offset?> point;
+  final Color color, ink;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dot = Paint()..color = ink.withValues(alpha: .16);
+    for (double y = 22; y < size.height - 8; y += 19) {
+      for (double x = 22; x < size.width - 8; x += 19) {
+        canvas.drawCircle(Offset(x, y), 1, dot);
+      }
+    }
+    final touch = point.value;
+    if (touch == null) return;
+    canvas.drawCircle(touch, 28, Paint()..color = color.withValues(alpha: .18));
+    canvas.drawCircle(
+      touch,
+      17,
+      Paint()
+        ..color = color.withValues(alpha: .7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PadGrid old) =>
+      color != old.color || ink != old.ink || old.point != point;
+}
+
 String? pcCommand(String text) {
-  final v = text.toLowerCase().trim().replaceFirst(RegExp(r'[.!?]+$'), '');
-  final match = RegExp(
-    r'^(выключи|перезагрузи|заблокируй) (?:мой )?(?:компьютер|комп|пк)$',
-  ).firstMatch(v);
-  if (match != null) {
+  final v = text
+      .toLowerCase()
+      .trim()
+      .replaceFirst(RegExp(r'[.!?]+$'), '')
+      .replaceFirst(RegExp(r'^(?:атлас[, ]+)?(?:пожалуйста[, ]+)?'), '')
+      .replaceAll(RegExp(r'\s+'), ' ');
+  const pc = r'(?:пк|комп(?:ьютер)?[еа]?|ноутбук[ае]?)';
+  final power = RegExp('^(выключи|перезагрузи|заблокируй) (?:мой )?$pc\$')
+      .firstMatch(v);
+  if (power != null) {
     return {
       'выключи': 'off',
       'перезагрузи': 'restart',
       'заблокируй': 'lock',
-    }[match[1]];
+    }[power[1]];
   }
-  final app = RegExp(r'^(?:запусти|открой) на (?:пк|компьютере) (.{1,80})$')
-      .firstMatch(v)?[1];
-  return pcActions.containsKey(app) ? null : app;
+  if (RegExp('^(?:открой |включи |запусти )?тачпад(?: для $pc| на $pc)?\$')
+      .hasMatch(v)) {
+    return '@pad';
+  }
+  if (RegExp('^(отправь|передай|скинь) файл на $pc\$').hasMatch(v)) {
+    return '@send';
+  }
+  if (RegExp('^(получи|забери|скачай|возьми) файл с $pc\$').hasMatch(v)) {
+    return '@receive';
+  }
+  if (RegExp(
+    '^(?:покажи |какие |список )?(?:программы|приложения|программ|приложений) (?:доступны )?на $pc\$',
+  ).hasMatch(v)) {
+    return '@apps';
+  }
+  if (RegExp('^(?:статус|проверь подключение к|подключен ли) $pc\$')
+      .hasMatch(v)) {
+    return '@info';
+  }
+  final match = RegExp('^(.+) на $pc\$').firstMatch(v);
+  if (match != null) {
+    final intent = pcMedia[match[1]];
+    if (intent != null) return '@$intent';
+  }
+  final prefix = RegExp('^(?:запусти|открой) на $pc (.{1,80})\$').firstMatch(v);
+  final suffix = RegExp('^(?:запусти|открой) (.{1,80}) на $pc\$').firstMatch(v);
+  final app = prefix?[1] ?? suffix?[1];
+  if (app == null || app.startsWith('@') || pcActions.containsKey(app)) {
+    return null;
+  }
+  return app;
+}
+
+const pcMedia = {
+  'прибавь громкость': 'louder',
+  'прибавь звук': 'louder',
+  'сделай громче': 'louder',
+  'сделай тише': 'quieter',
+  'громче': 'louder',
+  'убавь громкость': 'quieter',
+  'убавь звук': 'quieter',
+  'тише': 'quieter',
+  'переключи звук': 'mute',
+  'переключи воспроизведение': 'play',
+  'пауза': 'play',
+  'поставь музыку на паузу': 'play',
+  'продолжи музыку': 'play',
+  'следующий трек': 'next',
+  'предыдущий трек': 'previous',
+};
+Future<String> pcTransfer(
+  AtlasPeer peer,
+  bool send,
+  BuildContext context,
+  ValueChanged<String> status,
+) async {
+  if (send) {
+    final f = await phone.invokeMapMethod<String, dynamic>('linkFile');
+    if (f == null || !context.mounted) return 'Передача отменена.';
+    status('Выберите место сохранения на ПК');
+    await peer.call('send', {
+      'name': f['name'],
+      'data': base64Encode(f['data']),
+    });
+  } else {
+    status('Выберите файл на компьютере');
+    final file = await peer.call('receive');
+    if (!context.mounted ||
+        await phone.invokeMethod<bool>('linkSave', {
+              'name': file['name'],
+              'data': base64Decode(file['data']),
+            }) !=
+            true) {
+      return 'Передача отменена.';
+    }
+  }
+  return 'Файл передан.';
+}
+
+Future<void> openTouch(
+  BuildContext context,
+  AtlasPeer peer,
+  String name,
+) async {
+  await peer.call('control');
+  try {
+    if (context.mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => TouchPad(peer, name: name)),
+      );
+    }
+  } finally {
+    await peer.call('stop');
+  }
+}
+
+class _KeyboardIcon extends CustomPainter {
+  final Color color;
+  const _KeyboardIcon(this.color);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()
+      ..color = color
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)),
+      pen,
+    );
+    for (int row = 0; row < 2; row++) {
+      for (int key = 0; key < 5; key++) {
+        canvas.drawCircle(Offset(4.5 + 4 * key, 5.5 + 4 * row), .22, pen);
+      }
+    }
+    canvas.drawLine(const Offset(7, 14), const Offset(18, 14), pen);
+  }
+
+  @override
+  bool shouldRepaint(_KeyboardIcon oldDelegate) => oldDelegate.color != color;
 }

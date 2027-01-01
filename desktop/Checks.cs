@@ -50,6 +50,7 @@ partial class Atlas{
    a.network.Text="Сеть    192.168.10.2    ▾";
    a.selected=IPAddress.Parse("192.168.10.2");
    a.pin=new string('a',64);
+   a.apps["Блокнот"]="demo";a.apps["Калькулятор"]="demo";a.RefreshList();
    a.NewInvite();
    if(!a.ValidInvite(a.challenge)||a.ValidInvite("bad"))throw new Exception("Invalid invitation");
    string first=a.challenge;
@@ -61,7 +62,7 @@ partial class Atlas{
    using(var bitmap=new System.Drawing.Bitmap(a.Width,a.Height)){
     a.DrawToBitmap(bitmap,new System.Drawing.Rectangle(0,0,a.Width,a.Height));bitmap.Save("build/desktop56.png",System.Drawing.Imaging.ImageFormat.Png);
    }
-   a.until=DateTime.MinValue;a.Status();
+   a.apps.Clear();a.until=DateTime.MinValue;a.Status();
    if(a.ValidInvite(a.challenge))throw new Exception("Expired code");
    var token=new string('b',64);
    var key=Hash(Encoding.ASCII.GetBytes(token));
@@ -72,6 +73,7 @@ partial class Atlas{
    };
    check(false);
    a.devices[key]="Tablet";check(true);a.CheckTransport(req);
+   req["op"]="media";req["key"]="invalid";check(false);
    req["op"]="pointer";check(false);
    req["op"]="start";req["app"]="unknown";check(false);
    foreach(string op in new[]{"push","pull","clear"}){req["op"]=op;check(false);}

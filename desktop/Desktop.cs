@@ -11,16 +11,16 @@ using System.Security.Cryptography;
 using QRCoder;
 
 partial class Atlas {
- static readonly Color Night=Color.FromArgb(15,24,35),Card=Color.FromArgb(30,46,66),Track=Color.FromArgb(23,36,51),Blue=Color.FromArgb(14,108,236),Soft=Color.FromArgb(178,195,216);
+ static readonly Color Night=Color.FromArgb(15,24,35),Card=Color.FromArgb(30,46,66),Track=Color.FromArgb(226,238,255),Paper=Color.FromArgb(240,244,249),Pale=Color.FromArgb(188,209,240),Blue=Color.FromArgb(14,108,236),Soft=Color.FromArgb(84,100,123);
  readonly Label note=new Label(),address=new Label();
  readonly PictureBox qr=new PictureBox();
- readonly ListBox list=new ListBox();
- readonly Label empty=new Label();
- readonly Chip network=new Chip(),phones=new Chip(),programs=new Chip(),remove=new Chip(),add=new Chip(),renew=new Chip(),stop=new Chip();
+ readonly ListBox list=new ListBox(),allowed=new ListBox();
+ readonly Label empty=new Label(),appEmpty=new Label();
+ readonly Chip network=new Chip(),forget=new Chip(),remove=new Chip(),add=new Chip(),renew=new Chip(),stop=new Chip();
  readonly System.Collections.Generic.List<IPAddress> networks=new System.Collections.Generic.List<IPAddress>();
  readonly System.Collections.Generic.Dictionary<IPAddress,string> adapters=new System.Collections.Generic.Dictionary<IPAddress,string>();
  IPAddress selected;
- bool showingApps;
+
  string challenge;
  int seconds;
  static void Library(){
@@ -44,6 +44,7 @@ partial class Atlas {
   protected override void OnPaint(PaintEventArgs e){
    e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
    using(var p=Round(ClientRectangle,26))using(var b=new SolidBrush(tint))e.Graphics.FillPath(b,p);
+   base.OnPaint(e);
   }
  }
  class Chip:Button{
@@ -65,12 +66,12 @@ partial class Atlas {
   parent.Controls.Add(c);
  }
  void ButtonAt(Control parent,Chip button,int x,int y,int w,int h,string text,Color bg,Action handler){
-  Place(parent,button,x,y,w,h,text,Color.White,parent==this?Night:Card,15,true);
+  Place(parent,button,x,y,w,h,text,Color.White,parent==this?Paper:((Pane)parent).tint,15,true);
   button.fill=bg;
   button.Click+=(s,e)=>{try{handler();}catch(Exception ex){MessageBox.Show(this,ex.Message,"Атлас");}};
  }
  void Networks(){
-  var popup=new ContextMenuStrip{ShowImageMargin=false,Font=Face(15),BackColor=Track,ForeColor=Color.White};
+  var popup=new ContextMenuStrip{ShowImageMargin=false,Font=Face(15),BackColor=Color.White,ForeColor=Night};
   foreach(var ip in networks){
    var item=popup.Items.Add((ip.Equals(selected)?"●  ":"    ")+adapters[ip]+"    "+ip);
    item.Click+=(s,e)=>SelectNetwork(ip);
@@ -120,12 +121,13 @@ partial class Atlas {
  void Status(){
   seconds=Math.Max(0,(int)Math.Ceiling((until-DateTime.UtcNow).TotalSeconds));
   if(seconds==0){challenge=null;if(qr.Image!=null){var old=qr.Image;qr.Image=null;old.Dispose();}}
+  qr.Parent.Invalidate(new Rectangle(50,432,285,12));
   qr.Visible=seconds>0;
   renew.Visible=seconds==0;
   renew.Text=selected==null?"Обновить сети":"Показать новый QR-код";
   address.Text=seconds>0?"Код действует ещё "+seconds+" с":selected==null?"Подключитесь к домашней сети":"Приём новых устройств закрыт";
   stop.Visible=DateTime.UtcNow<controlUntil;
-  note.Text=stop.Visible?"Управление активно · "+devices[controller]:"Связь работает, пока это окно открыто";
+  note.Text=DateTime.UtcNow<controlUntil?"Управление активно · "+devices[controller]:selected==null?"Сеть не выбрана":"Связь работает, пока это окно открыто";
  }
  void Persist(){
   Save("devices",json.Serialize(devices));
@@ -133,19 +135,54 @@ partial class Atlas {
   RefreshList();
  }
  void RefreshList(){
-  phones.fill=showingApps?Track:Blue;programs.fill=showingApps?Blue:Track;
-  phones.Invalidate();programs.Invalidate();
-  list.Items.Clear();
-  if(showingApps){foreach(var app in apps.Keys)list.Items.Add(app);}
-  else{foreach(var d in devices)list.Items.Add(d.Value+"    ·    "+d.Key.Substring(0,8));}
-  list.Visible=list.Items.Count>0;
-  empty.Visible=list.Items.Count==0;
-  empty.Text=showingApps?"Добавьте программу, чтобы запускать её с телефона.":"После сопряжения здесь появится ваш телефон.";
-  add.Visible=showingApps;remove.Visible=list.Items.Count>0;
-  remove.Text=showingApps?"Убрать":"Отключить телефон";
-  if(list.Items.Count>0)list.SelectedIndex=0;
+  foreach(var pair in new[]{list,allowed}){
+   bool software=pair==allowed;
+   int index=pair.SelectedIndex;
+   pair.Items.Clear();
+   if(software){foreach(var app in apps.Keys)pair.Items.Add(app);}
+   else{foreach(var d in devices)pair.Items.Add(d.Value+"    ·    "+d.Key.Substring(0,8));}
+   bool any=pair.Items.Count>0;
+   pair.Visible=any;
+   (software?appEmpty:empty).Visible=!any;
+   (software?forget:remove).Visible=any;
+   if(any)pair.SelectedIndex=Math.Max(0,Math.Min(index,pair.Items.Count-1));
+  }
  }
- void RemoveSelected(){
+ void Section(bool software,int top){
+  var box=new Pane{Bounds=new Rectangle(432,top,466,224),tint=Color.White};
+  Controls.Add(box);
+  var rows=software?allowed:list;
+  var hint=software?appEmpty:empty;
+  var action=software?forget:remove;
+  box.Paint+=(s,e)=>{
+   var g=e.Graphics;
+   using(var b=new SolidBrush(Track))g.FillEllipse(b,22,18,40,40);
+   using(var pen=new Pen(Blue,2)){
+    if(software){
+     for(int i=0;i<4;i++)using(var p=Round(new Rectangle(33+i%2*11,29+i/2*11,7,7),2))g.DrawPath(pen,p);
+    }else{
+     using(var p=Round(new Rectangle(35,27,14,22),3))g.DrawPath(pen,p);
+     g.DrawLine(pen,40,45,44,45);
+    }
+   }
+  };
+  Place(box,new Label(),71,17,202,41,software?"Программы":"Телефоны",Night,Color.White,21,true);
+  Place(box,hint,27,72,406,122,software?"Добавьте программу, чтобы запускать её по имени из чата Атласа.":"Отсканируйте код слева. Здесь появятся телефоны с доступом к этому компьютеру.",Soft,Color.White,17);
+  rows.BorderStyle=BorderStyle.None;rows.DrawMode=DrawMode.OwnerDrawFixed;rows.ItemHeight=46;
+  rows.DrawItem+=(s,e)=>{
+   if(e.Index<0||e.Index>=rows.Items.Count)return;
+   e.Graphics.FillRectangle(Brushes.White,e.Bounds);
+   e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+   using(var path=Round(Rectangle.Inflate(e.Bounds,-1,-2),13))
+   using(var brush=new SolidBrush((e.State&DrawItemState.Selected)!=0?Track:Paper))e.Graphics.FillPath(brush,path);
+   TextRenderer.DrawText(e.Graphics,rows.Items[e.Index].ToString(),rows.Font,Rectangle.Inflate(e.Bounds,-15,0),Night,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+  };
+  Place(box,rows,22,66,422,140,"",Night,Color.White,16,true);
+  ButtonAt(box,action,software?216:311,20,software?97:133,36,software?"Убрать":"Отключить",Paper,()=>RemoveSelected(rows,software));
+  action.ForeColor=Color.FromArgb(179,55,61);
+  if(software)ButtonAt(box,add,320,20,124,36,"+  Добавить",Blue,AddApp);
+ }
+ void RemoveSelected(ListBox list,bool showingApps){
   int i=list.SelectedIndex;if(i<0)return;
   var label=list.Items[i];
   if(!Yes("Удалить «"+label+"»?")||i>=list.Items.Count||!label.Equals(list.Items[i]))return;
@@ -162,41 +199,38 @@ partial class Atlas {
  Atlas(string testFolder=null){
   if(testFolder!=null)folder=testFolder;
   Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-  Text="Атлас  ·  Связь с компьютером";BackColor=Night;ForeColor=Color.White;
-  AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(822,604);StartPosition=FormStartPosition.CenterScreen;
+  Text="Атлас  ·  Связь с компьютером";BackColor=Paper;ForeColor=Night;
+  AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(928,630);StartPosition=FormStartPosition.CenterScreen;
   FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;DoubleBuffered=true;
   var icon=new PictureBox{Bounds=new Rectangle(28,20,62,62),SizeMode=PictureBoxSizeMode.Zoom};
   using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Atlas.png"))
    using(var source=Image.FromStream(stream))icon.Image=new Bitmap(source);
   Controls.Add(icon);
-  Place(this,new Label(),100,13,310,41,"Атлас",Color.White,Night,29,true);
-  Place(this,new Label(),101,52,330,24,"Связь с компьютером",Soft,Night,16);
-  ButtonAt(this,network,529,27,263,48,"Выбрать сеть  ▾",Card,Networks);
-  var left=new Pane{Bounds=new Rectangle(28,101,356,419),tint=Card};
-  var right=new Pane{Bounds=new Rectangle(400,101,394,419),tint=Card};
-  Controls.Add(left);Controls.Add(right);
-  Place(left,new Label(),24,16,312,34,"Подключить телефон",Color.White,Card,22,true);
-  Place(left,new Label(),24,52,312,29,"Атлас  →  Меню  →  Устройства",Soft,Card,15);
-  Place(left,qr,43,91,270,270,"",Night,Color.White,15);using(var p=Round(qr.ClientRectangle,21))qr.Region=new Region(p);qr.SizeMode=PictureBoxSizeMode.CenterImage;
-  ButtonAt(left,renew,43,202,270,48,"Показать новый QR-код",Blue,NewInvite);
-  Place(left,address,17,370,322,31,"Создаём защищённое соединение…",Soft,Card,15);address.TextAlign=ContentAlignment.MiddleCenter;
-  ButtonAt(right,phones,20,20,171,45,"Телефоны",Blue,()=>{showingApps=false;RefreshList();});
-  ButtonAt(right,programs,201,20,171,45,"Программы",Track,()=>{showingApps=true;RefreshList();});
-  Place(right,empty,48,128,298,114,"",Soft,Card,18);empty.TextAlign=ContentAlignment.MiddleCenter;
-  list.BorderStyle=BorderStyle.None;list.DrawMode=DrawMode.OwnerDrawFixed;list.ItemHeight=48;
-  list.DrawItem+=(s,e)=>{
-   if(e.Index<0)return;
-   e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-   using(var path=Round(Rectangle.Inflate(e.Bounds,-1,-3),15))
-   using(var brush=new SolidBrush((e.State&DrawItemState.Selected)!=0?Color.FromArgb(37,71,109):Track))e.Graphics.FillPath(brush,path);
-   TextRenderer.DrawText(e.Graphics,list.Items[e.Index].ToString(),list.Font,Rectangle.Inflate(e.Bounds,-13,0),Color.White,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+  Place(this,new Label(),103,16,310,39,"Атлас",Night,Paper,29,true);
+  Place(this,new Label(),104,53,330,24,"Управление компьютером",Soft,Paper,16);
+  ButtonAt(this,network,599,23,299,48,"Выбрать сеть  ▾",Color.White,Networks);
+  network.ForeColor=Night;
+  var left=new Pane{Bounds=new Rectangle(30,99,382,466),tint=Card};
+  Controls.Add(left);
+  Place(left,new Label(),30,22,324,38,"Подключить телефон",Color.White,Card,24,true);
+  Place(left,new Label(),31,59,324,30,"Атлас   →   Меню   →   Устройства",Pale,Card,16);
+  Place(left,qr,56,110,270,270,"",Night,Color.White,15);
+  using(var p=Round(qr.ClientRectangle,21))qr.Region=new Region(p);
+  qr.SizeMode=PictureBoxSizeMode.CenterImage;
+  ButtonAt(left,renew,56,216,270,48,"Показать новый QR-код",Blue,NewInvite);
+  Place(left,address,17,396,348,30,"Подключение…",Pale,Card,16);
+  address.TextAlign=ContentAlignment.MiddleCenter;
+  left.Paint+=(s,e)=>{
+   using(var pen=new Pen(Color.FromArgb(65,84,119),4)){
+    e.Graphics.DrawLine(pen,56,437,326,437);
+    pen.Color=Color.FromArgb(108,178,255);
+    if(seconds>0)e.Graphics.DrawLine(pen,56,437,56+3*seconds,437);
+   }
   };
-  Place(right,list,21,86,352,252,"",Color.White,Card,16);
-  ButtonAt(right,add,21,350,185,46,"Добавить программу",Blue,AddApp);
-  ButtonAt(right,remove,213,350,160,46,"Отключить телефон",Track,RemoveSelected);
-  remove.ForeColor=Color.FromArgb(255,168,162);
-  Place(this,note,32,535,541,44,"",Soft,Night,16);
-  ButtonAt(this,stop,567,536,227,44,"Остановить ввод",Blue,()=>{controlUntil=DateTime.MinValue;Status();});
+  Section(false,99);Section(true,341);
+  Place(this,note,32,572,595,49,"",Soft,Paper,16);
+  note.AutoEllipsis=true;
+  ButtonAt(this,stop,669,574,229,43,"Остановить ввод",Blue,()=>{controlUntil=DateTime.MinValue;Status();});
   RefreshList();Status();
   var timer=new System.Windows.Forms.Timer{Interval=500};timer.Tick+=(s,e)=>Status();
   if(testFolder==null)Shown+=(s,e)=>{try{Init();timer.Start();}catch(Exception ex){MessageBox.Show(ex.Message);Close();}};

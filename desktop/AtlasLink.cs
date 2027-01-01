@@ -155,6 +155,19 @@ partial class Atlas : Form {
    case "off":case "restart":
     if(!Yes(who+(op=="off"?" · Выключить компьютер?":" · Перезагрузить компьютер?"))||!devices.ContainsKey(id))return denied;
     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"shutdown.exe"),(op=="off"?"/s":"/r")+" /t 0"){UseShellExecute=false,CreateNoWindow=true});break;
+   case "media":{
+    byte key;
+    switch(Field(req,"key")){
+     case "next":key=176;break;
+     case "previous":key=177;break;
+     case "play":key=179;break;
+     case "louder":key=175;break;
+     case "quieter":key=174;break;
+     case "mute":key=173;break;
+     default:return denied;
+    }
+    keybd_event(key,0,1,UIntPtr.Zero);keybd_event(key,0,3,UIntPtr.Zero);break;
+   }
    case "control":
     if(!Yes(who+" · Разрешить мышь и ввод текста на 5 минут?")||!devices.ContainsKey(id))return denied;
     controller=id;controlUntil=DateTime.UtcNow.AddMinutes(5);Status();break;
