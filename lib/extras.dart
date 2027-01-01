@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.8.0';
+const currentVersion = '5.8.1';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -710,15 +710,15 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.waveform,
-                'Опишите оформление в Студии и сохраните его как сценарий.',
+                'При прокрутке чата вверх появляется кнопка возврата к последнему сообщению.',
               ),
               (
                 I.search,
-                'В настройках появились профили голосов, ключи и статистика OpenRouter. Озвучка объединяет фразы.',
+                'Ключи OpenRouter собраны в одном разделе. Квота появляется плавно, цвета профилей стали мягче.',
               ),
               (
                 I.link,
-                'Обновите AtlasLink для снимков экрана, слайдов, таймера и управления звуком программ.',
+                'В мини-чате Студии можно сравнить варианты и уточнить оформление. Сценарии хранятся на телефоне.',
               ),
             ])
               Padding(

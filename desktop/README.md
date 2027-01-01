@@ -1,6 +1,6 @@
 # AtlasLink для Windows 10 и 11 x64
 
-[Скачать AtlasLink.exe](https://github.com/Disgrace-dev/Atlas/releases/download/v5.8.0/AtlasLink.exe) · [Приложение Android](https://github.com/Disgrace-dev/Atlas/releases/download/v5.8.0/Atlas-5.8.0.apk)
+[Скачать AtlasLink.exe](https://github.com/Disgrace-dev/Atlas/releases/download/v5.8.1/AtlasLink.exe) · [Приложение Android](https://github.com/Disgrace-dev/Atlas/releases/download/v5.8.1/Atlas-5.8.1.apk)
 
 ## Первое подключение
 

@@ -217,7 +217,7 @@ class _WordAnswerState extends State<WordAnswer> {
   @override
   void initState() {
     super.initState();
-    final stops = <int>[];
+    final stops = <int>[if (widget.start > 0) widget.start];
     var offset = 0;
     final display = previewText(widget.text);
     final units = widget.byWord
@@ -225,7 +225,7 @@ class _WordAnswerState extends State<WordAnswer> {
         : display.characters;
     for (final cluster in units) {
       offset += cluster.length;
-      if (offset >= widget.start) stops.add(offset);
+      if (offset > widget.start) stops.add(offset);
     }
     if (stops.length < 2) {
       end = widget.text.length;

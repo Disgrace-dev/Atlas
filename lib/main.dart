@@ -741,9 +741,11 @@ class _HomeState extends State<Home>
   String incoming = '';
   void streamText(String value) {
     if (!mounted) return;
-    incoming = value;
-    if (!value.startsWith(partial.value) || value.isEmpty) partial.value = '';
-    if (pulseTimer != null || value.isEmpty) return;
+    incoming = value.trimLeft();
+    if (!incoming.startsWith(partial.value) || incoming.isEmpty) {
+      partial.value = '';
+    }
+    if (pulseTimer != null || incoming.isEmpty) return;
     void tick() {
       final rest = incoming.substring(partial.value.length);
       if (rest.isEmpty) {
@@ -775,33 +777,95 @@ class _HomeState extends State<Home>
     partial.value = '';
   }
 
-  Widget pendingAnswer() => ValueListenableBuilder<String>(
-    valueListenable: partial,
-    builder: (_, text, _) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: text.isNotEmpty
-          ? Answer(
-              text,
-              selectable: false,
-              style: TextStyle(
-                fontSize: const [15.0, 17.0, 20.0][fontChoice],
-                height: 1.45,
-                letterSpacing: -.22,
-              ),
-            )
-          : Row(
+  TextStyle get replyStyle => AtlasType.message.copyWith(
+    fontSize: const [15.0, 17.0, 20.0][fontChoice],
+  );
+  Widget replyHeader([int? i]) {
+    final row = i == null ? null : rows[i];
+    final copied = copies.containsKey(row);
+    return Row(
+      children: [
+        Mark(
+          row?['agent'] == true
+              ? I.bolt
+              : row?['refs'] != null
+              ? I.search
+              : I.waveform,
+          color: blue,
+          size: 21,
+        ),
+        Expanded(
+          child: Text(
+            '  $assistant',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+          ),
+        ),
+        if (row == null)
+          const SizedBox(width: 92, height: 46)
+        else
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: Duration(milliseconds: reduced ? 0 : 220),
+            builder: (_, v, w) => Opacity(opacity: v, child: w),
+            child: Row(
               children: [
-                const CupertinoActivityIndicator(),
-                Text(
-                  vision == null
-                      ? '   $activity'
-                      : rows.last['file'] != null
-                      ? '   Читаю файл…'
-                      : '   Рассматриваю фото…',
-                  style: TextStyle(color: muted),
+                iconTap(
+                  'Копировать',
+                  copied ? I.done : I.doc_on_doc,
+                  () => copyAnswer(row),
+                  color: copied ? blue : muted,
+                ),
+                iconTap(
+                  playing == i ? 'Остановить' : 'Озвучить',
+                  playing == i ? I.stop_circle : I.speaker_2,
+                  speak ? () => read(i!) : null,
+                  color: blue,
                 ),
               ],
             ),
+          ),
+      ],
+    );
+  }
+
+  Widget pendingAnswer() => ValueListenableBuilder<String>(
+    valueListenable: partial,
+    builder: (_, text, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        replyHeader(),
+        AnimatedSwitcher(
+          duration: Duration(milliseconds: reduced ? 0 : 180),
+          switchInCurve: Curves.easeOut,
+          layoutBuilder: (current, older) => Stack(
+            alignment: Alignment.topLeft,
+            children: [...older, ?current],
+          ),
+          child: text.isNotEmpty
+              ? SizedBox(
+                  width: double.infinity,
+                  child: Answer(text, selectable: false, style: replyStyle),
+                )
+              : Row(
+                  children: [
+                    const CupertinoActivityIndicator(),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        vision == null
+                            ? activity
+                            : rows.last['file'] != null
+                            ? 'Читаю файл…'
+                            : 'Рассматриваю фото…',
+                        style: TextStyle(color: muted),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
     ),
   );
   Router? vision;
@@ -1236,11 +1300,11 @@ class _HomeState extends State<Home>
         sizeIndex = fontChoice,
         policy = 0;
 
-    var secret = keyValue, v = voice, hidden = true, level = volume;
+    var secret = keyValue, v = voice, level = volume;
     bool maskVoice = true;
     final keyBook = Profiles(Hub.keys.encode())..include(secret);
     final voiceBook = Profiles(Hub.voices.encode())..include(v);
-    int revKey = 0, revVoice = 0;
+    int revVoice = 0;
     final searchMemory = TextEditingController();
     Key? newEntry;
     var mode = widget.prefs.getString('appearance') ?? 'system',
@@ -1968,39 +2032,6 @@ class _HomeState extends State<Home>
                                   ]),
                                   const SizedBox(height: 14),
                                   anchor(0),
-                                  group([
-                                    Row(
-                                      children: [
-                                        Mark(I.lock, color: blue, size: 21),
-                                        SizedBox(width: 12),
-                                        Expanded(
-                                          child: SideFade(
-                                            TextFormField(
-                                              key: ValueKey(revKey),
-                                              initialValue: secret,
-                                              autocorrect: false,
-                                              enableSuggestions: false,
-                                              obscureText: hidden,
-                                              onChanged: (a) =>
-                                                  secret = a.trim(),
-                                              decoration: InputDecoration(
-                                                hintText: 'API-ключ OpenRouter',
-                                                border: InputBorder.none,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        iconTap(
-                                          'Видимость ключа',
-                                          hidden ? I.eye : I.eye_slash,
-                                          () => update(() => hidden = !hidden),
-                                          color: muted,
-                                        ),
-                                      ],
-                                    ),
-                                  ]),
-                                  const SizedBox(height: 16),
-
                                   routeRow(
                                     I.lock,
                                     'Ключи OpenRouter',
@@ -2010,8 +2041,6 @@ class _HomeState extends State<Home>
                                       secret,
                                       (n) => update(() {
                                         secret = n;
-                                        revKey++;
-                                        hidden = true;
                                       }),
                                     ),
                                     inset: true,
@@ -3154,9 +3183,13 @@ class _HomeState extends State<Home>
       revealedPrefix = 0;
       unawaited(cue('reply'));
     }
+    final follow =
+        row['role'] == 'user' ||
+        !scroll.hasClients ||
+        scroll.position.extentAfter < 76;
     setState(() => rows.add(row));
     persist();
-    bottom();
+    if (follow) bottom();
   }
 
   Delivery? lastDelivery;
@@ -3414,7 +3447,7 @@ class _HomeState extends State<Home>
       if (success) unawaited(cue('success'));
       if (mounted) setState(() => row['status'] = s);
       persist();
-      bottom();
+      followAnswer();
       return s;
     }
 
@@ -4554,9 +4587,11 @@ class _HomeState extends State<Home>
         previewRow = rows.last;
         latest = null;
       }
-      if (partial.value.isNotEmpty) {
-        if (answer.startsWith(partial.value)) {
-          revealedPrefix = partial.value.length;
+      if (partial.value.trimRight().isNotEmpty) {
+        final shown = partial.value.trimRight();
+        if (answer.startsWith(shown)) {
+          revealedPrefix = shown.length;
+          streamedRows[rows.last] = true;
         } else {
           latest = null;
         }
@@ -4645,6 +4680,7 @@ class _HomeState extends State<Home>
   int session = 0;
   Json? latest;
   int revealedPrefix = 0;
+  final streamedRows = Expando<bool>();
   final bigKey = GlobalKey(), headKey = GlobalKey();
   Offset origin = Offset.zero;
   double ratio = 1;
@@ -5776,39 +5812,7 @@ class _HomeState extends State<Home>
     final response = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Mark(
-              agent
-                  ? I.bolt
-                  : row['refs'] != null
-                  ? I.search
-                  : I.waveform,
-              color: blue,
-              size: 21,
-            ),
-            Expanded(
-              child: Text(
-                '  $assistant',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-              ),
-            ),
-            iconTap(
-              'Копировать',
-              copies.containsKey(row) ? I.done : I.doc_on_doc,
-              () => copyAnswer(row),
-              color: copies.containsKey(row) ? blue : muted,
-            ),
-            iconTap(
-              playing == i ? 'Остановить' : 'Озвучить',
-              playing == i ? I.stop_circle : I.speaker_2,
-              speak ? () => read(i) : null,
-              color: blue,
-            ),
-          ],
-        ),
+        replyHeader(i),
         if (identical(previewRow, row))
           SelectableText(text, style: TextStyle(fontSize: 17, height: 1.45))
         else
@@ -5822,7 +5826,7 @@ class _HomeState extends State<Home>
                 !MediaQuery.accessibleNavigationOf(context),
             typing: typing,
             prefs: personal,
-            style: AtlasType.message,
+            style: replyStyle,
             onStep: followAnswer,
             start: identical(row, latest) ? revealedPrefix : 0,
           ),
@@ -6124,40 +6128,54 @@ class _HomeState extends State<Home>
                                                                   ),
                                                             ),
                                                           ),
-                                                          child: EdgeFade(
-                                                            ListView.builder(
-                                                              physics:
-                                                                  BouncingScrollPhysics(
-                                                                    parent:
-                                                                        AlwaysScrollableScrollPhysics(),
-                                                                  ),
-                                                              keyboardDismissBehavior:
-                                                                  ScrollViewKeyboardDismissBehavior
-                                                                      .onDrag,
-                                                              controller:
-                                                                  scroll,
-                                                              padding:
-                                                                  EdgeInsets.all(
-                                                                    20,
-                                                                  ),
-                                                              itemCount:
-                                                                  rows.length +
-                                                                  (busy
-                                                                      ? 1
-                                                                      : 0),
-                                                              itemBuilder: (_, i) =>
-                                                                  i ==
-                                                                      rows.length
-                                                                  ? pendingAnswer()
-                                                                  : PopIn(
-                                                                      key: ObjectKey(
-                                                                        rows[i],
-                                                                      ),
-                                                                      child:
-                                                                          chatItem(
-                                                                            i,
-                                                                          ),
+                                                          child: ChatViewport(
+                                                            scroll,
+                                                            child: EdgeFade(
+                                                              ListView.builder(
+                                                                physics:
+                                                                    BouncingScrollPhysics(
+                                                                      parent:
+                                                                          AlwaysScrollableScrollPhysics(),
                                                                     ),
+                                                                keyboardDismissBehavior:
+                                                                    ScrollViewKeyboardDismissBehavior
+                                                                        .onDrag,
+                                                                controller:
+                                                                    scroll,
+                                                                padding:
+                                                                    EdgeInsets.all(
+                                                                      20,
+                                                                    ),
+                                                                itemCount:
+                                                                    rows.length +
+                                                                    (busy
+                                                                        ? 1
+                                                                        : 0),
+                                                                itemBuilder: (_, i) =>
+                                                                    i ==
+                                                                        rows.length
+                                                                    ? pendingAnswer()
+                                                                    : streamedRows[rows[i]] ==
+                                                                          true
+                                                                    ? KeyedSubtree(
+                                                                        key: ObjectKey(
+                                                                          rows[i],
+                                                                        ),
+                                                                        child:
+                                                                            chatItem(
+                                                                              i,
+                                                                            ),
+                                                                      )
+                                                                    : PopIn(
+                                                                        key: ObjectKey(
+                                                                          rows[i],
+                                                                        ),
+                                                                        child:
+                                                                            chatItem(
+                                                                              i,
+                                                                            ),
+                                                                      ),
+                                                              ),
                                                             ),
                                                           ),
                                                         ),

@@ -63,17 +63,23 @@ Widget chipAction(
   padding: const EdgeInsets.symmetric(vertical: 4),
   child: Press(
     tap,
-    Container(
+    AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: ease,
       padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
       decoration: BoxDecoration(
-        color: filled ? blue : choiceTrack,
+        color: filled ? quietAccent : choiceTrack,
+        border: Border.all(
+          width: .8,
+          color: filled ? blue.withValues(alpha: .22) : Colors.transparent,
+        ),
         borderRadius: BorderRadius.circular(26),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (icon != null) ...[
-            MotionIcon(icon, color: filled ? Colors.white : blue, size: 19),
+            MotionIcon(icon, color: blue, size: 19),
             const SizedBox(width: 8),
           ],
           Flexible(
@@ -83,7 +89,7 @@ Widget chipAction(
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: filled ? Colors.white : ink,
+                color: ink,
               ),
             ),
           ),
@@ -334,34 +340,28 @@ Future<void> usageSheet(BuildContext context, Profiles keys, String key) async {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (s.connectionState != ConnectionState.done)
-                        hint('Проверяю квоту…')
-                      else if (n is num && limit is num && limit > 0) ...[
-                        Text(
-                          'Осталось $n из $limit',
-                          style: TextStyle(
-                            color: blue,
-                            fontSize: 23,
-                            fontWeight: FontWeight.w700,
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 310),
+                        curve: ease,
+                        alignment: Alignment.topLeft,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 240),
+                          layoutBuilder: (current, older) => Stack(
+                            alignment: Alignment.centerLeft,
+                            children: [...older, ?current],
                           ),
+                          child: s.connectionState != ConnectionState.done
+                              ? hint('Проверяю квоту…')
+                              : n is num && limit is num && limit > 0
+                              ? QuotaReadout(n, limit, key: ObjectKey(live))
+                              : hint(
+                                  s.error is String
+                                      ? s.error as String
+                                      : d?['notice'] ??
+                                            'OpenRouter не сообщил остаток.',
+                                ),
                         ),
-                        const SizedBox(height: 10),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            value: (n / limit).clamp(0, 1),
-                            color: blue,
-                            backgroundColor: choiceTrack,
-                            minHeight: 7,
-                          ),
-                        ),
-                      ] else
-                        hint(
-                          s.error is String
-                              ? s.error as String
-                              : d?['notice'] ??
-                                    'OpenRouter не сообщил остаток.',
-                        ),
+                      ),
                     ],
                   ),
                 );
@@ -419,6 +419,52 @@ Future<void> usageSheet(BuildContext context, Profiles keys, String key) async {
           ],
         );
       },
+    ),
+  );
+}
+
+Color get quietAccent =>
+    Color.alphaBlend(blue.withValues(alpha: dark.value ? .135 : .095), paper);
+
+class QuotaReadout extends StatelessWidget {
+  const QuotaReadout(this.remaining, this.limit, {super.key});
+  final num remaining, limit;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    duration: Duration(
+      milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 530,
+    ),
+    tween: Tween(begin: 0, end: 1),
+    curve: Curves.easeOutCubic,
+    builder: (_, v, w) => Opacity(
+      opacity: v,
+      child: Transform.translate(
+        offset: Offset(0, 7 * (1 - v)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Осталось $remaining из $limit',
+              style: TextStyle(
+                color: ink,
+                fontSize: 23,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -.55,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: v * (remaining / limit).clamp(0, 1),
+                color: blue.withValues(alpha: .77),
+                backgroundColor: choiceTrack,
+                minHeight: 7,
+              ),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }

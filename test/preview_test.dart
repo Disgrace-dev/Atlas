@@ -205,7 +205,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
     await capture('Theme');
     await Scrollable.ensureVisible(
-      tester.element(find.text('API-ключ OpenRouter')),
+      tester.element(find.text('Ключи OpenRouter')),
       alignment: 0,
     );
     await tester.pump();

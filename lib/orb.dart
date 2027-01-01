@@ -2537,3 +2537,141 @@ class ExpansionArrow extends StatelessWidget {
     );
   }
 }
+
+/// Keep scrolling local to the list. A second pass accounts for variable row
+/// heights that were estimated before the last messages entered the viewport.
+class ChatViewport extends StatefulWidget {
+  const ChatViewport(this.controller, {required this.child, super.key});
+  final ScrollController controller;
+  final Widget child;
+  @override
+  State<ChatViewport> createState() => _ChatViewportState();
+}
+
+class _ChatViewportState extends State<ChatViewport> {
+  bool visible = false, returning = false;
+  int generation = 0;
+  void measure() {
+    final c = widget.controller;
+    if (!mounted || !c.hasClients || !c.position.hasContentDimensions) return;
+    final after = c.position.extentAfter;
+    final next =
+        !returning &&
+        after >
+            (visible
+                ? 76
+                : min(260, c.position.viewportDimension * .6).clamp(120, 260));
+    if (next != visible) setState(() => visible = next);
+  }
+
+  Future<void> go() async {
+    final c = widget.controller;
+    if (!c.hasClients || returning) return;
+    final ticket = ++generation;
+    final instant = MediaQuery.disableAnimationsOf(context);
+    setState(() {
+      visible = false;
+      returning = true;
+    });
+    for (int i = 0; i < 5; i++) {
+      if (!mounted || ticket != generation || !c.hasClients) return;
+      final p = c.position;
+      if (p.extentAfter < .5) break;
+      if (instant) {
+        c.jumpTo(p.maxScrollExtent);
+      } else {
+        await c.animateTo(
+          p.maxScrollExtent,
+          duration: Duration(
+            milliseconds: i == 0
+                ? (300 + p.extentAfter / 12).round().clamp(340, 690)
+                : 175,
+          ),
+          curve: i == 0 ? Curves.easeInOutCubic : Curves.easeOutCubic,
+        );
+      }
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (mounted && ticket == generation) {
+      returning = false;
+      measure();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: (n) {
+          if (n.depth == 0) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => measure());
+          }
+          return false;
+        },
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n.depth == 0) {
+              if (n is ScrollStartNotification && n.dragDetails != null ||
+                  n is ScrollUpdateNotification && n.dragDetails != null) {
+                generation++;
+                returning = false;
+              }
+              measure();
+            }
+            return false;
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              widget.child,
+              Positioned(
+                bottom: 10,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: AnimatedSwitcher(
+                    duration: Duration(
+                      milliseconds: MediaQuery.disableAnimationsOf(context)
+                          ? 0
+                          : 260,
+                    ),
+                    reverseDuration: const Duration(milliseconds: 130),
+                    transitionBuilder: (w, a) => FadeTransition(
+                      opacity: a,
+                      child: ScaleTransition(
+                        scale: Tween(begin: .72, end: 1.0).animate(
+                          CurvedAnimation(parent: a, curve: Curves.easeOutBack),
+                        ),
+                        child: w,
+                      ),
+                    ),
+                    child: visible
+                        ? DecoratedBox(
+                            key: const ValueKey('jump-latest'),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: paper,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: .14),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
+                            ),
+                            child: iconTap(
+                              'К последнему сообщению',
+                              I.chevron_down,
+                              go,
+                              circle: true,
+                              color: ink,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+}

@@ -138,6 +138,10 @@ class _Studio extends State<Studio> {
   }
 
   void change(String k, dynamic v) => setState(() {
+    if (k == 'wall') {
+      p.data.remove('sky');
+      p.data.remove('horizon');
+    }
     p.data[k] = v;
     current =
         const {
@@ -803,7 +807,10 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
       }
     }
     final decoration = widget.decoration;
-    final tone = accentGlow;
+    final tone = p.data['sky'] is int
+        ? Color(p.data['sky'])
+        : OrbLook.swatches[p.look.tint];
+    final low = p.data['horizon'] is int ? Color(p.data['horizon']) : tone;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -815,7 +822,13 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
           layoutBuilder: (current, previous) =>
               Stack(fit: StackFit.expand, children: [...previous, ?current]),
           child: AnimatedBuilder(
-            key: ValueKey((mode, p.index('wall'), mode == 2 ? cached : null)),
+            key: ValueKey((
+              mode,
+              p.index('wall'),
+              mode == 2 ? cached : null,
+              tone,
+              low,
+            )),
             animation: clock,
             builder: (_, child) {
               final angle = clock.value * math.pi * 2;
@@ -830,9 +843,9 @@ class _Scene extends State<BackdropScene> with SingleTickerProviderStateMixin {
                           ),
                           radius: 1.28,
                           colors: [
-                            Color.lerp(paper, tone, .42)!,
+                            Color.lerp(paper, tone, dark.value ? .33 : .24)!,
                             paper,
-                            Color.lerp(paper, tone, .20)!,
+                            Color.lerp(paper, low, .20)!,
                           ],
                         ),
                       ),
@@ -951,6 +964,8 @@ const studioKeys = {
   'color',
   'rgb',
   'secondary',
+  'sky',
+  'horizon',
 
   'material',
   'glow',
@@ -1478,7 +1493,22 @@ BoxDecoration chatBackdrop(Personal p, Color accent) => BoxDecoration(
   gradient: LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: p.index('wall') == 1
+    colors: p.data['sky'] is int || p.data['horizon'] is int
+        ? [
+            paper,
+            Color.lerp(
+              paper,
+              p.data['sky'] is int ? Color(p.data['sky']) : accent,
+              dark.value ? .27 : .19,
+            )!,
+            Color.lerp(
+              paper,
+              p.data['horizon'] is int ? Color(p.data['horizon']) : accent,
+              dark.value ? .19 : .14,
+            )!,
+            paper,
+          ]
+        : p.index('wall') == 1
         ? [paper, paper, paper, paper]
         : p.index('wall') == 2
         ? [

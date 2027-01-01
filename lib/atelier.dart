@@ -47,7 +47,7 @@ Map<String, dynamic> styleFields(Map raw) {
         v.every((i) => i is int && i >= 0 && i < 12)) {
       result[k] = v;
     }
-    if (k == 'rgb' || k == 'secondary') {
+    if (const {'rgb', 'secondary', 'sky', 'horizon'}.contains(k)) {
       if (v is int && v >= 0 && v <= 0xffffffff) result[k] = v | 0xff000000;
       if (v is String && RegExp(r'^#?[\da-fA-F]{6}$').hasMatch(v)) {
         result[k] = int.parse(v.replaceAll('#', ''), radix: 16) | 0xff000000;
@@ -57,9 +57,233 @@ Map<String, dynamic> styleFields(Map raw) {
   return result;
 }
 
-const _studioPrompt = """Ты дизайнер Атласа. Только по-русски. Ответ строго JSON без Markdown. Если не хватает информации {"question":"один уточняющий вопрос"}. Если понятно {"message":"кратко опиши результат","style":{...}}. Передавай только изменяемые поля. Не выдумывай новые настройки. Числа вариантов с нуля в следующем порядке:
-color (синий, бирюза, медь, розовый, графит), material (Классика, Плазма, Металл, Сияние, Нейроны, Частицы, Ядро), size (маленький, средний, большой), scene (обычный, динамичный), wall (сияние, чистый, закат), season (выкл, авто, зима, весна, лето, осень), profile (Minimal, Crystal, Atlas, Pulse, Space, Mechanical, Silent), spacing (плотно, обычно, свободно), bubble (стандарт, углы, округлые), finish (стандарт, градиент, обводка).
-Доли 0..1: speed, glow, energy, blur, density, gain, transparency. Булевы: holidays, waveMode, noOrb, ownColors. Свой цвет сферы rgb и перелив secondary в #RRGGBB, с ownColors=true. Не запрашивай никакие персональные данные.""";
+const _studioPrompt = """Ты дизайнер мобильного Атласа. Общайся по-русски. Ответ строго JSON, без Markdown.
+Для полноценного образа верни {"intent":"theme","mood":"custom","message":"что изменилось","style":{...}}. Придумай осмысленную палитру конкретно по запросу: два цвета сферы, два фоновых оттенка, согласованные акцент, материал, скорость, свет, параметры стекла и карточек. Не ограничивайся цветом. Для mood можно взять за основу frost, sea, sunset, cosmos, forest, spring, autumn, ember, paper и изменить детали. При custom сам заполни все визуальные параметры. Не копируй предыдущий вариант, если просят другой.
+Для правки верни {"intent":"edit","message":"...","style":{только изменения}}. Учитывай прошлые реплики. «Сделай чуть спокойнее» означает уменьшить speed и energy от текущих значений. Не меняй звук, скрытие сферы, быстроту текста, праздники и домашние карточки без явной просьбы. Не меняй тему системы. При нехватке важных сведений задай только один вопрос {"question":"..."}. Не запрашивай персональные данные.
+rgb,secondary — основной цвет и перелив сферы в #RRGGBB, ownColors=true. sky,horizon — цвета двух зон фонового градиента в #RRGGBB. Укажи насыщенные исходные оттенки, приложение само смешает с темой. Для однотонного фона wall=1,scene=0 без sky/horizon.
+Целые числа с нуля: color [синий, бирюза, медь, розовый, графит], material [Классика, Плазма, Металл, Сияние, Нейроны, Частицы, Ядро], size [маленький, средний, большой], scene [статичный, динамичный], wall [сияние, чистый, закат], season [выкл, авто, зима, весна, лето, осень], profile [Minimal, Crystal, Atlas, Pulse, Space, Mechanical, Silent], wave [ленты, прибой, орбиты], spacing [плотно, обычно, свободно], bubble [акцент, графит, океан], finish [ровная, градиент, кант]. Доли от 0 до 1: speed,glow,energy,blur,density,gain,transparency. Логические значения: holidays,waveMode,noOrb,ownColors. Не выдумывай новые настройки. Не пиши что изменения сохранены, пользователь выбирает вариант сам.""";
+
+// A full concept has a palette and movement defaults. Edits only patch the
+// properties requested by the user, including when revisiting an older draft.
+const _concepts =
+    <
+      String,
+      ({
+        int accent,
+        int orb,
+        int light,
+        int material,
+        int season,
+        double speed,
+        double glow,
+        int motion,
+      })
+    >{
+      'frost': (
+        accent: 4,
+        orb: 0x5886bc,
+        light: 0xc9f6ff,
+        material: 2,
+        season: 2,
+        speed: .25,
+        glow: .55,
+        motion: 0,
+      ),
+      'sea': (
+        accent: 1,
+        orb: 0x007995,
+        light: 0x79ecdb,
+        material: 1,
+        season: 0,
+        speed: .35,
+        glow: .5,
+        motion: 1,
+      ),
+      'sunset': (
+        accent: 2,
+        orb: 0xd54d38,
+        light: 0xffca79,
+        material: 3,
+        season: 0,
+        speed: .3,
+        glow: .65,
+        motion: 0,
+      ),
+      'cosmos': (
+        accent: 0,
+        orb: 0x2257c9,
+        light: 0x9addee,
+        material: 4,
+        season: 0,
+        speed: .4,
+        glow: .75,
+        motion: 1,
+      ),
+      'forest': (
+        accent: 1,
+        orb: 0x266c69,
+        light: 0xe5cc84,
+        material: 6,
+        season: 0,
+        speed: .2,
+        glow: .35,
+        motion: 0,
+      ),
+      'spring': (
+        accent: 3,
+        orb: 0xbf4470,
+        light: 0xffdda9,
+        material: 3,
+        season: 3,
+        speed: .4,
+        glow: .55,
+        motion: 1,
+      ),
+      'autumn': (
+        accent: 2,
+        orb: 0x99432c,
+        light: 0xf4b153,
+        material: 5,
+        season: 5,
+        speed: .25,
+        glow: .45,
+        motion: 0,
+      ),
+      'ember': (
+        accent: 2,
+        orb: 0xbf2615,
+        light: 0xffad43,
+        material: 6,
+        season: 0,
+        speed: .7,
+        glow: .85,
+        motion: 1,
+      ),
+      'paper': (
+        accent: 4,
+        orb: 0x697b90,
+        light: 0xc5d6e5,
+        material: 0,
+        season: 0,
+        speed: .15,
+        glow: .2,
+        motion: 0,
+      ),
+    };
+Map<String, dynamic> designPatch(Map obj, String brief, Personal current) {
+  final edits = styleFields(obj['style'] is Map ? obj['style'] as Map : {});
+  final request = brief.toLowerCase();
+  final narrow = RegExp('только|ничего (больше|кроме)|не меняй остальное')
+      .hasMatch(request);
+  final theme =
+      !narrow &&
+      (obj['intent'] == 'theme' ||
+          obj['intent'] == null &&
+              RegExp('оформлен|сделай тему|дизайн|с нуля').hasMatch(request));
+  final patch = <String, dynamic>{};
+  if (theme) {
+    final mood =
+        obj['mood'] ??
+        const {
+          'зим': 'frost',
+          'ледян': 'frost',
+          'океан': 'sea',
+          'морск': 'sea',
+          'закат': 'sunset',
+          'космо': 'cosmos',
+          'лесн': 'forest',
+          'осенн': 'autumn',
+          'весен': 'spring',
+          'огнен': 'ember',
+          'минимал': 'paper',
+        }.entries.where((e) => request.contains(e.key)).firstOrNull?.value;
+    final base = _concepts[mood];
+    if (base != null) {
+      patch.addAll({
+        'color': base.accent,
+        'rgb': 0xff000000 | base.orb,
+        'secondary': 0xff000000 | base.light,
+        'speed': base.speed,
+        'glow': base.glow,
+        'material': base.material,
+        'season': base.season,
+        'scene': base.motion,
+        'wave': base.motion == 1 ? 1 : 2,
+        'energy': base.speed,
+        'density': .35,
+        'transparency': .25,
+        'blur': .65,
+        'size': 1,
+        'finish': base.motion == 1 ? 1 : 0,
+        'bubble': base.accent == 4 ? 1 : 0,
+        'spacing': 1,
+        'wall': mood == 'paper' ? 1 : 0,
+      });
+    }
+  }
+  if (theme &&
+      edits['ownColors'] != false &&
+      edits['rgb'] == null &&
+      edits['secondary'] == null &&
+      patch.isEmpty &&
+      edits['color'] is int) {
+    final tint = edits['color'] as int;
+    patch.addAll({
+      'rgb': accentFills[tint].toARGB32(),
+      'secondary': accentLights[tint].toARGB32(),
+      'glow': .45,
+      'material': 3,
+      'speed': .3,
+      'scene': 0,
+      'transparency': .25,
+      'blur': .6,
+      'wall': 0,
+    });
+  }
+  patch.addAll(edits);
+  if (!RegExp('звук|беззвуч|тиши[н]|мелоди').hasMatch(request)) {
+    patch.remove('profile');
+    patch.remove('gain');
+    patch.removeWhere((k, v) => k.startsWith('on.'));
+  }
+  if (!RegExp('карточ|команд|ярлык').hasMatch(request)) {
+    patch.remove('cards');
+    patch.remove('fixed');
+  }
+  if (patch['wall'] == 1) {
+    patch.remove('sky');
+    patch.remove('horizon');
+  }
+  if (patch.containsKey('rgb') || patch.containsKey('secondary')) {
+    patch.putIfAbsent('ownColors', () => true);
+  }
+  if (theme &&
+      patch['wall'] != 1 &&
+      (patch['rgb'] != null || patch['secondary'] != null)) {
+    patch.putIfAbsent('sky', () => patch['rgb'] ?? patch['secondary']);
+    patch.putIfAbsent('horizon', () => patch['secondary'] ?? patch['rgb']);
+  }
+  if (patch['sky'] != null || patch['horizon'] != null) {
+    patch.putIfAbsent('scene', () => current.index('scene') == 1 ? 1 : 0);
+    patch['wall'] = 0;
+  } else if (patch.containsKey('wall')) {
+    patch['sky'] = null;
+    patch['horizon'] = null;
+  }
+  if (patch.isEmpty) throw const FormatException();
+  return patch;
+}
+
+Map<String, dynamic> designContext(Personal p) {
+  final data = styleFields(p.data);
+  for (final k in ['rgb', 'secondary', 'sky', 'horizon']) {
+    final n = data[k];
+    if (n is int) {
+      data[k] = '#${(n & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+    }
+  }
+  return data;
+}
 
 class DesignChat extends StatefulWidget {
   const DesignChat(this.p, {super.key, this.router});
@@ -72,13 +296,32 @@ class DesignChat extends StatefulWidget {
 class _DesignChat extends State<DesignChat> {
   final field = TextEditingController(), scroll = ScrollController();
   final turns = <Map<String, dynamic>>[];
-  final lines = <String>[];
+  final focus = FocusNode();
+  int version = 0;
+  final lines =
+      <({String text, bool mine, Personal? style, int number, bool error})>[];
+  void line(
+    String text, {
+    bool mine = false,
+    Personal? style,
+    bool error = false,
+  }) {
+    lines.add((
+      text: text,
+      mine: mine,
+      style: style,
+      number: version,
+      error: error,
+    ));
+  }
+
   late final api = widget.router ?? ai.Router(Hub.selected);
   late final draft = Personal(widget.p.encode());
-  bool busy = false, ready = false;
+  bool busy = false;
   @override
   void dispose() {
     api.cancel();
+    focus.dispose();
     field.dispose();
     scroll.dispose();
     turns.clear();
@@ -98,27 +341,21 @@ class _DesignChat extends State<DesignChat> {
   Future<void> send() async {
     final text = field.text.trim();
     if (text.isEmpty || busy) return;
-    if (api.key.isEmpty) {
-      setState(
-        () => lines.add('Сначала сохраните API-ключ в настройках OpenRouter.'),
-      );
-      return;
-    }
     field.clear();
     FocusScope.of(context).unfocus();
     setState(() {
-      lines.add(text);
+      line(text, mine: true);
       busy = true;
-      ready = false;
     });
     follow();
     turns.add({'role': 'user', 'content': text});
     try {
+      if (api.key.isEmpty) throw 'Добавьте ключ в «Настройки → Ключи OpenRouter» и сохраните настройки.';
       final reply = await api.chat(ai.vl, [
         {
           'role': 'system',
           'content':
-              '$_studioPrompt Текущие параметры: ${jsonEncode(styleFields(draft.data))}',
+              '$_studioPrompt Текущие параметры: ${jsonEncode(designContext(draft))}',
         },
         ...turns.skip(math.max(0, turns.length - 9)),
       ], false);
@@ -129,173 +366,464 @@ class _DesignChat extends State<DesignChat> {
       ) as Map;
       final q = obj['question'];
       if (q is String && q.trim().isNotEmpty) {
-        lines.add(q);
+        line(q);
       } else {
-        final applied = styleFields(obj['style'] as Map);
-        if (applied.isEmpty) throw const FormatException();
+        final applied = designPatch(
+          obj,
+          version > 0
+              ? text
+              : lines
+                    .where((e) => e.mine)
+                    .map((e) => e.text)
+                    .toList()
+                    .reversed
+                    .take(2)
+                    .join(' '),
+          draft,
+        );
         draft.data.addAll(applied);
-        ready = true;
-        lines.add(
+        draft.data.removeWhere((k, v) => v == null);
+        version++;
+        line(
           obj['message'] is String
               ? obj['message']
               : 'Посмотрите, как получилось.',
+          style: Personal(draft.encode()),
         );
       }
       turns.add({'role': 'assistant', 'content': jsonEncode(obj)});
     } catch (e) {
       if (mounted) {
-        lines.add(
+        if (turns.lastOrNull?['role'] == 'user') turns.removeLast();
+        line(
           e is String
               ? e
               : 'Не получилось разобрать оформление. Уточните пожелания.',
+          error: true,
         );
       }
     } finally {
       if (mounted) {
+        final near = !scroll.hasClients || scroll.position.extentAfter < 86;
         setState(() => busy = false);
-        follow();
+        if (near) follow();
       }
     }
   }
 
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: AnimatedPadding(
-      duration: const Duration(milliseconds: 200),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        MediaQuery.viewInsetsOf(context).bottom + 12,
-      ),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .71,
-        child: Column(
+  void suggest(String s) {
+    field.value = TextEditingValue(
+      text: s,
+      selection: TextSelection.collapsed(offset: s.length),
+    );
+    focus.requestFocus();
+  }
+
+  Widget example(String name, String description, int tint) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Press(
+      () => suggest(description),
+      Container(
+        decoration: BoxDecoration(
+          color: choiceTrack,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Оформление по описанию',
-                    style: TextStyle(
-                      color: ink,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 19,
-                    ),
-                  ),
-                ),
-                iconTap(
-                  'Закрыть',
-                  I.close,
-                  () => Navigator.pop(context),
-                  color: muted,
-                ),
-              ],
-            ),
-            Expanded(
-              child: EdgeFade(
-                ListView(
-                  controller: scroll,
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  children: [
-                    if (lines.isEmpty)
-                      hint(
-                        'Опишите, как должен выглядеть Атлас. Например, «Графитовый акцент, ледяная сфера и немного снега». Чат очистится при закрытии.',
-                      ),
-                    for (final (i, s) in lines.indexed)
-                      Align(
-                        alignment: i.isEven
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(vertical: 5),
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: i.isEven ? blue : choiceTrack,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            s,
-                            style: TextStyle(
-                              color: i.isEven ? Colors.white : ink,
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (busy) hint('Подбираю оформление…'),
-                    if (ready)
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(22),
-                        child: SizedBox(
-                          height: 165,
-                          child: BackdropScene(
-                            style: draft,
-                            mini: false,
-                            decoration: chatBackdrop(
-                              draft,
-                              accentFills[draft.look.tint],
-                            ),
-                            child: Center(
-                              child: SizedBox.square(
-                                dimension: 135,
-                                child: Pulse(
-                                  Phase.idle,
-                                  .8,
-                                  () {},
-                                  () {},
-                                  look: draft.look,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  center: const Alignment(-.38, -.46),
+                  radius: .96,
+                  colors: [
+                    accentLights[tint],
+                    accentFills[tint],
+                    Color.lerp(paper, accentFills[tint], .4)!,
                   ],
                 ),
               ),
             ),
-            if (ready)
-              chipAction(
-                'Посмотреть в Студии',
-                () => Navigator.pop(context, draft),
-                filled: true,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                name,
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
+                ),
               ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: field,
-                    minLines: 1,
-                    maxLines: 3,
-                    style: TextStyle(color: ink),
-                    onSubmitted: (_) => send(),
-                    textInputAction: TextInputAction.send,
-                    decoration: InputDecoration(
-                      hintText: 'Опишите оформление',
-                      filled: true,
-                      fillColor: choiceTrack,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(26),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                ),
-                iconTap(
-                  'Отправить',
-                  I.arrow_up,
-                  busy ? null : send,
-                  color: blue,
-                  circle: true,
-                ),
-              ],
+            ),
+            Transform.rotate(
+              angle: math.pi / 4,
+              child: MotionIcon(I.arrow_up, color: muted, size: 17),
             ),
           ],
         ),
       ),
     ),
   );
+  Widget welcome() => PopIn(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        Text(
+          'Как будет выглядеть Атлас?',
+          style: TextStyle(
+            color: ink,
+            fontSize: 24,
+            height: 1.13,
+            letterSpacing: -.75,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        hint('Опишите цвета, фон и сферу или выберите идею для начала.'),
+        const SizedBox(height: 10),
+        example(
+          'Зимнее утро',
+          'Сделай зимнее оформление со стальным акцентом, лёгким снегом и ледяной сферой.',
+          4,
+        ),
+        example(
+          'Тихий океан',
+          'Хочу спокойные бирюзовые оттенки, движущийся фон и мягкие волны.',
+          1,
+        ),
+        example(
+          'Медный закат',
+          'Тёплый фон заката, медный акцент и металлическая сфера с лёгким свечением.',
+          2,
+        ),
+      ],
+    ),
+  );
+
+  Widget bubble(int i) {
+    final item = lines[i];
+    final mine = item.mine;
+    final style = item.style;
+    return PopIn(
+      key: ValueKey(i),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Column(
+          crossAxisAlignment: mine
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            if (!mine)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 6),
+                child: Row(
+                  children: [
+                    MotionIcon(
+                      item.error ? I.exclamationmark_circle : I.bolt,
+                      color: muted,
+                      size: 15,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      item.error ? 'Не удалось применить' : 'Атлас',
+                      style: TextStyle(
+                        color: muted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            FractionallySizedBox(
+              widthFactor: mine ? .84 : .96,
+              child: Align(
+                alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  key: mine ? ValueKey('my-style-$i') : null,
+                  decoration: BoxDecoration(
+                    color: mine ? quietAccent : choiceTrack,
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(21),
+                      topRight: const Radius.circular(21),
+                      bottomLeft: Radius.circular(mine ? 21 : 7),
+                      bottomRight: Radius.circular(mine ? 7 : 21),
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 12,
+                  ),
+                  child: Text(
+                    item.text,
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 16,
+                      height: 1.34,
+                      letterSpacing: -.25,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (style != null) ...[
+              const SizedBox(height: 9),
+              Container(
+                decoration: BoxDecoration(
+                  color: choiceTrack,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: ink.withValues(alpha: .07)),
+                ),
+                padding: const EdgeInsets.all(6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(19),
+                      child: SizedBox(
+                        height: 150,
+                        child: BackdropScene(
+                          style: style,
+                          mini: false,
+                          decoration: chatBackdrop(
+                            style,
+                            accentFills[style.look.tint],
+                          ),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              SizedBox.square(
+                                dimension: 132,
+                                child: Pulse(
+                                  Phase.idle,
+                                  .8,
+                                  () {},
+                                  () {},
+                                  look: style.look,
+                                ),
+                              ),
+                              Positioned(
+                                left: 12,
+                                bottom: 9,
+                                child: Row(
+                                  children: [
+                                    for (final color in [
+                                      accentFills[style.look.tint],
+                                      style.look.primary ??
+                                          OrbLook.swatches[style.look.tint],
+                                      style.look.secondary ??
+                                          accentLights[style.look.tint],
+                                    ])
+                                      Container(
+                                        width: 15,
+                                        height: 15,
+                                        margin: const EdgeInsets.only(right: 4),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: color,
+                                          border: Border.all(
+                                            color: ink.withValues(alpha: .21),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Positioned(
+                                left: 12,
+                                top: 10,
+                                child: Text(
+                                  'Вариант ${item.number}',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: ink,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(5, 3, 5, 0),
+                      child: chipAction(
+                        'Посмотреть в Студии',
+                        () => Navigator.pop(context, style),
+                        filled: true,
+                        icon: I.slider_horizontal_3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (item.error)
+              chipAction('Повторить', () {
+                if (!busy) {
+                  field.text = lines[i - 1].text;
+                  send();
+                }
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final compact = media.size.height - media.viewInsets.bottom < 450;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+        child: SizedBox(
+          height: media.size.height * .86,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(19, 0, 10, 5),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Оформление по описанию',
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: 18,
+                              letterSpacing: -.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (!compact)
+                            Text(
+                              'Чат очистится при закрытии',
+                              style: TextStyle(color: muted, fontSize: 13),
+                            ),
+                        ],
+                      ),
+                    ),
+                    iconTap(
+                      'Закрыть',
+                      I.close,
+                      () => Navigator.pop(context),
+                      color: muted,
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ChatViewport(
+                  scroll,
+                  child: EdgeFade(
+                    ListView(
+                      controller: scroll,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                      children: [
+                        if (lines.isEmpty) welcome(),
+                        for (int i = 0; i < lines.length; i++) bubble(i),
+                        if (busy)
+                          PopIn(
+                            child: Row(
+                              children: [
+                                SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    color: muted,
+                                    strokeWidth: 1.8,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                hint('Подбираю оформление…'),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 5, 14, 12),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: choiceTrack,
+                    borderRadius: BorderRadius.circular(27),
+                    border: Border.all(color: ink.withValues(alpha: .055)),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(17, 3, 4, 3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: field,
+                          focusNode: focus,
+                          minLines: 1,
+                          maxLines: compact ? 2 : 4,
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 16,
+                            height: 1.3,
+                          ),
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => send(),
+                          decoration: InputDecoration(
+                            hintText: lines.isEmpty
+                                ? 'Опишите оформление'
+                                : 'Что изменить?',
+                            hintStyle: TextStyle(color: muted),
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: field,
+                        builder: (_, v, w) {
+                          final sendable = !busy && v.text.trim().isNotEmpty;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: sendable
+                                  ? quietAccent
+                                  : Colors.transparent,
+                            ),
+                            child: iconTap(
+                              'Отправить',
+                              I.arrow_up,
+                              sendable ? send : null,
+                              color: sendable
+                                  ? blue
+                                  : muted.withValues(alpha: .55),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 const _styles = 'studio.scenarios.1';
@@ -321,27 +849,22 @@ Future<Personal?> presets(BuildContext context, Personal p) async {
           } catch (e) {
             if (c.mounted) {
               update(
-                () => notice = e is String
-                    ? e
-                    : 'Не удалось обработать файл оформления.',
+                () =>
+                    notice = e is String ? e : 'Не удалось изменить сценарий.',
               );
             }
           }
         }
 
-        Future<void> save(Map values, [String initial = '']) async {
-          String name = initial, issue = '';
+        Future<void> save(Map values) async {
+          String name = '', issue = '';
           await deck<void>(
             c,
             'Название сценария',
             StatefulBuilder(
               builder: (s, change) => Column(
                 children: [
-                  entryField(
-                    'Например, Океан',
-                    (v) => name = v.trim(),
-                    initial: initial,
-                  ),
+                  entryField('Например, Океан', (v) => name = v.trim()),
                   if (issue.isNotEmpty) hint(issue),
                   chipAction('Сохранить', () async {
                     if (name.trim().isEmpty ||
@@ -385,30 +908,9 @@ Future<Personal?> presets(BuildContext context, Personal p) async {
               filled: true,
               icon: I.add,
             ),
-            chipAction(
-              'Импорт из файла',
-              () => run(() async {
-                final f = await bridge.invokeMapMethod<String, dynamic>(
-                  'linkFile',
-                );
-                if (f == null || !c.mounted) return;
-                final bytes = f['data'] as List<int>;
-                if (bytes.length > 32000) {
-                  throw 'Слишком большой файл оформления.';
-                }
-                final doc = jsonDecode(utf8.decode(bytes));
-                if (doc['atlasStyle'] != 1 || doc['style'] is! Map) {
-                  throw 'Выберите файл оформления Атласа.';
-                }
-                await save(
-                  styleFields(doc['style']),
-                  doc['name'] is String ? doc['name'] : '',
-                );
-              }),
-              icon: I.file,
-            ),
+
             hint(
-              'Нажмите на сценарий для предпросмотра. В чате скажите «Включи оформление Океан». При экспорте личное фото не передаётся.',
+              'Нажмите на сценарий для предпросмотра. В чате скажите «Включи оформление Океан».',
             ),
             if (notice.isNotEmpty) hint(notice),
             for (final e in variants.entries)
@@ -419,29 +921,6 @@ Future<Personal?> presets(BuildContext context, Personal p) async {
                       e.key,
                       () => Navigator.pop(c, Personal(jsonEncode(e.value))),
                     ),
-                  ),
-                  iconTap(
-                    'Экспорт',
-                    I.doc_on_doc,
-                    () => run(() async {
-                      final bytes = utf8.encode(
-                        jsonEncode({
-                          'atlasStyle': 1,
-                          'name': e.key,
-                          'style': styleFields(e.value),
-                        }),
-                      );
-                      final ok = await bridge.invokeMethod<bool>('linkSave', {
-                        'name': 'Atlas-style.json',
-                        'data': bytes,
-                      });
-                      if (c.mounted && ok == true) {
-                        update(
-                          () => notice = 'Файл сохранён. Его можно отправить через файловый менеджер.',
-                        );
-                      }
-                    }),
-                    color: blue,
                   ),
                   iconTap(
                     'Удалить',

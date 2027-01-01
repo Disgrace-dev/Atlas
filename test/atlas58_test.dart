@@ -1,4 +1,3 @@
-
 import 'package:flutter/services.dart';
 
 import 'dart:convert';
@@ -255,6 +254,7 @@ void main() {
       }
 
       await tap('Дизайнер');
+      await shot('welcome581');
       for (final q in ['Сделай зимнее оформление', 'Стальной']) {
         await t.enterText(find.byType(TextField), q);
         await t.testTextInput.receiveAction(TextInputAction.send);
@@ -263,7 +263,13 @@ void main() {
       }
       expect(p.data['season'], isNull);
       await wait();
-      await shot('designer58');
+      await shot('designer581');
+      expect(
+        t
+            .widget<Container>(find.byKey(const ValueKey('my-style-0')))
+            .decoration,
+        isA<BoxDecoration>().having((d) => d.color, 'bubble', quietAccent),
+      );
       await tap('Посмотреть в Студии');
       expect(got!.data['season'], 2);
       expect(got!.data['secret'], isNull);
@@ -297,10 +303,12 @@ void main() {
       await wait();
       await shot('studio58');
       await tap('Сценарии Студии');
+      expect(find.text('Импорт из файла'), findsNothing);
       await tap('Сохранить текущий вид');
       await t.enterText(find.byType(TextFormField).last, 'Север');
       await tap('Сохранить');
       expect(scenarios().containsKey('Север'), isTrue);
+      expect(find.bySemanticsLabel('Экспорт'), findsNothing);
       await tap('Север');
       await wait();
       await t.pumpWidget(const SizedBox());
