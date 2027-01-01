@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.12.0';
+const currentVersion = '5.13.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -709,16 +709,16 @@ Future<void> showNews(BuildContext c) async {
             ),
             for (final (icon, t) in [
               (
-                I.touchpad,
-                'Поиск по смыслу теперь использует индекс на телефоне. Новые записи добавляются в фоне.',
+                I.leaf,
+                'В «Памяти» появилось дерево. Нажмите на ветвь, чтобы увидеть записи по теме.',
               ),
               (
                 I.grid,
-                'При исправлении или удалении воспоминания обновляется и его индекс.',
+                'Откройте запись, чтобы увидеть связи с фактами и беседами и возможные расхождения.',
               ),
               (
-                I.waveform,
-                'Атлас сверяет вызовы функций с вашей просьбой и отделяет команды от текста вложений.',
+                I.link,
+                'Из дерева можно перейти к записи в списке. Для просмотра не нужен интернет.',
               ),
             ])
               Padding(

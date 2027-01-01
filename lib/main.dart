@@ -34,6 +34,7 @@ import 'dart:math';
 import 'suggestions.dart';
 import 'memory.dart';
 import 'memory_index.dart';
+import 'memory_tree.dart';
 import 'guard.dart';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoActivityIndicator;
@@ -1335,6 +1336,7 @@ class _HomeState extends State<Home>
     final keyBook = Profiles(Hub.keys.encode())..include(secret);
     final voiceBook = Profiles(Hub.voices.encode())..include(v);
     int revVoice = 0;
+    final memoryList = GlobalKey();
     final searchMemory = TextEditingController();
     Key? newEntry;
     var mode = widget.prefs.getString('appearance') ?? 'system',
@@ -1509,6 +1511,7 @@ class _HomeState extends State<Home>
                                     const SizedBox(height: 14),
                                     group([
                                       TextField(
+                                        key: memoryList,
                                         controller: searchMemory,
                                         onChanged: (value) =>
                                             update(() => memoryQuery = value),
@@ -2891,6 +2894,88 @@ class _HomeState extends State<Home>
                                   style: AtlasType.title,
                                 ),
                               ),
+                              if (factsOnly)
+                                Positioned(
+                                  right: 14,
+                                  top: 20,
+                                  child: Press(
+                                    () async {
+                                      FocusScope.of(c).unfocus();
+                                      final result = await openMemoryTree(
+                                        c,
+                                        memory: Memory(
+                                          facts: entries.values.toList(),
+                                          conversations: past,
+                                          pins: pinned,
+                                        ),
+                                        related:
+                                            semantic && continuity && enabled
+                                            ? vectors.related
+                                            : null,
+                                        look: activeLook,
+                                        fraction: overlay ? resting : 1,
+                                      );
+                                      if (result == null || !c.mounted) return;
+                                      update(() {
+                                        searchMemory.text = memoryQuery =
+                                            result.text;
+                                        memoryTab = result.category;
+                                      });
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                            if (c.mounted &&
+                                                searchMemory.text ==
+                                                    result.text) {
+                                              final target =
+                                                  memoryList.currentContext;
+                                              if (target != null) {
+                                                Scrollable.ensureVisible(
+                                                  target,
+                                                  duration: Duration(
+                                                    milliseconds: reduced
+                                                        ? 0
+                                                        : 350,
+                                                  ),
+                                                  curve: ease,
+                                                );
+                                              }
+                                            }
+                                          });
+                                    },
+                                    Container(
+                                      decoration: BoxDecoration(
+                                        color: choiceTrack,
+                                        borderRadius: BorderRadius.circular(24),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 13,
+                                        vertical: 10,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Mark(I.link, color: blue, size: 18),
+                                          if (MediaQuery.sizeOf(c).width >=
+                                                  360 &&
+                                              MediaQuery.textScalerOf(c)
+                                                      .scale(14) <=
+                                                  16) ...[
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              'Дерево',
+                                              style: TextStyle(
+                                                color: blue,
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    tip: 'Дерево памяти',
+                                  ),
+                                ),
                             ],
                           ),
                         ),
