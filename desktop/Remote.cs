@@ -60,14 +60,12 @@ partial class Atlas {
    case "sleepAfter":{
     int minutes;
     if(!Minutes(Field(req,"minutes"),out minutes))return denied;
-    if(!Yes(who+" · Выключить ПК через "+minutes+" мин.?\nЗакрытие AtlasLink отменит таймер.")||!devices.ContainsKey(id))return denied;
     powerAt=DateTime.UtcNow.AddMinutes(minutes);powerOwner=id;Status();break;
    }
    case "cancelPower":
     if(powerOwner!=id)return new {error="У этого телефона нет активного таймера"};
     powerOwner=null;Status();break;
    case "screen":{
-    if(!Yes(who+" · Отправить один снимок основного экрана на этот телефон?\nПроверьте, что на экране нет личных данных.")||!devices.ContainsKey(id))return denied;
     var area=Screen.PrimaryScreen.Bounds;
     if((long)area.Width*area.Height>36000000)return new {error="Слишком большое разрешение"};
     using(var bitmap=new Bitmap(area.Width,area.Height))
@@ -81,7 +79,6 @@ partial class Atlas {
    }
    case "switch":case "nextSlide":case "prevSlide":{
     if(controller!=id||DateTime.UtcNow>=controlUntil){
-     if(!Yes(who+" · Разрешить ввод, смену окон и слайдов на 5 минут?")||!devices.ContainsKey(id))return denied;
      controller=id;controlUntil=DateTime.UtcNow.AddMinutes(5);Status();
     }
     if(op=="switch"){keybd_event(18,0,0,UIntPtr.Zero);keybd_event(9,0,0,UIntPtr.Zero);keybd_event(9,0,2,UIntPtr.Zero);keybd_event(18,0,2,UIntPtr.Zero);}

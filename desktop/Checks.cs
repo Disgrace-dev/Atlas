@@ -47,7 +47,7 @@ partial class Atlas{
   Library();
   using(var a=new Atlas(path)){
    a.ShowInTaskbar=false;a.Opacity=0;a.Show();System.Windows.Forms.Application.DoEvents();
-   a.network.Text="Сеть    192.168.10.2    ▾";
+   a.network.Text="Сеть    192.168.10.2";
    a.selected=IPAddress.Parse("192.168.10.2");
    a.pin=new string('a',64);
    a.apps["Блокнот"]="demo";a.apps["Калькулятор"]="demo";a.RefreshList();
@@ -72,17 +72,28 @@ partial class Atlas{
     if(answer.ContainsKey("error")==expected)throw new Exception("Failed "+req["op"]);
    };
    check(false);
+   req["op"]="control";check(false);req["op"]="info";
    a.devices[key]="Tablet";check(true);a.CheckTransport(req);
    req["op"]="media";req["key"]="invalid";check(false);
    req["op"]="sleepAfter";req["minutes"]="0";check(false);
    req["minutes"]="1441";check(false);
    req["op"]="cancelPower";check(false);
    req["op"]="appVolume";req["level"]="101";check(false);
+   req["op"]="control";check(true);
+   req["op"]="stop";check(true);
    req["op"]="pointer";check(false);
    req["op"]="start";req["app"]="unknown";check(false);
    foreach(string op in new[]{"push","pull","clear"}){req["op"]=op;check(false);}
    req["op"]="remove";check(true);
    req["op"]="info";check(false);
+   a.SetupTray(false);
+   a.Close();
+   if(a.Visible||a.IsDisposed)throw new Exception("Close did not hide to tray");
+   a.RestoreWindow();
+   if(!a.Visible)throw new Exception("Restore failed");
+   a.exiting=true;
+   a.Close();
+   if(!a.IsDisposed)throw new Exception("Exit failed");
   }
  }
 }

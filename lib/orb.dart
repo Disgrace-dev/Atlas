@@ -2649,9 +2649,9 @@ class _ChatViewportState extends State<ChatViewport> {
                             key: const ValueKey('jump-latest'),
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: paper,
                               boxShadow: [
                                 BoxShadow(
+                                  blurStyle: BlurStyle.outer,
                                   color: Colors.black.withValues(alpha: .14),
                                   blurRadius: 18,
                                   offset: const Offset(0, 5),
@@ -2660,7 +2660,7 @@ class _ChatViewportState extends State<ChatViewport> {
                             ),
                             child: iconTap(
                               'К последнему сообщению',
-                              I.chevron_down,
+                              I.arrow_down,
                               go,
                               circle: true,
                               color: ink,

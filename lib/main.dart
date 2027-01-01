@@ -4009,7 +4009,7 @@ class _HomeState extends State<Home>
         final name = info['pc'] as String;
         final apps = (info['apps'] as List).cast<String>();
         if (command == '@pad') {
-          report('Разрешите ввод на компьютере');
+          report('Открываю тачпад');
           await openTouch(context, p, name);
           result = 'Сеанс управления завершён.';
         } else if (command == '@info') {
@@ -5160,6 +5160,7 @@ class _HomeState extends State<Home>
         bottom();
         return;
       }
+      if (studioSpeech?.call(call) == true) return;
       if (wakeListening && !listening) {
         if (call.method == 'failure' || call.method == 'final') {
           wakeListening = false;

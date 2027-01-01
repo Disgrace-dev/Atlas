@@ -35,7 +35,12 @@ Future<T?> deck<T>(BuildContext context, String title, Widget child) =>
                         ),
                       ),
                     ),
-                    doneCircle(() => Navigator.pop(c), label: 'Закрыть'),
+                    iconTap(
+                      'Закрыть',
+                      I.close,
+                      () => Navigator.pop(c),
+                      color: muted,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -265,7 +270,6 @@ Future<void> profilesSheet(
                 'При ошибках 401, 402 или 429 запрос в приложении может уйти на следующий ключ. Ключи одного аккаунта могут иметь общий лимит. Резерв также используется для ответов ИИ в уведомлениях.',
               ),
             ],
-            hint('Изменения вступят в силу после сохранения настроек.'),
           ],
         );
       },

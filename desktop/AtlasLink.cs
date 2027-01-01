@@ -55,6 +55,14 @@ partial class Atlas : Form {
   Directory.CreateDirectory(folder);
   foreach(var pair in json.Deserialize<Dictionary<string,string>>(LoadText("devices")??"{}"))devices.Add(pair.Key,pair.Value);
   foreach(var pair in json.Deserialize<Dictionary<string,string>>(LoadText("apps")??"{}"))apps.Add(pair.Key,pair.Value);
+  // Older installations granted narrower permissions.
+  if(devices.Count>0 && LoadText("permission59")==null){
+   foreach(var item in devices.ToArray()){
+    if(!Yes("Оставить доступ для «"+item.Value+"» ("+item.Key.Substring(0,8)+")?\nПосле обновления телефон сможет управлять вводом, снимать экран и выключать ПК без повторных запросов, в том числе в трее. «Нет» отключит телефон."))devices.Remove(item.Key);
+   }
+   Persist();
+  }
+  Save("permission59","1");
   RefreshList();
   cert=Certificate();
   if(cert==null){
@@ -122,7 +130,7 @@ partial class Atlas : Form {
    string label=CleanName(Field(req,"name"));
    if(!ValidInvite(Field(req,"challenge"))||label==""||(devices.Count>=16&&!devices.ContainsKey(id)))return denied;
    until=DateTime.MinValue; Status();
-   if(!Yes("Подключить «"+label+"»?\nСверьте код на телефоне   "+id.Substring(0,8)+"\nТелефон сможет запускать добавленные программы и блокировать ПК."))return denied;
+   if(!Yes("Подключить «"+label+"»?\nСверьте код на телефоне   "+id.Substring(0,8)+"\nРазрешить управление без повторных запросов? Телефон сможет вводить текст, управлять мышью, делать снимки экрана, запускать добавленные программы и выключать ПК даже при свёрнутом окне. Отключить телефон можно в AtlasLink."))return denied;
    devices[id]=label;Persist();
    return new {ok=true};
   }
@@ -132,6 +140,7 @@ partial class Atlas : Form {
    case "info":return new {apps=apps.Keys.ToArray(),pc=Environment.MachineName};
    case "remove":devices.Remove(id);Persist();break;
    case "send":{
+    if(!Visible)RestoreWindow();
     var data=Convert.FromBase64String(Field(req,"data"));
     if(data.Length>FileMax)return denied;
     using(var save=new SaveFileDialog{FileName=CleanName(Field(req,"name")),Title=who+" · Сохранить файл",OverwritePrompt=true}){
@@ -140,6 +149,7 @@ partial class Atlas : Form {
     }break;
    }
    case "receive":{
+    if(!Visible)RestoreWindow();
     using(var file=new OpenFileDialog{Title=who+" · Выберите файл для отправки",CheckFileExists=true}){
      if(file.ShowDialog(this)!=DialogResult.OK||!devices.ContainsKey(id))return denied;
      if(new FileInfo(file.FileName).Length>FileMax)return new {error="Максимальный размер файла — 12 МБ"};
@@ -153,7 +163,6 @@ partial class Atlas : Form {
    }
    case "lock":if(!LockWorkStation())return denied;break;
    case "off":case "restart":
-    if(!Yes(who+(op=="off"?" · Выключить компьютер?":" · Перезагрузить компьютер?"))||!devices.ContainsKey(id))return denied;
     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"shutdown.exe"),(op=="off"?"/s":"/r")+" /t 0"){UseShellExecute=false,CreateNoWindow=true});break;
    case "media":{
     byte key;
@@ -169,7 +178,6 @@ partial class Atlas : Form {
     keybd_event(key,0,1,UIntPtr.Zero);keybd_event(key,0,3,UIntPtr.Zero);break;
    }
    case "control":
-    if(!Yes(who+" · Разрешить мышь и ввод текста на 5 минут?")||!devices.ContainsKey(id))return denied;
     controller=id;controlUntil=DateTime.UtcNow.AddMinutes(5);Status();break;
    case "stop":if(id==controller){controlUntil=DateTime.MinValue;Status();}break;
    case "pointer":

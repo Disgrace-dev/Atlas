@@ -170,6 +170,113 @@ const _concepts =
         motion: 0,
       ),
     };
+// Accept a JSON reply even when the provider wraps it in prose or Markdown.
+Map readDesign(dynamic content) {
+  dynamic node = content;
+  for (var depth = 0; depth < 4; depth++) {
+    if (node is List && node.isNotEmpty) {
+      node = node.first;
+      continue;
+    }
+    if (node is Map) {
+      if (node['type'] == 'text' && node['text'] is String) {
+        node = node['text'];
+        continue;
+      }
+      final raw = node['style'] ?? node['settings'] ?? node['theme'] ?? node;
+      final style = <String, dynamic>{};
+      if (raw is Map) {
+        for (final e in raw.entries) {
+          if (e.key is! String) continue;
+          final k = e.key as String;
+          dynamic v = e.value;
+          if (v is String) {
+            v = v.trim();
+            if (_levels.contains(k) && v.endsWith('%')) {
+              final n = num.tryParse(v.substring(0, v.length - 1));
+              if (n != null) v = n / 100;
+            } else if (_levels.contains(k) || _maxima.containsKey(k)) {
+              v = num.tryParse(v.replaceAll(',', '.'));
+            } else if (_flags.contains(k)) {
+              v = bool.tryParse(v);
+            }
+          }
+          if (_maxima.containsKey(k) &&
+              v is double &&
+              v.isFinite &&
+              v == v.round()) {
+            v = v.round();
+          }
+          style[k] = v;
+        }
+      }
+      return {...node, 'style': styleFields(style)};
+    }
+    if (node is! String) break;
+    final s = node
+        .replaceAll(RegExp(r'<think>.*?</think>', dotAll: true), '')
+        .trim();
+    try {
+      node = jsonDecode(s);
+      continue;
+    } on FormatException {
+      // Continue scanning the reply for a complete object.
+    }
+    var start = -1, level = 0;
+    bool quote = false, escape = false;
+    Map? found;
+    for (var i = 0; i < s.length; i++) {
+      final ch = s[i];
+      if (level > 0) {
+        if (escape) {
+          escape = false;
+          continue;
+        }
+        if (ch == '\\' && quote) {
+          escape = true;
+          continue;
+        }
+        if (ch == '"') quote = !quote;
+        if (quote) continue;
+      }
+      if (ch == '{') {
+        if (level++ == 0) start = i;
+      } else if (ch == '}' && level > 0 && --level == 0) {
+        try {
+          final item = jsonDecode(
+            s
+                .substring(start, i + 1)
+                .replaceAllMapped(RegExp(r',\s*([}\]])'), (m) => m[1]!),
+          );
+          if (item is Map &&
+              (found == null ||
+                  item.keys.any(
+                    [
+                      'style',
+                      'question',
+                      'intent',
+                      'settings',
+                      'theme',
+                    ].contains,
+                  ))) {
+            found = item;
+          }
+        } on FormatException {
+          // Continue scanning the reply for a complete object.
+        }
+      }
+    }
+    if (found == null) {
+      if (!s.contains('{') && s.endsWith('?') && s.length < 400) {
+        return {'question': s};
+      }
+      break;
+    }
+    node = found;
+  }
+  return {};
+}
+
 Map<String, dynamic> designPatch(Map obj, String brief, Personal current) {
   final edits = styleFields(obj['style'] is Map ? obj['style'] as Map : {});
   final request = brief.toLowerCase();
@@ -177,26 +284,30 @@ Map<String, dynamic> designPatch(Map obj, String brief, Personal current) {
       .hasMatch(request);
   final theme =
       !narrow &&
-      (obj['intent'] == 'theme' ||
+      (RegExp('зимнее оформление|зимнюю тему|зимняя тема').hasMatch(request) ||
+          obj['intent'] == 'theme' ||
           obj['intent'] == null &&
-              RegExp('оформлен|сделай тему|дизайн|с нуля').hasMatch(request));
+              RegExp('оформлен|тем[ауые]|дизайн|с нуля|зимнее утро')
+                  .hasMatch(request));
   final patch = <String, dynamic>{};
   if (theme) {
-    final mood =
-        obj['mood'] ??
-        const {
-          'зим': 'frost',
-          'ледян': 'frost',
-          'океан': 'sea',
-          'морск': 'sea',
-          'закат': 'sunset',
-          'космо': 'cosmos',
-          'лесн': 'forest',
-          'осенн': 'autumn',
-          'весен': 'spring',
-          'огнен': 'ember',
-          'минимал': 'paper',
-        }.entries.where((e) => request.contains(e.key)).firstOrNull?.value;
+    final mood = _concepts.containsKey(obj['mood'])
+        ? obj['mood']
+        : const {
+            'зим': 'frost',
+            'снеж': 'frost',
+            'мороз': 'frost',
+            'ледян': 'frost',
+            'океан': 'sea',
+            'морск': 'sea',
+            'закат': 'sunset',
+            'космо': 'cosmos',
+            'лесн': 'forest',
+            'осенн': 'autumn',
+            'весен': 'spring',
+            'огнен': 'ember',
+            'минимал': 'paper',
+          }.entries.where((e) => request.contains(e.key)).firstOrNull?.value;
     final base = _concepts[mood];
     if (base != null) {
       patch.addAll({
@@ -241,6 +352,12 @@ Map<String, dynamic> designPatch(Map obj, String brief, Personal current) {
     });
   }
   patch.addAll(edits);
+  if (request.contains('стальн')) patch['color'] = 4;
+  if (RegExp('л[её]гк(им|ий|ого) снег').hasMatch(request)) {
+    patch['season'] = 2;
+    patch['density'] = .25;
+  }
+  if (request.contains('без снега')) patch['season'] = 0;
   if (!RegExp('звук|беззвуч|тиши[н]|мелоди').hasMatch(request)) {
     patch.remove('profile');
     patch.remove('gain');
@@ -285,6 +402,9 @@ Map<String, dynamic> designContext(Personal p) {
   return data;
 }
 
+bool Function(MethodCall)? studioSpeech;
+const _speechChannel = MethodChannel('jarvis/actions');
+
 class DesignChat extends StatefulWidget {
   const DesignChat(this.p, {super.key, this.router});
   final Personal p;
@@ -317,9 +437,70 @@ class _DesignChat extends State<DesignChat> {
 
   late final api = widget.router ?? ai.Router(Hub.selected);
   late final draft = Personal(widget.p.encode());
-  bool busy = false;
+  bool busy = false, recording = false;
+  String prefix = '';
+  bool receive(MethodCall event) {
+    if (!mounted || !recording) return false;
+    switch (event.method) {
+      case 'partial':
+      case 'final':
+        final words = event.arguments.toString().trim();
+        if (words.isNotEmpty) {
+          final value = [prefix, words].where((e) => e.isNotEmpty).join(' ');
+          field.value = TextEditingValue(
+            text: value,
+            selection: TextSelection.collapsed(offset: value.length),
+          );
+        }
+        if (event.method == 'final') stopRecording(cancel: false);
+        return true;
+      case 'failure':
+        stopRecording(cancel: false);
+        line('Не расслышал. Попробуйте ещё раз.', error: true);
+        follow();
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  void stopRecording({bool cancel = true}) {
+    if (studioSpeech != receive) return;
+    studioSpeech = null;
+    if (cancel) _speechChannel.invokeMethod<void>('cancel').catchError((_) {});
+    setState(() => recording = false);
+  }
+
+  Future<void> record() async {
+    if (recording) {
+      stopRecording();
+      return;
+    }
+    if (busy || studioSpeech != null) return;
+    focus.unfocus();
+    prefix = field.text.trim();
+    studioSpeech = receive;
+    setState(() => recording = true);
+    try {
+      await _speechChannel.invokeMethod('dictate', {
+        'offline': Hub.prefs?.getBool('offline') ?? true,
+        'pause': widget.p.index('pause', 1),
+        'noise': widget.p.data['noise'] != false,
+      });
+    } catch (_) {
+      if (!mounted || !recording) return;
+      stopRecording(cancel: false);
+      line('Микрофон недоступен.', error: true);
+      follow();
+    }
+  }
+
   @override
   void dispose() {
+    if (studioSpeech == receive) {
+      studioSpeech = null;
+      _speechChannel.invokeMethod<void>('cancel').catchError((_) {});
+    }
     api.cancel();
     focus.dispose();
     field.dispose();
@@ -340,7 +521,7 @@ class _DesignChat extends State<DesignChat> {
   });
   Future<void> send() async {
     final text = field.text.trim();
-    if (text.isEmpty || busy) return;
+    if (text.isEmpty || busy || recording) return;
     field.clear();
     FocusScope.of(context).unfocus();
     setState(() {
@@ -360,27 +541,29 @@ class _DesignChat extends State<DesignChat> {
         ...turns.skip(math.max(0, turns.length - 9)),
       ], false);
       if (!mounted) return;
-      final raw = reply['content'] as String;
-      final obj = jsonDecode(
-        raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1),
-      ) as Map;
+      final obj = readDesign(reply['content']);
       final q = obj['question'];
       if (q is String && q.trim().isNotEmpty) {
         line(q);
       } else {
-        final applied = designPatch(
-          obj,
-          version > 0
-              ? text
-              : lines
-                    .where((e) => e.mine)
-                    .map((e) => e.text)
-                    .toList()
-                    .reversed
-                    .take(2)
-                    .join(' '),
-          draft,
-        );
+        final brief = version > 0
+            ? text
+            : lines
+                  .where((e) => e.mine)
+                  .map((e) => e.text)
+                  .toList()
+                  .reversed
+                  .take(2)
+                  .join(' ');
+        Map<String, dynamic> applied;
+        try {
+          applied = designPatch(obj, brief, draft);
+        } on FormatException {
+          obj.clear();
+          obj['intent'] = 'theme';
+          applied = designPatch(obj, brief, draft);
+        }
+        obj['style'] = applied;
         draft.data.addAll(applied);
         draft.data.removeWhere((k, v) => v == null);
         version++;
@@ -394,11 +577,15 @@ class _DesignChat extends State<DesignChat> {
       turns.add({'role': 'assistant', 'content': jsonEncode(obj)});
     } catch (e) {
       if (mounted) {
+        if (e is FormatException) {
+          const ask = 'Какой цвет и настроение выбрать для фона и сферы?';
+          line(ask);
+          turns.add({'role': 'assistant', 'content': ask});
+          return;
+        }
         if (turns.lastOrNull?['role'] == 'user') turns.removeLast();
         line(
-          e is String
-              ? e
-              : 'Не получилось разобрать оформление. Уточните пожелания.',
+          e is String ? e : 'Ответ Студии недоступен. Повторите запрос.',
           error: true,
         );
       }
@@ -503,6 +690,7 @@ class _DesignChat extends State<DesignChat> {
     ),
   );
 
+  int? copied;
   Widget bubble(int i) {
     final item = lines[i];
     final mine = item.mine;
@@ -522,7 +710,7 @@ class _DesignChat extends State<DesignChat> {
                 child: Row(
                   children: [
                     MotionIcon(
-                      item.error ? I.exclamationmark_circle : I.bolt,
+                      item.error ? I.exclamationmark_circle : I.waveform,
                       color: muted,
                       size: 15,
                     ),
@@ -530,22 +718,39 @@ class _DesignChat extends State<DesignChat> {
                     Text(
                       item.error ? 'Не удалось применить' : 'Атлас',
                       style: TextStyle(
-                        color: muted,
-                        fontSize: 13,
+                        color: ink,
+                        fontSize: 15,
                         fontWeight: FontWeight.w600,
                       ),
+                    ),
+                    const Spacer(),
+                    iconTap(
+                      'Копировать',
+                      copied == i ? I.done : I.doc_on_doc,
+                      () async {
+                        await Clipboard.setData(ClipboardData(text: item.text));
+                        if (!mounted) return;
+                        setState(() => copied = i);
+                        await Future<void>.delayed(
+                          const Duration(milliseconds: 1400),
+                        );
+                        if (mounted && copied == i) {
+                          setState(() => copied = null);
+                        }
+                      },
+                      color: muted,
                     ),
                   ],
                 ),
               ),
             FractionallySizedBox(
-              widthFactor: mine ? .84 : .96,
+              widthFactor: mine ? .84 : 1,
               child: Align(
                 alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
                   key: mine ? ValueKey('my-style-$i') : null,
                   decoration: BoxDecoration(
-                    color: mine ? quietAccent : choiceTrack,
+                    color: mine ? quietAccent : Colors.transparent,
                     borderRadius: BorderRadius.only(
                       topLeft: const Radius.circular(21),
                       topRight: const Radius.circular(21),
@@ -553,10 +758,12 @@ class _DesignChat extends State<DesignChat> {
                       bottomRight: Radius.circular(mine ? 7 : 21),
                     ),
                   ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 12,
-                  ),
+                  padding: !mine
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.symmetric(
+                          horizontal: 17,
+                          vertical: 12,
+                        ),
                   child: Text(
                     item.text,
                     style: TextStyle(
@@ -756,65 +963,78 @@ class _DesignChat extends State<DesignChat> {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 5, 14, 12),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: choiceTrack,
-                    borderRadius: BorderRadius.circular(27),
-                    border: Border.all(color: ink.withValues(alpha: .055)),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(17, 3, 4, 3),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: field,
-                          focusNode: focus,
-                          minLines: 1,
-                          maxLines: compact ? 2 : 4,
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: 16,
-                            height: 1.3,
-                          ),
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: (_) => send(),
-                          decoration: InputDecoration(
-                            hintText: lines.isEmpty
-                                ? 'Опишите оформление'
-                                : 'Что изменить?',
-                            hintStyle: TextStyle(color: muted),
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 12,
+                child: SurfaceClip(
+                  radius: 27,
+                  child: Container(
+                    decoration: surfaceStyle(27),
+                    padding: const EdgeInsets.fromLTRB(17, 3, 4, 3),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: field,
+                            readOnly: recording,
+                            focusNode: focus,
+                            minLines: 1,
+                            maxLines: compact ? 2 : 4,
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: 16,
+                              height: 1.3,
+                            ),
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => send(),
+                            decoration: InputDecoration(
+                              hintText: recording
+                                  ? "Слушаю…"
+                                  : lines.isEmpty
+                                  ? 'Опишите оформление'
+                                  : 'Что изменить?',
+                              hintStyle: TextStyle(color: muted),
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 12,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: field,
-                        builder: (_, v, w) {
-                          final sendable = !busy && v.text.trim().isNotEmpty;
-                          return AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: sendable
-                                  ? quietAccent
-                                  : Colors.transparent,
-                            ),
-                            child: iconTap(
-                              'Отправить',
-                              I.arrow_up,
-                              sendable ? send : null,
-                              color: sendable
-                                  ? blue
-                                  : muted.withValues(alpha: .55),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: field,
+                          builder: (_, v, w) {
+                            final sendable =
+                                !busy && !recording && v.text.trim().isNotEmpty;
+                            return AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: sendable
+                                    ? quietAccent
+                                    : Colors.transparent,
+                              ),
+                              child: iconTap(
+                                recording
+                                    ? 'Остановить'
+                                    : sendable
+                                    ? 'Отправить'
+                                    : 'Диктовка',
+                                recording
+                                    ? I.stop_circle
+                                    : sendable
+                                    ? I.arrow_up
+                                    : I.mic_fill,
+                                busy
+                                    ? null
+                                    : sendable
+                                    ? send
+                                    : record,
+                                color: sendable || recording ? blue : muted,
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -909,9 +1129,6 @@ Future<Personal?> presets(BuildContext context, Personal p) async {
               icon: I.add,
             ),
 
-            hint(
-              'Нажмите на сценарий для предпросмотра. В чате скажите «Включи оформление Океан».',
-            ),
             if (notice.isNotEmpty) hint(notice),
             for (final e in variants.entries)
               Row(

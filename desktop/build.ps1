@@ -12,7 +12,7 @@ if ((Get-FileHash $package).Hash -ne 'D84BFFE9DECF1FA2B8755610407959F998209029C3
 Expand-Archive -LiteralPath $package -DestinationPath $cache -Force
 $compiler="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $qr="$cache\lib\net40\QRCoder.dll"
-$flags=@('/nologo','/platform:x64','/codepage:65001','/r:System.Web.Extensions.dll','/r:System.Security.dll',"/r:$qr","/resource:$qr,QRCoder.dll",'/resource:QRCoder-LICENSE.txt,LICENSE.txt','/resource:..\docs\atlas.png,Atlas.png','AtlasLink.cs','Desktop.cs','Remote.cs')
+$flags=@('/nologo','/platform:x64','/codepage:65001','/r:System.Web.Extensions.dll','/r:System.Security.dll',"/r:$qr","/resource:$qr,QRCoder.dll",'/resource:QRCoder-LICENSE.txt,LICENSE.txt','/resource:..\docs\atlas.png,Atlas.png','/resource:..\assets\Inter.ttf,Inter.ttf','/resource:..\assets\OFL.txt,OFL.txt','/resource:..\assets\LUCIDE-LICENSE.txt,Lucide.txt','/resource:..\assets\MORPHICONS-LICENSE.txt,Morphicons.txt','/resource:icons.json,icons.json','AtlasLink.cs','Desktop.cs','Remote.cs')
 & $compiler /target:winexe /out:..\build\AtlasLink.exe /win32icon:Atlas.ico @flags
 if ($LASTEXITCODE) {throw 'Compilation failed'}
 & $compiler /target:exe /main:Checks /out:..\build\AtlasChecks.exe @flags Checks.cs

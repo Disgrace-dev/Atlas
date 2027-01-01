@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.8.1';
+const currentVersion = '5.9.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -709,16 +709,16 @@ Future<void> showNews(BuildContext c) async {
             ),
             for (final (icon, t) in [
               (
+                I.touchpad,
+                'Тачпад в горизонтальном режиме. Одно касание — левый клик, двойное — правый, два пальца — прокрутка.',
+              ),
+              (
+                I.grid,
+                'В «Устройствах» появился отдельный список программ с поиском. Обновите AtlasLink на ПК для управления без повторных запросов.',
+              ),
+              (
                 I.waveform,
-                'При прокрутке чата вверх появляется кнопка возврата к последнему сообщению.',
-              ),
-              (
-                I.search,
-                'Ключи OpenRouter собраны в одном разделе. Квота появляется плавно, цвета профилей стали мягче.',
-              ),
-              (
-                I.link,
-                'В мини-чате Студии можно сравнить варианты и уточнить оформление. Сценарии хранятся на телефоне.',
+                'В чате Студии можно надиктовать описание. Улучшен разбор ответов дизайнера и зимней темы.',
               ),
             ])
               Padding(

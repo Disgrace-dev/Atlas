@@ -312,86 +312,133 @@ class _LinkSheetState extends State<LinkSheet> with WidgetsBindingObserver {
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * .76,
       ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-        child: AnimatedSize(
-          duration: const Duration(milliseconds: 330),
-          curve: ease,
-          alignment: Alignment.topCenter,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (working) LinearProgressIndicator(color: blue),
-              if (status.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Text(
-                    status,
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              if (scan)
-                scanner(context)
-              else if (peer != null) ...[
-                title(info?['pc'] ?? 'Компьютер'),
-                if (info == null) row(I.link, 'Подключиться снова', refresh),
-                if (info != null) ...[
-                  row(
-                    I.slider_horizontal_3,
-                    'Управление ПК',
-                    () => remotePanel(
-                      context,
-                      peer!,
-                      (info!['apps'] as List).cast<String>(),
+      child: EdgeFade(
+        SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 24),
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 330),
+            curve: ease,
+            alignment: Alignment.topCenter,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (working) LinearProgressIndicator(color: blue),
+                if (status.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Text(
+                      status,
+                      style: TextStyle(color: ink, fontWeight: FontWeight.w600),
                     ),
                   ),
-                  row(I.system, 'Тачпад и клавиатура', () async {
-                    setState(() => status = 'Разрешите ввод на компьютере');
-                    await openTouch(context, peer!, info!['pc']);
-                    status = '';
-                  }),
-                  for (final app in info!['apps'])
-                    row(I.bolt, 'Запустить · $app', () async {
-                      await peer!.call('start', {'app': app});
-                      status = 'Программа запущена';
+                if (scan)
+                  scanner(context)
+                else if (peer != null) ...[
+                  title(info?['pc'] ?? 'Компьютер'),
+                  if (info == null) row(I.link, 'Подключиться снова', refresh),
+                  if (info != null) ...[
+                    chipAction(
+                      'Тачпад и клавиатура',
+                      () => go(() async {
+                        await openTouch(context, peer!, info!['pc']);
+                      }),
+                      icon: I.touchpad,
+                      filled: true,
+                    ),
+                    row(
+                      I.grid,
+                      'Программы  ·  ${(info!['apps'] as List).length}',
+                      () async {
+                        await refresh();
+                        if (context.mounted) {
+                          await remotePanel(
+                            context,
+                            peer!,
+                            (info!['apps'] as List).cast<String>(),
+                          );
+                        }
+                      },
+                    ),
+                    row(
+                      I.slider_horizontal_3,
+                      'Управление ПК',
+                      () => remotePanel(context, peer!, null),
+                    ),
+                    row(I.file, 'Передача файлов', () async {
+                      final direction = await deck<bool>(
+                        context,
+                        'Файлы до 12 МБ',
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final send in [true, false])
+                              Builder(
+                                builder: (c) => chipAction(
+                                  send ? 'Отправить на ПК' : 'Получить с ПК',
+                                  () {
+                                    Navigator.pop(c, send);
+                                  },
+                                  icon: send ? I.upload : I.download,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                      if (direction != null && mounted) await files(direction);
                     }),
-                  if ((info!['apps'] as List).isEmpty)
-                    caption(
-                      'Добавьте разрешённые программы в AtlasLink. Голосовая команда — «Запусти на ПК Firefox».',
-                    ),
-                  for (final action in pcActions.entries)
-                    row(I.system, action.value, () async {
-                      if (await yes(
-                        '${action.value}?',
-                        'Сохраните работу на компьютере.',
-                      )) {
-                        await peer!.call(action.key);
+                    row(I.power, 'Питание и блокировка', () async {
+                      final key = await deck<String>(
+                        context,
+                        'Питание и блокировка',
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final action in pcActions.entries)
+                              Builder(
+                                builder: (c) => chipAction(
+                                  action.value,
+                                  () => Navigator.pop(c, action.key),
+                                  icon: action.key == 'lock'
+                                      ? I.padlock
+                                      : action.key == 'restart'
+                                      ? I.restart
+                                      : I.power,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                      if (key != null &&
+                          await yes(
+                            '${pcActions[key]}?',
+                            'Сохраните работу на компьютере.',
+                          )) {
+                        await peer!.call(key);
                         status = 'Команда принята';
                       }
                     }),
-                  title('Файлы · до 12 МБ'),
-                  row(I.file, 'Отправить на компьютер', () => files(true)),
-                  row(I.file, 'Получить с компьютера', () => files(false)),
-                ],
-                row(I.camera, 'Сканировать другой код', begin),
-                row(I.close, 'Отключить компьютер', () async {
-                  if (!await yes(
-                    'Отключить компьютер?',
-                    'Ключ будет удалён с телефона. Если ПК недоступен, удали телефон в AtlasLink.',
-                    'Отключить',
-                  )) {
-                    return;
-                  }
-                  try {
-                    await peer!.call('remove');
-                  } catch (_) {}
-                  await vault.delete(key: 'atlas.link');
-                  if (context.mounted) Navigator.pop(context);
-                }),
-              ] else if (!working)
-                row(I.camera, 'Сканировать QR-код', begin),
-            ],
+                    title('Подключение'),
+                  ],
+                  row(I.camera, 'Сканировать другой код', begin),
+                  row(I.disconnect, 'Отключить компьютер', () async {
+                    if (!await yes(
+                      'Отключить компьютер?',
+                      'Ключ будет удалён с телефона. Если ПК недоступен, удали телефон в AtlasLink.',
+                      'Отключить',
+                    )) {
+                      return;
+                    }
+                    try {
+                      await peer!.call('remove');
+                    } catch (_) {}
+                    await vault.delete(key: 'atlas.link');
+                    if (context.mounted) Navigator.pop(context);
+                  }),
+                ] else if (!working)
+                  row(I.camera, 'Сканировать QR-код', begin),
+              ],
+            ),
           ),
         ),
       ),
@@ -487,7 +534,7 @@ class _TouchState extends State<TouchPad> {
   final remaining = ValueNotifier(300);
   final ends = DateTime.now().add(const Duration(minutes: 5));
   late final Timer timer;
-  double wheel = 0;
+
   bool keyboard = false;
   final focus = FocusNode();
   @override
@@ -514,305 +561,230 @@ class _TouchState extends State<TouchPad> {
     focus.requestFocus();
   }
 
-  Widget keycap(
-    String label,
-    String command, {
-    String? icon,
-    bool active = false,
-  }) => Press(
-    () {
-      if (command == 'keyboard') {
-        setState(() => keyboard = !keyboard);
-        if (keyboard) {
-          focus.requestFocus();
-        } else {
-          focus.unfocus();
-        }
-      } else {
-        pad(command);
-      }
-    },
-    AnimatedContainer(
-      duration: const Duration(milliseconds: 190),
-      height: 51,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        color: active ? blue : choiceTrack,
-      ),
-      child: icon == null
-          ? Text(
-              label,
-              style: TextStyle(
-                color: active ? Colors.white : ink,
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
-              ),
-            )
-          : Semantics(
-              label: label,
-              child: command == "keyboard"
-                  ? CustomPaint(
-                      size: const Size(25, 19),
-                      painter: _KeyboardIcon(active ? Colors.white : blue),
-                    )
-                  : MotionIcon(
-                      icon,
-                      color: active ? Colors.white : blue,
-                      size: 20,
-                    ),
-            ),
-    ),
-  );
-  Widget touchArea() => ClipRRect(
-    borderRadius: BorderRadius.circular(32),
-    child: Container(
-      decoration: BoxDecoration(
-        border: Border.all(color: blue.withValues(alpha: .21)),
-        borderRadius: BorderRadius.circular(32),
-        gradient: LinearGradient(
-          colors: [Color.alphaBlend(blue.withValues(alpha: .13), tile), tile],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Listener(
-              onPointerDown: (e) => point.value = e.localPosition,
-              onPointerMove: (e) => point.value = e.localPosition,
-              onPointerUp: (_) => point.value = null,
-              onPointerCancel: (_) => point.value = null,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanUpdate: (d) {
-                  delta += d.delta * 1.6;
-                  pad('move');
-                },
-                onTap: () => pad('left'),
-                onLongPress: () => pad('right'),
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: _PadGrid(point, blue, ink),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: (_) => wheel = 0,
-            onVerticalDragUpdate: (d) {
-              wheel += d.delta.dy;
-              final steps = (wheel / 21).truncate();
-              if (steps != 0) {
-                wheel -= 21 * steps;
-                pad('scroll', {'y': -120 * steps});
-              }
-            },
-            child: Semantics(
-              label: 'Прокрутка',
-              child: Container(
-                width: 46,
-                margin: const EdgeInsets.symmetric(vertical: 15),
-                decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(color: muted.withValues(alpha: .22)),
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    RotatedBox(
-                      quarterTurns: 2,
-                      child: Mark(I.chevron_down, color: muted, size: 15),
-                    ),
-                    Flexible(
-                      child: Container(
-                        width: 4,
-                        height: 49,
-                        decoration: BoxDecoration(
-                          color: muted.withValues(alpha: .5),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                      ),
-                    ),
-                    Mark(I.chevron_down, color: muted, size: 15),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: paper,
     body: SafeArea(
       child: LayoutBuilder(
-        builder: (_, box) {
-          final short = box.maxHeight < 390;
+        builder: (c, b) {
+          final tight = b.maxHeight < 205;
+          final bar = Row(
+            children: [
+              iconTap(
+                'Закрыть',
+                I.close,
+                () => Navigator.pop(context),
+                color: ink,
+                circle: true,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: keyboard
+                    ? TextField(
+                        controller: typing,
+                        focusNode: focus,
+                        autofocus: true,
+                        onSubmitted: (_) => submit(),
+                        textInputAction: TextInputAction.send,
+                        style: TextStyle(color: ink),
+                        decoration: InputDecoration(
+                          hintText: 'Текст для ПК',
+                          hintStyle: TextStyle(color: muted),
+                          border: InputBorder.none,
+                        ),
+                      )
+                    : Text(
+                        widget.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+              ),
+              if (keyboard) ...[
+                iconTap('Отправить', I.arrow_up, submit, color: blue),
+                iconTap('Стереть', I.backspace, () => pad('back'), color: ink),
+                iconTap('Ввод', I.enter, () => pad('enter'), color: ink),
+              ] else
+                ValueListenableBuilder<int>(
+                  valueListenable: remaining,
+                  builder: (_, n, child) => Text(
+                    '${n ~/ 60}:${(n % 60).toString().padLeft(2, '0')}',
+                    style: TextStyle(color: muted),
+                  ),
+                ),
+              const SizedBox(width: 8),
+              iconTap(
+                'Клавиатура',
+                I.keyboard,
+                () {
+                  setState(() => keyboard = !keyboard);
+                  if (!keyboard) {
+                    focus.unfocus();
+                  } else {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted && keyboard) focus.requestFocus();
+                    });
+                  }
+                },
+                color: keyboard ? blue : ink,
+                circle: true,
+              ),
+            ],
+          );
           return Padding(
-            padding: EdgeInsets.fromLTRB(17, short ? 2 : 12, 17, 10),
+            padding: EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: tight ? 0 : 7,
+            ),
             child: Column(
               children: [
-                if (box.maxHeight > 230)
-                  Row(
-                    children: [
-                      iconTap(
-                        'Закрыть',
-                        I.close,
-                        () => Navigator.pop(context),
-                        circle: true,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Тачпад',
-                              style: TextStyle(
-                                color: ink,
-                                fontSize: 21,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              widget.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: muted, fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: blue.withValues(alpha: .12),
-                          borderRadius: BorderRadius.circular(25),
-                        ),
-                        child: Row(
-                          children: [
-                            Mark(I.timer, color: blue, size: 17),
-                            const SizedBox(width: 7),
-                            ValueListenableBuilder<int>(
-                              valueListenable: remaining,
-                              builder: (_, v, _) => Text(
-                                "${v ~/ 60}:${(v % 60).toString().padLeft(2, '0')}",
-                                style: TextStyle(
-                                  color: blue,
-                                  fontWeight: FontWeight.w600,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                if (error != '')
-                  Flexible(
-                    flex: 1,
-                    child: Text(
-                      error,
-                      maxLines: 2,
-                      style: const TextStyle(color: Colors.redAccent),
-                    ),
-                  ),
-                if (box.maxHeight > 205) ...[
-                  SizedBox(height: short ? 6 : 20),
-                  Expanded(flex: 6, child: touchArea()),
-                  if (!short && box.maxHeight > 510)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 11, bottom: 3),
-                      child: Text(
-                        'Касание — клик  ·  Справа — прокрутка',
-                        style: TextStyle(color: muted, fontSize: 13),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                ],
-                if (box.maxHeight > 148)
-                  Row(
-                    children: [
-                      Expanded(child: keycap('Левая', 'left')),
-                      const SizedBox(width: 8),
-                      Expanded(child: keycap('Правая', 'right')),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 58,
-                        child: keycap(
-                          'Клавиатура',
-                          'keyboard',
-                          icon: I.text_quote,
-                          active: keyboard,
-                        ),
-                      ),
-                    ],
-                  ),
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 230),
-                  curve: ease,
-                  child: !keyboard
-                      ? const SizedBox.shrink()
-                      : Padding(
-                          padding: const EdgeInsets.only(top: 9),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  focusNode: focus,
-                                  controller: typing,
-                                  style: TextStyle(color: ink),
-                                  maxLength: 500,
-                                  onSubmitted: (_) => submit(),
-                                  textInputAction: TextInputAction.send,
-                                  decoration: InputDecoration(
-                                    counterText: '',
-                                    hintText: 'Текст на ПК',
-                                    hintStyle: TextStyle(color: muted),
-                                    filled: true,
-                                    fillColor: tile,
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(24),
-                                      borderSide: BorderSide.none,
-                                    ),
-                                    suffixIcon: iconTap(
-                                      'Отправить',
-                                      I.arrow_up,
-                                      submit,
-                                      color: blue,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              SizedBox(width: 48, child: keycap('⌫', 'back')),
-                              const SizedBox(width: 6),
-                              SizedBox(width: 52, child: keycap('↵', 'enter')),
-                            ],
+                SizedBox(height: min(50.0, b.maxHeight), child: bar),
+                if (!tight) const SizedBox(height: 7),
+                Expanded(
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(26),
+                        child: ColoredBox(
+                          color: choiceTrack,
+                          child: PadSurface(
+                            onAction: (kind, offset) {
+                              if (kind == 'move') {
+                                delta += offset * 1.6;
+                                pad(kind);
+                              } else if (kind == 'scroll') {
+                                pad(kind, {'y': offset.dy.round()});
+                              } else {
+                                pad(kind);
+                              }
+                            },
+                            point: point,
                           ),
                         ),
+                      ),
+                    ),
+                  ),
                 ),
-                if (!keyboard && box.maxHeight <= 148)
-                  keycap('Клавиатура', 'keyboard', icon: I.text_quote),
+                if (!tight)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      error.isEmpty
+                          ? 'Касание — ЛКМ     ·     Двойное — ПКМ     ·     Два пальца — прокрутка'
+                          : error,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: error.isEmpty ? muted : ink,
+                      ),
+                    ),
+                  ),
               ],
             ),
           );
         },
       ),
+    ),
+  );
+}
+
+class PadSurface extends StatefulWidget {
+  const PadSurface({super.key, required this.onAction, required this.point});
+  final void Function(String, Offset) onAction;
+  final ValueNotifier<Offset?> point;
+  @override
+  State<PadSurface> createState() => _PadSurfaceState();
+}
+
+class _PadSurfaceState extends State<PadSurface> {
+  final fingers = <int>{};
+  Timer? pending;
+  Offset origin = Offset.zero, previous = Offset.zero;
+  Duration start = Duration.zero;
+  bool multi = false, moved = false;
+  double wheel = 0;
+  void flushTap() {
+    if (pending?.isActive == true) {
+      pending!.cancel();
+      widget.onAction('left', Offset.zero);
+    }
+  }
+
+  @override
+  void dispose() {
+    pending?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (e) {
+      fingers.add(e.pointer);
+      if (fingers.length == 1) {
+        multi = false;
+        moved = false;
+        origin = e.localPosition;
+        start = e.timeStamp;
+        wheel = 0;
+        widget.point.value = origin;
+      } else {
+        multi = true;
+        widget.point.value = null;
+      }
+    },
+    onPointerMove: (e) {
+      if (!fingers.contains(e.pointer)) return;
+      if (multi) {
+        if (fingers.length != 2) return;
+        wheel += e.localDelta.dy / 2;
+        final steps = wheel ~/ 14;
+        if (steps != 0) {
+          wheel -= steps * 14;
+          widget.onAction('scroll', Offset(0, -120.0 * steps));
+        }
+        return;
+      }
+      final d = e.localPosition - origin;
+      if (!moved && d.distance < 4) return;
+      if (!moved) flushTap();
+      widget.point.value = e.localPosition;
+      widget.onAction('move', moved ? e.localDelta : d);
+      moved = true;
+    },
+    onPointerCancel: (e) {
+      multi = true;
+      fingers.remove(e.pointer);
+      widget.point.value = null;
+    },
+    onPointerUp: (e) {
+      widget.point.value = null;
+      if (!fingers.remove(e.pointer) ||
+          multi ||
+          moved ||
+          e.timeStamp - start > const Duration(milliseconds: 360)) {
+        return;
+      }
+      if (pending?.isActive == true && (origin - previous).distance < 36) {
+        pending!.cancel();
+        widget.onAction('right', Offset.zero);
+        return;
+      }
+      flushTap();
+      previous = origin;
+      pending = Timer(
+        const Duration(milliseconds: 245),
+        () => widget.onAction('left', Offset.zero),
+      );
+    },
+    child: CustomPaint(
+      painter: _PadGrid(widget.point, blue, ink),
+      child: const SizedBox.expand(),
     ),
   );
 }
@@ -980,6 +952,10 @@ Future<void> openTouch(
 ) async {
   await peer.call('control');
   try {
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
     if (context.mounted) {
       await Navigator.push(
         context,
@@ -987,34 +963,9 @@ Future<void> openTouch(
       );
     }
   } finally {
+    await SystemChrome.setPreferredOrientations([]);
     await peer.call('stop');
   }
-}
-
-class _KeyboardIcon extends CustomPainter {
-  final Color color;
-  const _KeyboardIcon(this.color);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final pen = Paint()
-      ..color = color
-      ..strokeWidth = 1.6
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)),
-      pen,
-    );
-    for (int row = 0; row < 2; row++) {
-      for (int key = 0; key < 5; key++) {
-        canvas.drawCircle(Offset(4.5 + 4 * key, 5.5 + 4 * row), .22, pen);
-      }
-    }
-    canvas.drawLine(const Offset(7, 14), const Offset(18, 14), pen);
-  }
-
-  @override
-  bool shouldRepaint(_KeyboardIcon oldDelegate) => oldDelegate.color != color;
 }
 
 const pcExtras = {
@@ -1049,7 +1000,7 @@ Future<String> pcExtra(BuildContext c, AtlasPeer peer, String command) async {
     if (await confirm(
           c,
           'Выключить ПК через $n мин.?',
-          'Подтвердите действие на ПК. При закрытии AtlasLink таймер отменится.',
+          'Выход из AtlasLink отменит таймер. В трее он продолжит работать.',
           'Продолжить',
         ) !=
         true) {
@@ -1110,17 +1061,17 @@ Future<String> pcExtra(BuildContext c, AtlasPeer peer, String command) async {
 Future<void> remotePanel(
   BuildContext context,
   AtlasPeer peer,
-  List<String> apps,
+  List<String>? apps,
 ) async {
-  String status =
-      'Выберите действие. Для снимка и ввода понадобится подтверждение на ПК.';
+  String status = '';
+  String query = '';
   bool waiting = false;
   double level = .5;
-  String? chosen = apps.firstOrNull;
+
   final launch = <String>{};
   await deck<void>(
     context,
-    'Управление ПК',
+    apps == null ? 'Управление ПК' : 'Программы',
     StatefulBuilder(
       builder: (c, update) {
         Future<void> run(String cmd) async {
@@ -1130,7 +1081,10 @@ Future<void> remotePanel(
             status = 'Ожидаю ответ ПК…';
           });
           try {
-            if (cmd == 'launch') {
+            if (cmd.startsWith('start:')) {
+              await peer.call('start', {'app': cmd.substring(6)});
+              status = 'Программа запущена';
+            } else if (cmd == 'launch') {
               for (final name in launch.toList()) {
                 await peer.call('start', {'app': name});
               }
@@ -1152,75 +1106,149 @@ Future<void> remotePanel(
               duration: const Duration(milliseconds: 260),
               child: hint(status),
             ),
-            chipAction(
-              'Нагрузка ПК',
-              () => run('@performance'),
-              icon: I.system,
-            ),
-            chipAction('Снимок экрана', () => run('@screen'), icon: I.photo),
-            chipAction('Переключить окно', () => run('@switch')),
-            Row(
-              children: [
-                Expanded(child: chipAction('Назад', () => run('@prevSlide'))),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: chipAction('След. слайд', () => run('@nextSlide')),
-                ),
-              ],
-            ),
-            hint('Выключить через'),
-            Row(
-              children: [
-                for (final n in [15, 30, 60])
+            if (apps == null) ...[
+              chipAction(
+                'Нагрузка ПК',
+                () => run('@performance'),
+                icon: I.system,
+              ),
+              chipAction('Снимок экрана', () => run('@screen'), icon: I.photo),
+              chipAction('Переключить окно', () => run('@switch')),
+              Row(
+                children: [
+                  Expanded(child: chipAction('Назад', () => run('@prevSlide'))),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: chipAction('$n мин', () => run('@time:$n')),
-                    ),
+                    child: chipAction('След. слайд', () => run('@nextSlide')),
                   ),
-              ],
-            ),
-            chipAction('Отменить выключение', () => run('@cancelPower')),
-            if (apps.isNotEmpty) ...[
-              hint('Громкость программы · ${(level * 100).round()}%'),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final name in apps)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: chipAction(
-                          name,
-                          () => update(() => chosen = name),
-                          filled: chosen == name,
+                ],
+              ),
+              hint('Выключить через'),
+              Row(
+                children: [
+                  for (final n in [15, 30, 60])
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: chipAction('$n мин', () => run('@time:$n')),
+                      ),
+                    ),
+                ],
+              ),
+              chipAction('Отменить выключение', () => run('@cancelPower')),
+            ] else ...[
+              if (apps.isEmpty)
+                hint(
+                  'Добавьте программы кнопкой «Добавить» в AtlasLink на компьютере.',
+                )
+              else ...[
+                TextField(
+                  style: TextStyle(color: ink),
+                  onChanged: (v) =>
+                      update(() => query = v.toLowerCase().trim()),
+                  decoration: InputDecoration(
+                    prefixIcon: MotionIcon(I.search, color: muted, size: 19),
+                    hintText: 'Найти программу',
+                    hintStyle: TextStyle(color: muted),
+                    border: InputBorder.none,
+                  ),
+                ),
+                Builder(
+                  builder: (_) {
+                    final matches = apps
+                        .where((a) => a.toLowerCase().contains(query))
+                        .toList();
+                    if (matches.isEmpty) return hint('Ничего не найдено');
+                    return SizedBox(
+                      height: min(
+                        MediaQuery.sizeOf(c).height * .32,
+                        matches.length * 58.0 + 32,
+                      ),
+                      child: EdgeFade(
+                        ListView.builder(
+                          padding: const EdgeInsets.symmetric(vertical: 18),
+                          itemCount: matches.length,
+                          itemBuilder: (_, i) {
+                            final name = matches[i];
+                            return Row(
+                              children: [
+                                Expanded(
+                                  child: Press(
+                                    () => update(() {
+                                      if (!launch.remove(name)) {
+                                        if (launch.length < 6) {
+                                          launch.add(name);
+                                        } else {
+                                          status =
+                                              'Можно выбрать до 6 программ.';
+                                        }
+                                      }
+                                    }),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 13,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          MotionIcon(
+                                            launch.contains(name)
+                                                ? I.done
+                                                : I.window,
+                                            color: launch.contains(name)
+                                                ? blue
+                                                : muted,
+                                            size: 21,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: ink,
+                                                fontSize: 16,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                iconTap(
+                                  'Запустить $name',
+                                  I.play,
+                                  () => run('start:$name'),
+                                  color: blue,
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
-                  ],
+                    );
+                  },
                 ),
-              ),
-              Liquid(level, (v) => update(() => level = v)),
-              chipAction(
-                'Установить громкость',
-                () => run('@mix:${(level * 100).round()}:$chosen'),
-              ),
-              hint('Одновременный запуск · до 6 программ'),
-              for (final name in apps)
-                chipAction(
-                  name,
-                  () => update(() {
-                    if (!launch.remove(name) && launch.length < 6) {
-                      launch.add(name);
-                    }
-                  }),
-                  filled: launch.contains(name),
-                ),
-              if (launch.isNotEmpty)
-                chipAction(
-                  'Запустить выбранные',
-                  () => run('launch'),
-                  filled: true,
-                ),
+                if (launch.isNotEmpty)
+                  chipAction(
+                    'Запустить выбранные · ${launch.length}',
+                    () => run('launch'),
+                    filled: true,
+                    icon: I.play,
+                  ),
+                if (launch.length == 1) ...[
+                  hint(
+                    'Громкость · ${launch.single} · ${(level * 100).round()}%',
+                  ),
+                  Liquid(level, (v) => update(() => level = v)),
+                  chipAction(
+                    'Применить громкость',
+                    () => run('@mix:${(level * 100).round()}:${launch.single}'),
+                    icon: I.speaker_2,
+                  ),
+                ],
+              ],
             ],
           ],
         );

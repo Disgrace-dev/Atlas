@@ -11,8 +11,62 @@ using System.Security.Cryptography;
 using QRCoder;
 
 partial class Atlas {
- static readonly Color Night=Color.FromArgb(15,24,35),Card=Color.FromArgb(30,46,66),Track=Color.FromArgb(226,238,255),Paper=Color.FromArgb(240,244,249),Pale=Color.FromArgb(188,209,240),Blue=Color.FromArgb(14,108,236),Soft=Color.FromArgb(84,100,123);
- readonly Label note=new Label(),address=new Label();
+ static readonly Color Night=Color.FromArgb(241,246,255),Card=Color.FromArgb(26,37,53),Track=Color.FromArgb(43,66,94),Paper=Color.FromArgb(13,20,30),Pale=Color.FromArgb(176,199,227),Blue=Color.FromArgb(118,186,255),Soft=Color.FromArgb(165,183,206);
+ static readonly System.Drawing.Text.PrivateFontCollection fonts=new System.Drawing.Text.PrivateFontCollection();
+ static readonly System.Collections.Generic.Dictionary<string,float[][]> symbols=LoadSymbols();
+ static System.Collections.Generic.Dictionary<string,float[][]> LoadSymbols(){
+  var assembly=typeof(Atlas).Assembly;
+  using(var stream=assembly.GetManifestResourceStream("Inter.ttf"))
+  using(var ms=new MemoryStream()){
+   stream.CopyTo(ms);var data=ms.ToArray();
+   var handle=System.Runtime.InteropServices.Marshal.AllocHGlobal(data.Length);
+   System.Runtime.InteropServices.Marshal.Copy(data,0,handle,data.Length);
+   fonts.AddMemoryFont(handle,data.Length);
+  }
+  using(var reader=new StreamReader(assembly.GetManifestResourceStream("icons.json")))
+   return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,float[][]>>(reader.ReadToEnd());
+ }
+ static void Symbol(Graphics g,string name,float x,float y,float size,Color tint){
+  var state=g.Save();g.SmoothingMode=SmoothingMode.AntiAlias;
+  g.TranslateTransform(x,y);g.ScaleTransform(size/24,size/24);
+  using(var pen=new Pen(tint,1.9f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round})
+  foreach(var p in symbols[name]){
+   using(var path=new GraphicsPath()){
+    for(int i=3;i+5<p.Length;i+=6)path.AddBezier(p[i-2],p[i-1],p[i],p[i+1],p[i+2],p[i+3],p[i+4],p[i+5]);
+    if(p[0]!=0)path.CloseFigure();
+    g.DrawPath(pen,path);
+   }
+  }
+  g.Restore(state);
+ }
+ static void Caption(Graphics g,string text,Font font,RectangleF area,Color color,bool centered){
+  using(var brush=new SolidBrush(color))
+  using(var layout=new StringFormat{Alignment=centered?StringAlignment.Center:StringAlignment.Near,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap}){
+   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+   g.DrawString(text,font,brush,area,layout);
+  }
+ }
+ NotifyIcon tray;
+ bool exiting;
+ void RestoreWindow(){
+  Show();WindowState=FormWindowState.Normal;Activate();
+ }
+ void SetupTray(bool visible=true){
+  var menu=new ContextMenuStrip{ShowImageMargin=true};
+  Action<string,string,Action> command=(label,name,run)=>{
+   var icon=new Bitmap(20,20);
+   using(var g=Graphics.FromImage(icon))Symbol(g,name,1,1,18,Paper);
+   menu.Items.Add(label,icon,(s,e)=>run());
+  };
+  command("Открыть Атлас","system",RestoreWindow);
+  command("Остановить ввод","stop_circle",()=>{controlUntil=DateTime.MinValue;Status();});
+  command("Отменить таймер","timer",()=>{powerOwner=null;Status();});
+  menu.Items.Add(new ToolStripSeparator());
+  command("Выйти","power",()=>{exiting=true;Close();});
+  tray=new NotifyIcon{Icon=Icon,Text="Атлас · Связь с компьютером",ContextMenuStrip=menu,Visible=visible};
+  tray.DoubleClick+=(s,e)=>RestoreWindow();
+ }
+  readonly Label note=new Label(),address=new Label();
  readonly PictureBox qr=new PictureBox();
  readonly ListBox list=new ListBox(),allowed=new ListBox();
  readonly Label empty=new Label(),appEmpty=new Label();
@@ -48,7 +102,7 @@ partial class Atlas {
   }
  }
  class Chip:Button{
-  internal Color fill;
+  internal Color fill;internal string glyph;
   bool over;
   public Chip(){FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;Cursor=Cursors.Hand;DoubleBuffered=true;}
   protected override void OnMouseEnter(EventArgs e){over=true;base.OnMouseEnter(e);Invalidate();}
@@ -56,22 +110,26 @@ partial class Atlas {
   protected override void OnPaint(PaintEventArgs e){
    e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
    using(var p=Round(ClientRectangle,Height/2))using(var b=new SolidBrush(over?ControlPaint.Light(fill,.12f):fill))e.Graphics.FillPath(b,p);
-   TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,ForeColor,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+   float left=Math.Max(10,(Width-e.Graphics.MeasureString(Text,Font).Width-25)/2);
+   Symbol(e.Graphics,glyph,left,(Height-18)/2,18,ForeColor);
+   Caption(e.Graphics,Text,Font,new RectangleF(left+25,0,Width-left-30,Height),ForeColor,false);
   }
  }
- static Font Face(float size,bool strong=false){return new Font(strong?"Segoe UI Semibold":"Segoe UI",size,GraphicsUnit.Pixel);}
+ static Font Face(float size,bool strong=false){return new Font(fonts.Families[0],size,strong?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);}
  void Place(Control parent,Control c,int x,int y,int w,int h,string text,Color color,Color bg,int size,bool strong=false){
   c.Bounds=new Rectangle(x,y,w,h);c.Text=text;c.BackColor=bg;c.ForeColor=color;c.Font=Face(size,strong);
-  var label=c as Label;if(label!=null){label.TextAlign=ContentAlignment.MiddleLeft;label.UseMnemonic=false;}
+  var label=c as Label;if(label!=null){label.TextAlign=ContentAlignment.MiddleLeft;label.UseMnemonic=false;label.UseCompatibleTextRendering=true;}
   parent.Controls.Add(c);
  }
  void ButtonAt(Control parent,Chip button,int x,int y,int w,int h,string text,Color bg,Action handler){
   Place(parent,button,x,y,w,h,text,Color.White,parent==this?Paper:((Pane)parent).tint,15,true);
-  button.fill=bg;
+  button.fill=bg;if(button==forget||button==remove)button.Font=Face(14,true);
+  button.ForeColor=bg==Blue?Paper:Night;
+  button.glyph=button==network?"wifi":button==renew?"qr":button==add?"add":button==remove?"disconnect":button==forget?"trash":button==stop?"stop_circle":"timer";
   button.Click+=(s,e)=>{try{handler();}catch(Exception ex){MessageBox.Show(this,ex.Message,"Атлас");}};
  }
  void Networks(){
-  var popup=new ContextMenuStrip{ShowImageMargin=false,Font=Face(15),BackColor=Color.White,ForeColor=Night};
+  var popup=new ContextMenuStrip{ShowImageMargin=false,BackColor=Color.White,ForeColor=Paper};
   foreach(var ip in networks){
    var item=popup.Items.Add((ip.Equals(selected)?"●  ":"    ")+adapters[ip]+"    "+ip);
    item.Click+=(s,e)=>SelectNetwork(ip);
@@ -87,13 +145,13 @@ partial class Atlas {
     if(Local(entry.Address)&&!networks.Contains(entry.Address)){networks.Add(entry.Address);adapters[entry.Address]=adapter.Name;}
   if(networks.Count==0){
    if(listener!=null)listener.Stop();listener=null;selected=null;until=controlUntil=DateTime.MinValue;
-   network.Text="Выбрать сеть  ▾";Status();return;
+   network.Text="Выбрать сеть";Status();return;
   }
   SelectNetwork(networks.Contains(selected)?selected:networks.First());
  }
  void SelectNetwork(IPAddress ip){
   selected=ip;
-  network.Text=(adapters[ip].Length<=11?adapters[ip]:"Сеть")+"    "+selected+"    ▾";
+  network.Text=(adapters[ip].Length<=11?adapters[ip]:"Сеть")+"    "+selected+"";
   try{Listen();NewInvite();}
   catch(Exception){selected=null;until=DateTime.MinValue;Status();address.Text="Эта сеть или порт недоступны";}
  }
@@ -106,7 +164,7 @@ partial class Atlas {
   using(var gen=new QRCodeGenerator())
   using(var data=gen.CreateQrCode(text,QRCodeGenerator.ECCLevel.M))
   using(var code=new QRCode(data)){
-   return code.GetGraphic(Math.Max(1,270/data.ModuleMatrix.Count),Night,Color.White,true);
+   return code.GetGraphic(Math.Max(1,270/data.ModuleMatrix.Count),Paper,Color.White,true);
   }
  }
  void NewInvite(){
@@ -128,7 +186,7 @@ partial class Atlas {
   address.Text=seconds>0?"Код действует ещё "+seconds+" с":selected==null?"Подключитесь к домашней сети":"Приём новых устройств закрыт";
   stop.Visible=DateTime.UtcNow<controlUntil;
   cancelPower.Visible=powerOwner!=null;
-  note.Text=powerOwner!=null?"Выключение в "+powerAt.ToLocalTime().ToString("HH:mm"):DateTime.UtcNow<controlUntil?"Управление активно · "+devices[controller]:selected==null?"Сеть не выбрана":"Связь работает, пока это окно открыто";
+  note.Text=powerOwner!=null?"Выключение в "+powerAt.ToLocalTime().ToString("HH:mm"):DateTime.UtcNow<controlUntil?"Управление активно · "+devices[controller]:selected==null?"Сеть не выбрана":"При закрытии Атлас останется в трее";
  }
  void Persist(){
   Save("devices",json.Serialize(devices));
@@ -150,7 +208,7 @@ partial class Atlas {
   }
  }
  void Section(bool software,int top){
-  var box=new Pane{Bounds=new Rectangle(432,top,466,224),tint=Color.White};
+  var box=new Pane{Bounds=new Rectangle(432,top,466,224),tint=Card};
   Controls.Add(box);
   var rows=software?allowed:list;
   var hint=software?appEmpty:empty;
@@ -158,30 +216,24 @@ partial class Atlas {
   box.Paint+=(s,e)=>{
    var g=e.Graphics;
    using(var b=new SolidBrush(Track))g.FillEllipse(b,22,18,40,40);
-   using(var pen=new Pen(Blue,2)){
-    if(software){
-     for(int i=0;i<4;i++)using(var p=Round(new Rectangle(33+i%2*11,29+i/2*11,7,7),2))g.DrawPath(pen,p);
-    }else{
-     using(var p=Round(new Rectangle(35,27,14,22),3))g.DrawPath(pen,p);
-     g.DrawLine(pen,40,45,44,45);
-    }
-   }
+   Symbol(g,software?"grid":"apps",31,27,22,Blue);
   };
-  Place(box,new Label(),71,17,202,41,software?"Программы":"Телефоны",Night,Color.White,21,true);
-  Place(box,hint,27,72,406,122,software?"Добавьте программу, чтобы запускать её по имени из чата Атласа.":"Отсканируйте код слева. Здесь появятся телефоны с доступом к этому компьютеру.",Soft,Color.White,17);
+  Place(box,new Label(),71,17,130,41,software?"Программы":"Телефоны",Night,Card,18,true);
+  Place(box,hint,27,72,406,122,software?"Добавьте программу, чтобы запускать её по имени из чата Атласа.":"Отсканируйте код слева. Здесь появятся телефоны с доступом к этому компьютеру.",Soft,Card,16);
   rows.BorderStyle=BorderStyle.None;rows.DrawMode=DrawMode.OwnerDrawFixed;rows.ItemHeight=46;
   rows.DrawItem+=(s,e)=>{
    if(e.Index<0||e.Index>=rows.Items.Count)return;
-   e.Graphics.FillRectangle(Brushes.White,e.Bounds);
+   using(var fill=new SolidBrush(Card))e.Graphics.FillRectangle(fill,e.Bounds);
    e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
    using(var path=Round(Rectangle.Inflate(e.Bounds,-1,-2),13))
    using(var brush=new SolidBrush((e.State&DrawItemState.Selected)!=0?Track:Paper))e.Graphics.FillPath(brush,path);
-   TextRenderer.DrawText(e.Graphics,rows.Items[e.Index].ToString(),rows.Font,Rectangle.Inflate(e.Bounds,-15,0),Night,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+   Symbol(e.Graphics,software?"grid":"verified",15,e.Bounds.Y+14,18,Blue);
+   Caption(e.Graphics,rows.Items[e.Index].ToString(),rows.Font,new Rectangle(44,e.Bounds.Y,e.Bounds.Width-54,e.Bounds.Height),Night,false);
   };
-  Place(box,rows,22,66,422,140,"",Night,Color.White,16,true);
-  ButtonAt(box,action,software?216:311,20,software?97:133,36,software?"Убрать":"Отключить",Paper,()=>RemoveSelected(rows,software));
-  action.ForeColor=Color.FromArgb(179,55,61);
-  if(software)ButtonAt(box,add,320,20,124,36,"+  Добавить",Blue,AddApp);
+  Place(box,rows,22,66,422,140,"",Night,Card,15,false);
+  ButtonAt(box,action,software?202:292,20,software?109:152,36,software?"Убрать":"Отключить",Paper,()=>RemoveSelected(rows,software));
+  action.ForeColor=Color.FromArgb(255,157,161);
+  if(software)ButtonAt(box,add,320,20,124,36,"Добавить",Blue,AddApp);
  }
  void RemoveSelected(ListBox list,bool showingApps){
   int i=list.SelectedIndex;if(i<0)return;
@@ -209,7 +261,7 @@ partial class Atlas {
   Controls.Add(icon);
   Place(this,new Label(),103,16,310,39,"Атлас",Night,Paper,29,true);
   Place(this,new Label(),104,53,330,24,"Управление компьютером",Soft,Paper,16);
-  ButtonAt(this,network,599,23,299,48,"Выбрать сеть  ▾",Color.White,Networks);
+  ButtonAt(this,network,599,23,299,48,"Выбрать сеть",Card,Networks);
   network.ForeColor=Night;
   var left=new Pane{Bounds=new Rectangle(30,99,382,466),tint=Card};
   Controls.Add(left);
@@ -229,13 +281,18 @@ partial class Atlas {
    }
   };
   Section(false,99);Section(true,341);
-  Place(this,note,32,572,411,49,"",Soft,Paper,16);
+  Paint+=(s,e)=>Symbol(e.Graphics,"tray",32,586,21,Blue);
+  Place(this,note,61,572,384,49,"",Soft,Paper,15);
   note.AutoEllipsis=true;
   ButtonAt(this,cancelPower,448,574,206,43,"Отменить таймер",Blue,()=>{powerOwner=null;Status();});
   ButtonAt(this,stop,669,574,229,43,"Остановить ввод",Blue,()=>{controlUntil=DateTime.MinValue;Status();});
   RefreshList();Status();
   var timer=new System.Windows.Forms.Timer{Interval=500};timer.Tick+=(s,e)=>{PowerTick();Status();};
-  if(testFolder==null)Shown+=(s,e)=>{try{Init();timer.Start();}catch(Exception ex){MessageBox.Show(ex.Message);Close();}};
-  FormClosing+=(s,e)=>{timer.Dispose();if(listener!=null)listener.Stop();};
+  if(testFolder==null)SetupTray();
+  if(testFolder==null)Shown+=(s,e)=>{try{Init();timer.Start();}catch(Exception ex){MessageBox.Show(ex.Message);exiting=true;Close();}};
+  FormClosing+=(s,e)=>{
+   if(!exiting&&tray!=null&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();return;}
+   if(tray!=null){tray.Visible=false;tray.ContextMenuStrip.Dispose();tray.Dispose();}
+   timer.Dispose();if(listener!=null)listener.Stop();};
  }
 }
