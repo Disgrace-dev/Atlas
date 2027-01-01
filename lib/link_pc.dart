@@ -456,6 +456,21 @@ const pcActions = {
   'off': 'Выключить ПК',
 };
 
+void erasePadSelection(TextEditingController field) {
+  final text = field.text;
+  final sel = field.selection;
+  final end = sel.isValid ? sel.end : text.length;
+  final start = sel.isValid ? sel.start : end;
+  if (end == 0) return;
+  final from = start == end
+      ? text.substring(0, end).characters.skipLast(1).toString().length
+      : start;
+  field.value = TextEditingValue(
+    text: text.replaceRange(from, end, ''),
+    selection: TextSelection.collapsed(offset: from),
+  );
+}
+
 class TouchPad extends StatefulWidget {
   const TouchPad(
     this.peer, {
@@ -530,9 +545,9 @@ class _TouchState extends State<TouchPad> with WidgetsBindingObserver {
     final last = queue.lastOrNull;
     if (last != null &&
         last['kind'] == kind &&
-        (kind != "scroll" ||
+        (!kind.startsWith("scroll") ||
             (last["y"] as int).sign == (args["y"] as int).sign) &&
-        (kind == 'move' || kind == 'scroll')) {
+        (kind == 'move' || kind.startsWith('scroll'))) {
       for (final k in args.keys) {
         last[k] = (last[k] as int) + (args[k] as int);
       }
@@ -563,11 +578,11 @@ class _TouchState extends State<TouchPad> with WidgetsBindingObserver {
       }
       while (!closed && queue.isNotEmpty) {
         final command = queue.removeAt(0);
-        if (command['kind'] == 'scroll') {
+        if (command['kind'] == 'scroll' || command['kind'] == 'scrollX') {
           final y = command['y'] as int;
           final part = y.clamp(-600, 600);
           if (part != y) {
-            queue.insert(0, {'kind': 'scroll', 'y': y - part});
+            queue.insert(0, {'kind': command['kind'], 'y': y - part});
             command['y'] = part;
           }
         }
@@ -583,11 +598,28 @@ class _TouchState extends State<TouchPad> with WidgetsBindingObserver {
     }
   }
 
+  void submit() {
+    final value = typing.text;
+    if (closed || value.isEmpty) return;
+    pad('text', {'text': value});
+    typing.clear();
+    if (focus.hasFocus) focus.requestFocus();
+  }
+
+  void erase() {
+    if (closed) return;
+    if (typing.text.isEmpty) {
+      pad('back');
+      return;
+    }
+    erasePadSelection(typing);
+  }
+
   void gesture(String kind, Offset v) {
     if (kind == 'move') {
       pad(kind, {'x': (v.dx * 1.6).round(), 'y': (v.dy * 1.6).round()});
-    } else if (kind == 'scroll') {
-      pad(kind, {'y': v.dy.round()});
+    } else if (kind == 'scroll' || kind == 'scrollX') {
+      pad(kind, {'y': (kind == 'scroll' ? v.dy : v.dx).round()});
     } else {
       pad(kind);
     }
@@ -610,32 +642,56 @@ class _TouchState extends State<TouchPad> with WidgetsBindingObserver {
                 max(0.0, b.maxHeight - (compact ? 58 : 142)),
               );
               final entry = Container(
-                padding: const EdgeInsets.symmetric(horizontal: 17),
+                padding: const EdgeInsets.only(left: 16, right: 3),
                 decoration: BoxDecoration(
                   color: choiceTrack,
                   borderRadius: BorderRadius.circular(26),
                 ),
-                child: TextField(
-                  controller: typing,
-                  focusNode: focus,
-                  enabled: !closed,
-                  style: TextStyle(color: ink, fontSize: 16),
-                  textInputAction: TextInputAction.send,
-                  onEditingComplete: () {},
-                  onSubmitted: (value) {
-                    if (value.isNotEmpty && !closed) {
-                      pad('text', {'text': value});
-                      typing.clear();
-                    }
-                    focus.requestFocus();
-                  },
-                  decoration: InputDecoration(
-                    hintText: 'Введите текст для ПК',
-                    hintStyle: TextStyle(color: muted),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 13),
-                  ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: typing,
+                        focusNode: focus,
+                        enabled: !closed,
+                        style: TextStyle(color: ink, fontSize: 16),
+                        textInputAction: TextInputAction.send,
+                        onEditingComplete: () {},
+                        onSubmitted: (_) => submit(),
+                        decoration: InputDecoration(
+                          hintText: 'Текст для ПК',
+                          hintStyle: TextStyle(color: muted),
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: typing,
+                      builder: (_, v, child) => Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          iconTap(
+                            v.text.isEmpty ? 'Backspace на ПК' : 'Стереть',
+                            I.backspace,
+                            closed ? null : erase,
+                            color: muted,
+                          ),
+                          iconTap(
+                            'Отправить на ПК',
+                            I.send,
+                            v.text.isEmpty || closed ? null : submit,
+                            color: v.text.isNotEmpty && !closed
+                                ? blue
+                                : muted.withValues(alpha: .42),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               );
               final exit = iconTap('Закрыть', I.close, () {
@@ -720,7 +776,8 @@ class _PadSurfaceState extends State<PadSurface> {
   Offset origin = Offset.zero, previous = Offset.zero;
   Duration start = Duration.zero;
   bool multi = false, moved = false;
-  double wheel = 0;
+  Offset wheel = Offset.zero;
+  bool? horizontal;
   void flushTap() {
     if (pending?.isActive == true) {
       pending!.cancel();
@@ -744,11 +801,13 @@ class _PadSurfaceState extends State<PadSurface> {
         moved = false;
         origin = e.localPosition;
         start = e.timeStamp;
-        wheel = 0;
+        wheel = Offset.zero;
+        horizontal = null;
         widget.point.value = origin;
       } else {
         multi = true;
-        wheel = 0;
+        wheel = Offset.zero;
+        horizontal = null;
         pending?.cancel();
         widget.point.value = null;
       }
@@ -759,11 +818,21 @@ class _PadSurfaceState extends State<PadSurface> {
       fingers[e.pointer] = e.localPosition;
       if (multi) {
         if (fingers.length != 2) return;
-        wheel += (e.localPosition.dy - last.dy) / 2;
-        final steps = wheel ~/ 11;
+        wheel += (e.localPosition - last) / 2;
+        if (horizontal == null) {
+          if (max(wheel.dx.abs(), wheel.dy.abs()) < 11) return;
+          horizontal = wheel.dx.abs() > wheel.dy.abs();
+        }
+        final across = horizontal!;
+        final distance = across ? wheel.dx : wheel.dy;
+        final steps = distance ~/ 11;
         if (steps != 0) {
-          wheel -= steps * 11;
-          widget.onAction('scroll', Offset(0, -120.0 * steps));
+          final rest = distance - steps * 11;
+          wheel = across ? Offset(rest, 0) : Offset(0, rest);
+          widget.onAction(
+            across ? 'scrollX' : 'scroll',
+            across ? Offset(120.0 * steps, 0) : Offset(0, 120.0 * steps),
+          );
         }
         return;
       }

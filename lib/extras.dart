@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.10.0';
+const currentVersion = '5.11.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -710,15 +710,15 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.touchpad,
-                'Тачпад и ввод текста собраны в одной панели. Время сеанса не ограничено.',
+                'Изменено направление вертикальной прокрутки. Два пальца влево или вправо прокручивают окно по горизонтали.',
               ),
               (
                 I.grid,
-                'Обновите AtlasLink. Сопряжение по одноразовому QR-коду теперь проходит без второго подтверждения.',
+                'В поле ввода пульта появились кнопки стирания и отправки текста.',
               ),
               (
                 I.waveform,
-                'Обновлены окно и меню трея AtlasLink. Исправлена прокрутка двумя пальцами.',
+                'В AtlasLink можно включить запуск в трее при входе в Windows.',
               ),
             ])
               Padding(

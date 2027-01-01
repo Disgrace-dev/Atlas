@@ -214,7 +214,7 @@ partial class Atlas : Form {
   public int type,pad,x,y,wheel;public uint flags,time; public UIntPtr extra;
  }
  [DllImport("user32.dll",EntryPoint="SendInput",SetLastError=true)]static extern uint SendMouse(uint count,MouseInput[] inputs,int size);
- static MouseInput Wheel(Map req){return new MouseInput{flags=0x0800,wheel=Delta(req,"y")};}
+ static MouseInput Wheel(Map req){return new MouseInput{flags=Field(req,"kind")=="scrollX"?0x1000u:0x0800u,wheel=Delta(req,"y")};}
  static void MouseAction(Map req){
   switch(Field(req,"kind")){
    case "move":mouse_event(1,Delta(req,"x"),Delta(req,"y"),0,UIntPtr.Zero);break;
@@ -222,7 +222,7 @@ partial class Atlas : Form {
     uint flag=Field(req,"kind")=="left"?2u:8u;
     mouse_event(flag,0,0,0,UIntPtr.Zero);mouse_event(flag*2,0,0,0,UIntPtr.Zero);break;
    case "ping":break;
-   case "scroll":
+   case "scroll":case "scrollX":
     if(SendMouse(1,new[]{Wheel(req)},Marshal.SizeOf(typeof(MouseInput)))!=1)throw new IOException();
     break;
    case "enter":case "back":
@@ -241,6 +241,6 @@ partial class Atlas : Form {
    if(!Local(IPAddress.Parse("192.168.10.1"))||Local(IPAddress.Parse("8.8.8.8"))||Marshal.SizeOf(typeof(Input))!=40||CleanName("a/b:c")!="abc") Environment.Exit(1);
    return;
   }
-  Library();Application.EnableVisualStyles();Application.Run(new Atlas());
+  Library();Application.EnableVisualStyles();Application.Run(new Atlas(null,args.Contains("--tray")));
  }
 }

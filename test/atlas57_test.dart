@@ -158,7 +158,7 @@ void main() {
       await wait();
       t.view.physicalSize = const Size(390, 520);
       await wait();
-      await shot('pad510');
+      await shot('pad511');
       t.view.physicalSize = const Size(390, 844);
       await t.pumpWidget(const SizedBox());
     },

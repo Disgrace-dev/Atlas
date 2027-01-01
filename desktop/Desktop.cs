@@ -50,7 +50,7 @@ partial class Atlas {
  NotifyIcon tray;
  bool exiting;
  void RestoreWindow(){
-  Show();WindowState=FormWindowState.Normal;Activate();
+  if(backgroundLaunch){Opacity=1;ShowInTaskbar=true;backgroundLaunch=false;}Show();WindowState=FormWindowState.Normal;Activate();
  }
  class MenuSkin:ToolStripProfessionalRenderer{
   public MenuSkin(){RoundedEdges=false;}
@@ -299,7 +299,32 @@ partial class Atlas {
   ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);
  }
  void DismissInvite(){until=DateTime.MinValue;Status();}
- Atlas(string testFolder=null){
+ bool backgroundLaunch;
+ readonly Chip startup=new Chip();
+ const string RunPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
+ static string StartupCommand(string file){return "\""+file+"\" --tray";}
+ static bool StartupEnabled(){
+  using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunPath))
+   return key!=null&&String.Equals(key.GetValue("AtlasLink") as string,StartupCommand(Application.ExecutablePath),StringComparison.OrdinalIgnoreCase);
+ }
+ void ShowStartup(bool enabled){
+  startup.glyph=enabled?"verified":"power";
+  startup.fill=enabled?Track:Card;
+  startup.ForeColor=enabled?Blue:Soft;
+  startup.AccessibleName="Автозапуск "+(enabled?"включён":"выключен");
+  tips.SetToolTip(startup,enabled?"Отключить запуск при входе в Windows":"Запускать в трее при входе в Windows");
+  startup.Invalidate();
+ }
+ void ToggleStartup(){
+  bool enabled=StartupEnabled();
+  using(var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunPath)){
+   if(enabled)key.DeleteValue("AtlasLink",false);
+   else key.SetValue("AtlasLink",StartupCommand(Application.ExecutablePath),Microsoft.Win32.RegistryValueKind.String);
+  }
+  ShowStartup(StartupEnabled());
+ }
+ Atlas(string testFolder=null,bool startInTray=false){
+  if(startInTray){backgroundLaunch=true;Opacity=0;ShowInTaskbar=false;}
   if(testFolder!=null)folder=testFolder;
   Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
   Text="AtlasLink";BackColor=Paper;ForeColor=Night;
@@ -311,8 +336,10 @@ partial class Atlas {
    using(var source=Image.FromStream(stream))icon.Image=new Bitmap(source);
   Controls.Add(icon);
   var brand=new Label();
-  Place(this,brand,81,18,240,54,"AtlasLink",Night,Paper,25,true);
+  Place(this,brand,81,18,171,54,"AtlasLink",Night,Paper,25,true);
   MouseDown+=DragWindow;brand.MouseDown+=DragWindow;icon.MouseDown+=DragWindow;
+  ButtonAt(this,startup,255,23,162,44,"Автозапуск",Card,ToggleStartup);
+  ShowStartup(testFolder==null&&StartupEnabled());
   ButtonAt(this,network,431,23,287,44,"Выбрать сеть",Card,Networks);
   var minimize=new Chip();var close=new Chip();
   ButtonAt(this,minimize,740,24,42,42,"",Card,()=>WindowState=FormWindowState.Minimized);
@@ -337,9 +364,9 @@ partial class Atlas {
   KeyPreview=true;KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)DismissInvite();};
   Resize+=(s,e)=>{if(WindowState==FormWindowState.Minimized)DismissInvite();};
   RefreshList();Status();
-  var timer=new System.Windows.Forms.Timer{Interval=500};timer.Tick+=(s,e)=>{PowerTick();Status();};
+  var timer=new System.Windows.Forms.Timer{Interval=500};var retryNetwork=DateTime.UtcNow.AddSeconds(12);timer.Tick+=(s,e)=>{PowerTick();Status();if(selected==null&&DateTime.UtcNow>=retryNetwork){retryNetwork=DateTime.UtcNow.AddSeconds(12);FindNetworks();}};
   if(testFolder==null)SetupTray();
-  if(testFolder==null)Shown+=(s,e)=>{try{Init();timer.Start();}catch(Exception ex){MessageBox.Show(ex.Message);exiting=true;Close();}};
+  if(testFolder==null)Shown+=(s,e)=>{try{Init();timer.Start();if(startInTray)Hide();}catch(Exception ex){MessageBox.Show(ex.Message);exiting=true;Close();}};
   FormClosing+=(s,e)=>{
    if(!exiting&&tray!=null&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;DismissInvite();Hide();return;}
    if(tray!=null){tray.Visible=false;tray.ContextMenuStrip.Dispose();tray.Dispose();}

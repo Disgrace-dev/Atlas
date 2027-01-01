@@ -57,6 +57,10 @@ partial class Atlas{
    using(var img=new System.Drawing.Bitmap(50,50))using(var g=System.Drawing.Graphics.FromImage(img)){
     foreach(var keyName in symbols.Keys)Symbol(g,keyName,10,10,19,System.Drawing.Color.Blue);
    }
+   if(StartupCommand(@"C:\My Apps\AtlasLink.exe")!="\"C:\\My Apps\\AtlasLink.exe\" --tray")throw new Exception("Startup command");
+   a.ShowStartup(true);
+   if(a.startup.glyph!="verified")throw new Exception("Startup state");
+   a.ShowStartup(false);
    a.ShowInTaskbar=false;a.Opacity=0;a.Show();System.Windows.Forms.Application.DoEvents();
    a.network.Text="Сеть    192.168.10.2";
    a.selected=IPAddress.Parse("192.168.10.2");
@@ -106,7 +110,7 @@ partial class Atlas{
    req["op"]="control";check(true);a.EndChannel(channel);
    req["op"]="pointer";check(false);
    foreach(int y in new[]{-120,120}){
-    req["y"]=y;var wheel=Wheel(req);
+    req["kind"]="scrollX";req["y"]=y;var horizontal=Wheel(req);if(horizontal.flags!=4096||horizontal.wheel!=y)throw new Exception("Horizontal scroll");req["kind"]="scroll";var wheel=Wheel(req);
     if(wheel.flags!=2048||wheel.wheel!=y||System.Runtime.InteropServices.Marshal.SizeOf(wheel)!=40)throw new Exception("Wheel input");
    }
    req["op"]="control";check(true);

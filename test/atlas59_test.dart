@@ -19,6 +19,15 @@ class UnstructuredDesign extends ai.Router {
 }
 
 void main() {
+  test('Pad backspace deletes selected text or one complete character', () {
+    final field = TextEditingController(text: 'Тест👨‍👧');
+    erasePadSelection(field);
+    expect(field.text, 'Тест');
+    field.selection = const TextSelection(baseOffset: 1, extentOffset: 3);
+    erasePadSelection(field);
+    expect(field.text, 'Тт');
+    field.dispose();
+  });
   testWidgets(
     'Studio accepts dictation and previews winter when model JSON is broken',
     (t) async {
@@ -125,6 +134,7 @@ void main() {
           onAction: (k, v) {
             actions.add(k);
             if (k == "scroll") scroll.add(v.dy);
+            if (k == "scrollX") scroll.add(v.dx);
           },
         ),
       ),
@@ -148,8 +158,22 @@ void main() {
     await first.up();
     await t.pump(const Duration(milliseconds: 300));
     expect(actions.toSet(), {'scroll'});
-    expect(scroll.first, -120);
-    expect(scroll.last, 120);
+    expect(scroll.first, 120);
+    expect(scroll.last, -120);
+    actions.clear();
+    scroll.clear();
+    final a = await t.startGesture(const Offset(140, 90), pointer: 14);
+    final b = await t.startGesture(const Offset(170, 90), pointer: 15);
+    for (final x in [20.0, -22.0]) {
+      await a.moveBy(Offset(x, 2));
+      await b.moveBy(Offset(x, 1));
+    }
+    await a.up();
+    await b.up();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(actions.toSet(), {'scrollX'});
+    expect(scroll.first, 120);
+    expect(scroll.last, -120);
     actions.clear();
     await t.drag(pad, const Offset(90, 0));
     await t.pump(const Duration(milliseconds: 300));

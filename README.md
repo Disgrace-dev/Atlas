@@ -2,12 +2,12 @@
 
 <img src="docs/atlas-header.svg" alt="Атлас — голосовой помощник для Android" width="100%">
 
-**Для телефона и компьютера · [Что нового в 5.10.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.10.0)**
+**Для телефона и компьютера · [Что нового в 5.11.0](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.11.0)**
 
-<a href="https://github.com/Disgrace-dev/Atlas/releases/download/v5.10.0/Atlas-5.10.0.apk"><img src="docs/android.svg" alt="Скачать APK для Android 7 и новее" width="39%"></a> &nbsp;
-<a href="https://github.com/Disgrace-dev/Atlas/releases/download/v5.10.0/AtlasLink.exe"><img src="docs/windows.svg" alt="Скачать AtlasLink для Windows 10 и 11 x64" width="39%"></a>
+<a href="https://github.com/Disgrace-dev/Atlas/releases/download/v5.11.0/Atlas-5.11.0.apk"><img src="docs/android.svg" alt="Скачать APK для Android 7 и новее" width="39%"></a> &nbsp;
+<a href="https://github.com/Disgrace-dev/Atlas/releases/download/v5.11.0/AtlasLink.exe"><img src="docs/windows.svg" alt="Скачать AtlasLink для Windows 10 и 11 x64" width="39%"></a>
 
-[Первый запуск](#первый-запуск) · [Подключить ПК](#телефон-как-пульт) · [Руководство](docs/guide.md) · [Все версии](CHANGELOG.md)
+[Сайт Атласа](https://disgrace-dev.github.io/Atlas/) · [Первый запуск](#первый-запуск) · [Подключить ПК](#телефон-как-пульт) · [Руководство](docs/guide.md) · [Все версии](CHANGELOG.md)
 
 </div>
 
@@ -23,7 +23,7 @@
 
 ## Первый запуск
 
-1. Установите [Атлас для Android](https://github.com/Disgrace-dev/Atlas/releases/download/v5.10.0/Atlas-5.10.0.apk). Контрольные суммы обеих сборок есть [в выпуске](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.10.0).
+1. Установите [Атлас для Android](https://github.com/Disgrace-dev/Atlas/releases/download/v5.11.0/Atlas-5.11.0.apk). Контрольные суммы обеих сборок есть [в выпуске](https://github.com/Disgrace-dev/Atlas/releases/tag/v5.11.0).
 2. Выберите **Настроить → Подключить OpenRouter** и добавьте [ключ](https://openrouter.ai/keys). Позже его можно сменить в **Настройки → Ключи OpenRouter**.
 3. Коснитесь сферы для диктовки или напишите сообщение. Для вызова поверх других приложений выберите Атлас цифровым помощником по умолчанию в Android.
 
@@ -41,11 +41,12 @@
 
 ## Телефон как пульт
 
-<img src="docs/screens/AtlasLink510.png" width="66%" alt="AtlasLink с подключённым телефоном и программами"> <img src="docs/screens/Pad510.png" width="32%" alt="Тачпад и ввод текста">
+<img src="docs/screens/AtlasLink511.png" width="66%" alt="AtlasLink с подключённым телефоном и программами"> <img src="docs/screens/Pad511.png" width="32%" alt="Тачпад и ввод текста">
 
-1. Запустите [AtlasLink](https://github.com/Disgrace-dev/Atlas/releases/download/v5.10.0/AtlasLink.exe) в домашней сети. Оба устройства должны быть в одной сети.
+1. Запустите [AtlasLink](https://github.com/Disgrace-dev/Atlas/releases/download/v5.11.0/AtlasLink.exe) в домашней сети. Оба устройства должны быть в одной сети.
 2. Нажмите значок QR-кода рядом с **Телефоны**. Сканируйте камерой телефона и выберите **Перейти в Атлас**. Встроенный сканер доступен через **☰ → Устройства**.
-3. Откройте **Тачпад и клавиатура**. Коснитесь один раз для левого клика, дважды для правого. Прокручивайте двумя пальцами и вводите текст в поле под тачпадом.
+3. Откройте **Тачпад и клавиатура**. Коснитесь один раз для левого клика, дважды для правого. Прокручивайте двумя пальцами по вертикали или горизонтали. Введите текст в поле под тачпадом и нажмите отправку.
+4. Чтобы AtlasLink запускался в трее при входе в Windows, нажмите **Автозапуск** рядом с выбором сети.
 
 > Не показывайте QR-код посторонним. Он даёт доступ к управлению компьютером без дополнительного запроса на ПК. Он одноразовый и действует 90 секунд.
 
