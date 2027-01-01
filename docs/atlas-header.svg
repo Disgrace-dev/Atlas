@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="370" viewBox="0 0 1280 370" role="img" aria-label="Атлас. Голосовой помощник для Android">
+<defs>
+<linearGradient id="night" x2="1" y2=".5"><stop stop-color="#081322"/><stop offset="1" stop-color="#102849"/></linearGradient>
+<radialGradient id="aura"><stop stop-color="#3073ef" stop-opacity=".85"/><stop offset="1" stop-color="#153367" stop-opacity="0"/></radialGradient>
+<radialGradient id="glass" cx=".28" cy=".2" r=".88"><stop stop-color="#f6feff"/><stop offset=".18" stop-color="#85ddff"/><stop offset=".55" stop-color="#337efb"/><stop offset=".82" stop-color="#123bba"/><stop offset="1" stop-color="#69beff"/></radialGradient>
+<linearGradient id="line" x2=".95" y2=".08"><stop stop-color="#8ccfff" stop-opacity="0"/><stop offset=".43" stop-color="#9adfff"/><stop offset=".6" stop-color="white"/><stop offset="1" stop-color="#7ebcff" stop-opacity=".15"/></linearGradient>
+<clipPath id="frame"><rect width="1280" height="370" rx="38"/></clipPath>
+<clipPath id="sphere"><circle cx="970" cy="185" r="118"/></clipPath>
+</defs>
+<g clip-path="url(#frame)">
+<rect width="1280" height="370" fill="url(#night)"/>
+<circle cx="969" cy="182" r="390" fill="url(#aura)"/>
+<circle cx="970" cy="185" r="154" fill="none" stroke="#aad9ff" stroke-opacity=".13"/>
+<circle cx="970" cy="185" r="205" fill="none" stroke="#aad9ff" stroke-opacity=".13"/>
+<circle cx="970" cy="185" r="269" fill="none" stroke="#aad9ff" stroke-opacity=".13"/>
+<circle cx="970" cy="185" r="342" fill="none" stroke="#aad9ff" stroke-opacity=".13"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif">
+<text x="74" y="83" font-size="21" font-weight="600" letter-spacing="4" fill="#86c8ff">ANDROID   +   WINDOWS</text>
+<text x="66" y="220" font-size="133" font-weight="700" letter-spacing="-6" fill="#f3f8ff">Атлас</text>
+<text x="75" y="293" font-size="33" letter-spacing="-.6" fill="#c1d9f6">Голосовой помощник для Android</text></g>
+<circle cx="970" cy="185" r="118" fill="url(#glass)" stroke="#bce6ff"/>
+<g clip-path="url(#sphere)">
+<path d="M804 119Q916 249 985 133T1124 100V235Q1070 137 980 249T804 264Z" fill="#162cc7" opacity=".42"/>
+<path d="M832 129 C926 417 979 -103 1103 161" fill="none" stroke="url(#line)" stroke-width="3" opacity="0.93"/>
+<path d="M832 131 C926 414 979 -99 1103 164" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.91"/>
+<path d="M832 133 C926 411 979 -95 1103 167" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.89"/>
+<path d="M832 135 C926 408 979 -91 1103 170" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.88"/>
+<path d="M832 137 C926 405 979 -87 1103 173" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.86"/>
+<path d="M832 139 C926 402 979 -83 1103 176" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.84"/>
+<path d="M832 141 C926 399 979 -79 1103 179" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.82"/>
+<path d="M832 143 C926 396 979 -75 1103 182" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.80"/>
+<path d="M832 145 C926 393 979 -71 1103 185" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.79"/>
+<path d="M832 147 C926 390 979 -67 1103 188" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.77"/>
+<path d="M832 149 C926 387 979 -63 1103 191" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.75"/>
+<path d="M832 151 C926 384 979 -59 1103 194" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.73"/>
+<path d="M832 153 C926 381 979 -55 1103 197" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.71"/>
+<path d="M832 155 C926 378 979 -51 1103 200" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.70"/>
+<path d="M832 157 C926 375 979 -47 1103 203" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.68"/>
+<path d="M832 159 C926 372 979 -43 1103 206" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.66"/>
+<path d="M832 161 C926 369 979 -39 1103 209" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.64"/>
+<path d="M832 163 C926 366 979 -35 1103 212" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.62"/>
+<path d="M832 165 C926 363 979 -31 1103 215" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.61"/>
+<path d="M832 167 C926 360 979 -27 1103 218" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.59"/>
+<path d="M832 169 C926 357 979 -23 1103 221" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.57"/>
+<path d="M832 171 C926 354 979 -19 1103 224" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.55"/>
+<path d="M832 173 C926 351 979 -15 1103 227" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.53"/>
+<path d="M832 175 C926 348 979 -11 1103 230" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.52"/>
+<path d="M832 177 C926 345 979 -7 1103 233" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.50"/>
+<path d="M832 179 C926 342 979 -3 1103 236" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.48"/>
+<path d="M832 181 C926 339 979 1 1103 239" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.46"/>
+<path d="M832 183 C926 336 979 5 1103 242" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.44"/>
+<path d="M832 185 C926 333 979 9 1103 245" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.43"/>
+<path d="M832 187 C926 330 979 13 1103 248" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.41"/>
+<path d="M832 189 C926 327 979 17 1103 251" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.39"/>
+<path d="M832 191 C926 324 979 21 1103 254" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.37"/>
+<path d="M832 193 C926 321 979 25 1103 257" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.35"/>
+<path d="M832 195 C926 318 979 29 1103 260" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.34"/>
+<path d="M832 197 C926 315 979 33 1103 263" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.32"/>
+<path d="M832 199 C926 312 979 37 1103 266" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.30"/>
+<path d="M832 201 C926 309 979 41 1103 269" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.28"/>
+<path d="M832 203 C926 306 979 45 1103 272" fill="none" stroke="url(#line)" stroke-width="1.75" opacity="0.26"/>
+</g>
+<path d="M1085 37 Q1087 62 1110 64 Q1087 66 1085 91 Q1083 66 1060 64 Q1083 62 1085 37" fill="white"/>
+<circle cx="812" cy="140" r="4" fill="#bde6ff"/><circle cx="1145" cy="292" r="5" fill="#bde6ff"/><circle cx="749" cy="281" r="2" fill="#bde6ff"/><circle cx="1203" cy="47" r="3" fill="#bde6ff"/><circle cx="943" cy="32" r="2" fill="#bde6ff"/><circle cx="690" cy="105" r="2" fill="#bde6ff"/><circle cx="1047" cy="318" r="3" fill="#bde6ff"/>
+</g></svg>

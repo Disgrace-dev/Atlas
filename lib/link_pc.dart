@@ -23,8 +23,6 @@ class AtlasPeer {
 
   Future<void> save() =>
       vault.write(key: 'atlas.link', value: jsonEncode([host, pin, token]));
-  String get check =>
-      sha256.convert(utf8.encode(token)).toString().substring(0, 8);
   Future<io.SecureSocket> connect() async {
     if (!privateHost(host) ||
         !RegExp(r'^(?:[0-9a-f]{24}|[0-9a-f]{64})$').hasMatch(pin)) {
@@ -75,7 +73,7 @@ String linkError(Object e) => e is PlatformException && e.code == "file"
     ? "Проверьте доступ и размер файла до 12 МБ"
     : e is String
     ? e
-    : 'Нет связи. Проверьте адрес, отпечаток и открыто ли окно Атласа на ПК.';
+    : 'Нет связи. Проверьте адрес, отпечаток и запущен ли AtlasLink.';
 String newToken() {
   final rng = Random.secure();
   return List.generate(
@@ -85,7 +83,9 @@ String newToken() {
 }
 
 ({String host, String pin, String challenge})? linkPayload(String text) {
-  final parts = text.split(':');
+  const prefix = 'https://disgrace-dev.github.io/Atlas/pair/#';
+  final parts = (text.startsWith(prefix) ? text.substring(prefix.length) : text)
+      .split(':');
   if (parts.length != 5 ||
       parts[0] != 'atlas-link' ||
       parts[1] != '1' ||
@@ -98,7 +98,8 @@ String newToken() {
 }
 
 class LinkSheet extends StatefulWidget {
-  const LinkSheet({super.key});
+  const LinkSheet({super.key, this.invitation});
+  final String? invitation;
   @override
   State<LinkSheet> createState() => _LinkSheetState();
 }
@@ -116,7 +117,9 @@ class _LinkSheetState extends State<LinkSheet> with WidgetsBindingObserver {
     go(() async {
       peer = await AtlasPeer.load();
       if (!mounted) return;
-      if (peer == null) {
+      if (widget.invitation != null) {
+        await pair(widget.invitation!);
+      } else if (peer == null) {
         await begin();
       } else {
         await refresh();
@@ -193,7 +196,7 @@ class _LinkSheetState extends State<LinkSheet> with WidgetsBindingObserver {
       code.pin,
       peer?.pin == code.pin ? peer!.token : newToken(),
     );
-    setState(() => status = 'Сверьте код на ПК   ${p.check}');
+    setState(() => status = 'Подключаюсь…');
     final name = await phone.invokeMethod<String>('linkName') ?? 'Android';
     if (!mounted) return;
     await p.call('pair', {'name': name, 'challenge': code.challenge});
@@ -221,7 +224,8 @@ class _LinkSheetState extends State<LinkSheet> with WidgetsBindingObserver {
   }
 
   Future<void> refresh() async {
-    info = await peer!.call('info');
+    final name = await phone.invokeMethod<String>('linkName');
+    info = await peer!.call('info', {'name': ?name});
   }
 
   Future<bool> yes(
@@ -453,241 +457,250 @@ const pcActions = {
 };
 
 class TouchPad extends StatefulWidget {
-  const TouchPad(this.peer, {super.key, this.name = 'Компьютер'});
+  const TouchPad(
+    this.peer, {
+    super.key,
+    this.name = 'Компьютер',
+    this.live = false,
+  });
+  final bool live;
   final String name;
   final AtlasPeer peer;
   @override
   State<TouchPad> createState() => _TouchState();
 }
 
-class _TouchState extends State<TouchPad> {
-  final typing = TextEditingController();
+class _TouchState extends State<TouchPad> with WidgetsBindingObserver {
+  final typing = TextEditingController(), focus = FocusNode();
+  final point = ValueNotifier<Offset?>(null);
+  final queue = <Json>[];
   io.SecureSocket? socket;
   StreamIterator<String>? replies;
-  bool sending = false;
-  Offset delta = Offset.zero;
-  final queue = <Json>[];
+  Timer? pulse;
+  bool closed = false, sending = false;
   String error = '';
-  void close() {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.live) pad('ping');
+  }
+
+  void stop() {
+    closed = true;
+    queue.clear();
+    pulse?.cancel();
     socket?.destroy();
     socket = null;
-    replies = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (!closed && mounted) {
+        stop();
+        if (ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
+      }
+    }
   }
 
   @override
   void dispose() {
-    close();
-    timer.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    stop();
     point.dispose();
-    remaining.dispose();
     focus.dispose();
     typing.dispose();
     super.dispose();
   }
 
+  Future<void> exchange(Json request) async {
+    final s = socket!;
+    s.writeln(jsonEncode({'token': widget.peer.token, ...request}));
+    await s.flush();
+    if (!await replies!.moveNext().timeout(const Duration(seconds: 5)) ||
+        jsonDecode(replies!.current)['ok'] != true) {
+      throw 'Сеанс прерван';
+    }
+  }
+
   Future<void> pad(String kind, [Json args = const {}]) async {
-    if (kind != 'move' && queue.length < 30) queue.add({'kind': kind, ...args});
+    if (closed) return;
+    final last = queue.lastOrNull;
+    if (last != null &&
+        last['kind'] == kind &&
+        (kind != "scroll" ||
+            (last["y"] as int).sign == (args["y"] as int).sign) &&
+        (kind == 'move' || kind == 'scroll')) {
+      for (final k in args.keys) {
+        last[k] = (last[k] as int) + (args[k] as int);
+      }
+    } else {
+      queue.add({'kind': kind, ...args});
+    }
     if (sending) return;
     sending = true;
     try {
-      while (mounted && (delta != Offset.zero || queue.isNotEmpty)) {
-        final v = delta;
-        delta = Offset.zero;
-        final next = v == Offset.zero
-            ? queue.removeAt(0)
-            : {'kind': 'move', 'x': v.dx.round(), 'y': v.dy.round()};
-        if (socket == null) {
-          final s = await widget.peer.connect();
-          if (!mounted) {
-            s.destroy();
-            return;
-          }
-          socket = s;
-          replies = StreamIterator(
-            s
-                .cast<List<int>>()
-                .transform(utf8.decoder)
-                .transform(const LineSplitter()),
-          );
+      if (socket == null) {
+        final s = await widget.peer.connect();
+        if (closed) {
+          s.destroy();
+          return;
         }
-        socket!.writeln(
-          jsonEncode({'op': 'pointer', 'token': widget.peer.token, ...next}),
+        socket = s;
+        replies = StreamIterator(
+          s
+              .cast<List<int>>()
+              .transform(utf8.decoder)
+              .transform(const LineSplitter()),
         );
-        await socket!.flush();
-        if (!await replies!.moveNext().timeout(const Duration(seconds: 3)) ||
-            jsonDecode(replies!.current)['ok'] != true) {
-          throw 'Сеанс прерван. Вернитесь и откройте тачпад заново.';
-        }
-        if (error != '' && mounted) setState(() => error = '');
+        await exchange({'op': 'control', 'stream': 'pad'});
+        if (closed) return;
+        pulse = Timer.periodic(const Duration(seconds: 8), (_) {
+          if (!sending) pad('ping');
+        });
       }
-    } catch (e) {
-      close();
-      queue.clear();
-      delta = Offset.zero;
-      if (mounted) setState(() => error = linkError(e));
+      while (!closed && queue.isNotEmpty) {
+        final command = queue.removeAt(0);
+        if (command['kind'] == 'scroll') {
+          final y = command['y'] as int;
+          final part = y.clamp(-600, 600);
+          if (part != y) {
+            queue.insert(0, {'kind': 'scroll', 'y': y - part});
+            command['y'] = part;
+          }
+        }
+        await exchange({'op': 'pointer', ...command});
+      }
+    } catch (_) {
+      if (!closed && mounted) {
+        stop();
+        setState(() => error = 'Сеанс завершён. Откройте пульт заново.');
+      }
     } finally {
       sending = false;
     }
   }
 
-  final point = ValueNotifier<Offset?>(null);
-  final remaining = ValueNotifier(300);
-  final ends = DateTime.now().add(const Duration(minutes: 5));
-  late final Timer timer;
-
-  bool keyboard = false;
-  final focus = FocusNode();
-  @override
-  void initState() {
-    super.initState();
-    timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      remaining.value = max(
-        0,
-        (ends.difference(DateTime.now()).inMilliseconds / 1000).ceil(),
-      );
-      if (remaining.value == 0) {
-        timer.cancel();
-        close();
-        Navigator.maybePop(context);
-      }
-    });
-  }
-
-  void submit() {
-    final text = typing.text;
-    if (text.isEmpty) return;
-    pad('text', {'text': text});
-    typing.clear();
-    focus.requestFocus();
+  void gesture(String kind, Offset v) {
+    if (kind == 'move') {
+      pad(kind, {'x': (v.dx * 1.6).round(), 'y': (v.dy * 1.6).round()});
+    } else if (kind == 'scroll') {
+      pad(kind, {'y': v.dy.round()});
+    } else {
+      pad(kind);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: paper,
-    body: SafeArea(
-      child: LayoutBuilder(
-        builder: (c, b) {
-          final tight = b.maxHeight < 205;
-          final bar = Row(
-            children: [
-              iconTap(
-                'Закрыть',
-                I.close,
-                () => Navigator.pop(context),
-                color: ink,
-                circle: true,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: keyboard
-                    ? TextField(
-                        controller: typing,
-                        focusNode: focus,
-                        autofocus: true,
-                        onSubmitted: (_) => submit(),
-                        textInputAction: TextInputAction.send,
-                        style: TextStyle(color: ink),
-                        decoration: InputDecoration(
-                          hintText: 'Текст для ПК',
-                          hintStyle: TextStyle(color: muted),
-                          border: InputBorder.none,
-                        ),
-                      )
-                    : Text(
-                        widget.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: ink,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-              ),
-              if (keyboard) ...[
-                iconTap('Отправить', I.arrow_up, submit, color: blue),
-                iconTap('Стереть', I.backspace, () => pad('back'), color: ink),
-                iconTap('Ввод', I.enter, () => pad('enter'), color: ink),
-              ] else
-                ValueListenableBuilder<int>(
-                  valueListenable: remaining,
-                  builder: (_, n, child) => Text(
-                    '${n ~/ 60}:${(n % 60).toString().padLeft(2, '0')}',
-                    style: TextStyle(color: muted),
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SheetPanel(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+          child: LayoutBuilder(
+            builder: (c, b) {
+              final compact = b.maxHeight < 238;
+              final width = min(510.0, b.maxWidth);
+              final height = min(
+                width * 9 / 16,
+                max(0.0, b.maxHeight - (compact ? 58 : 142)),
+              );
+              final entry = Container(
+                padding: const EdgeInsets.symmetric(horizontal: 17),
+                decoration: BoxDecoration(
+                  color: choiceTrack,
+                  borderRadius: BorderRadius.circular(26),
+                ),
+                child: TextField(
+                  controller: typing,
+                  focusNode: focus,
+                  enabled: !closed,
+                  style: TextStyle(color: ink, fontSize: 16),
+                  textInputAction: TextInputAction.send,
+                  onEditingComplete: () {},
+                  onSubmitted: (value) {
+                    if (value.isNotEmpty && !closed) {
+                      pad('text', {'text': value});
+                      typing.clear();
+                    }
+                    focus.requestFocus();
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Введите текст для ПК',
+                    hintStyle: TextStyle(color: muted),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 13),
                   ),
                 ),
-              const SizedBox(width: 8),
-              iconTap(
-                'Клавиатура',
-                I.keyboard,
-                () {
-                  setState(() => keyboard = !keyboard);
-                  if (!keyboard) {
-                    focus.unfocus();
-                  } else {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && keyboard) focus.requestFocus();
-                    });
-                  }
-                },
-                color: keyboard ? blue : ink,
-                circle: true,
-              ),
-            ],
-          );
-          return Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: tight ? 0 : 7,
-            ),
-            child: Column(
-              children: [
-                SizedBox(height: min(50.0, b.maxHeight), child: bar),
-                if (!tight) const SizedBox(height: 7),
-                Expanded(
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(26),
-                        child: ColoredBox(
-                          color: choiceTrack,
-                          child: PadSurface(
-                            onAction: (kind, offset) {
-                              if (kind == 'move') {
-                                delta += offset * 1.6;
-                                pad(kind);
-                              } else if (kind == 'scroll') {
-                                pad(kind, {'y': offset.dy.round()});
-                              } else {
-                                pad(kind);
-                              }
-                            },
-                            point: point,
+              );
+              final exit = iconTap('Закрыть', I.close, () {
+                stop();
+                Navigator.pop(context);
+              }, color: muted);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!compact)
+                    Row(
+                      children: [
+                        const SizedBox(width: 4),
+                        MotionIcon(I.touchpad, color: blue, size: 23),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            widget.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
+                        exit,
+                      ],
+                    ),
+                  if (height > 42)
+                    SizedBox(
+                      width: width,
+                      height: height,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: ColoredBox(
+                          color: choiceTrack,
+                          child: PadSurface(point: point, onAction: gesture),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-                if (!tight)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      error.isEmpty
-                          ? 'Касание — ЛКМ     ·     Двойное — ПКМ     ·     Два пальца — прокрутка'
-                          : error,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: error.isEmpty ? muted : ink,
+                  if (!compact)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          error.isEmpty
+                              ? 'Касание — ЛКМ   ·   Двойное — ПКМ   ·   Два пальца — прокрутка'
+                              : error,
+                          style: TextStyle(color: muted, fontSize: 13),
+                        ),
                       ),
                     ),
+                  Row(
+                    children: [
+                      Expanded(child: entry),
+                      if (compact) exit,
+                    ],
                   ),
-              ],
-            ),
-          );
-        },
+                ],
+              );
+            },
+          ),
+        ),
       ),
     ),
   );
@@ -702,7 +715,7 @@ class PadSurface extends StatefulWidget {
 }
 
 class _PadSurfaceState extends State<PadSurface> {
-  final fingers = <int>{};
+  final fingers = <int, Offset>{};
   Timer? pending;
   Offset origin = Offset.zero, previous = Offset.zero;
   Duration start = Duration.zero;
@@ -725,7 +738,7 @@ class _PadSurfaceState extends State<PadSurface> {
   Widget build(BuildContext context) => Listener(
     behavior: HitTestBehavior.opaque,
     onPointerDown: (e) {
-      fingers.add(e.pointer);
+      fingers[e.pointer] = e.localPosition;
       if (fingers.length == 1) {
         multi = false;
         moved = false;
@@ -735,17 +748,21 @@ class _PadSurfaceState extends State<PadSurface> {
         widget.point.value = origin;
       } else {
         multi = true;
+        wheel = 0;
+        pending?.cancel();
         widget.point.value = null;
       }
     },
     onPointerMove: (e) {
-      if (!fingers.contains(e.pointer)) return;
+      final last = fingers[e.pointer];
+      if (last == null) return;
+      fingers[e.pointer] = e.localPosition;
       if (multi) {
         if (fingers.length != 2) return;
-        wheel += e.localDelta.dy / 2;
-        final steps = wheel ~/ 14;
+        wheel += (e.localPosition.dy - last.dy) / 2;
+        final steps = wheel ~/ 11;
         if (steps != 0) {
-          wheel -= steps * 14;
+          wheel -= steps * 11;
           widget.onAction('scroll', Offset(0, -120.0 * steps));
         }
         return;
@@ -764,7 +781,7 @@ class _PadSurfaceState extends State<PadSurface> {
     },
     onPointerUp: (e) {
       widget.point.value = null;
-      if (!fingers.remove(e.pointer) ||
+      if (fingers.remove(e.pointer) == null ||
           multi ||
           moved ||
           e.timeStamp - start > const Duration(milliseconds: 360)) {
@@ -950,21 +967,18 @@ Future<void> openTouch(
   AtlasPeer peer,
   String name,
 ) async {
-  await peer.call('control');
+  final key = GlobalKey<_TouchState>();
   try {
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
-    if (context.mounted) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => TouchPad(peer, name: name)),
-      );
-    }
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      useSafeArea: true,
+      isScrollControlled: true,
+      enableDrag: false,
+      builder: (_) => TouchPad(peer, key: key, name: name, live: true),
+    );
   } finally {
-    await SystemChrome.setPreferredOrientations([]);
-    await peer.call('stop');
+    key.currentState?.stop();
   }
 }
 

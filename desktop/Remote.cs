@@ -78,9 +78,6 @@ partial class Atlas {
     }
    }
    case "switch":case "nextSlide":case "prevSlide":{
-    if(controller!=id||DateTime.UtcNow>=controlUntil){
-     controller=id;controlUntil=DateTime.UtcNow.AddMinutes(5);Status();
-    }
     if(op=="switch"){keybd_event(18,0,0,UIntPtr.Zero);keybd_event(9,0,0,UIntPtr.Zero);keybd_event(9,0,2,UIntPtr.Zero);keybd_event(18,0,2,UIntPtr.Zero);}
     else{byte key=op=="nextSlide"?(byte)34:(byte)33;keybd_event(key,0,1,UIntPtr.Zero);keybd_event(key,0,3,UIntPtr.Zero);}
     break;

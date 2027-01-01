@@ -99,6 +99,11 @@ void main() {
     'Only a private Atlas invitation with a full fingerprint is accepted',
     () {
       final payload = 'atlas-link:1:192.168.1.34:${"f" * 64}:${"a" * 32}';
+      expect(
+        linkPayload('https://disgrace-dev.github.io/Atlas/pair/#$payload'),
+        linkPayload(payload),
+      );
+      expect(linkPayload('https://example.org/#$payload'), isNull);
       expect(linkPayload(payload)?.host, '192.168.1.34');
       expect(
         linkPayload(payload.replaceFirst('192.168.1.34', '8.8.8.8')),

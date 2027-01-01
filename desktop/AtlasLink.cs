@@ -27,7 +27,10 @@ partial class Atlas : Form {
  TcpListener listener;
  X509Certificate2 cert;
  string pin;
- DateTime until,controlUntil;
+ DateTime until;
+ object activeChannel;
+ void StopInput(){controller=null;activeChannel=null;Status();}
+ void EndChannel(object channel){if(activeChannel==channel)StopInput();}
  string controller;
  readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=Max,RecursionLimit=12};
  static string Hash(byte[] value){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(value)).Replace("-","").ToLowerInvariant();}
@@ -75,7 +78,7 @@ partial class Atlas : Form {
  }
  void Listen(){
   if(listener!=null)listener.Stop();
-  until=controlUntil=DateTime.MinValue;
+  until=DateTime.MinValue;StopInput();
   var server=listener=new TcpListener(selected,48761);
   server.Start(8);
   ThreadPool.QueueUserWorkItem(delegate{
@@ -92,7 +95,9 @@ partial class Atlas : Form {
  }
  void Serve(TcpClient socket,TcpListener source){
   socket.ReceiveTimeout=12000;socket.SendTimeout=15000;socket.NoDelay=true;
-  using(var tls=new SslStream(socket.GetStream())){
+  var channel=new object();
+  bool stream=false;
+  try{using(var tls=new SslStream(socket.GetStream())){
    tls.AuthenticateAsServer(cert,false,SslProtocols.Tls12,false);
    var parser=new JavaScriptSerializer{MaxJsonLength=Max,RecursionLimit=10};
    var buf=new byte[8192];
@@ -105,15 +110,23 @@ partial class Atlas : Form {
      if(end<0)continue;
      var req=parser.Deserialize<Map>(Encoding.UTF8.GetString(input.GetBuffer(),0,(int)input.Length));
      object answer;
-     try{answer=Invoke(new Func<object>(()=>source==listener?Dispatch(req):new {error="Сеть изменилась"}));}
+     string op=Field(req,"op");
+     if(stream&&op!="pointer")return;
+     try{answer=Invoke(new Func<object>(()=>{
+      if(source!=listener)return new {error="Сеть изменилась"};
+      var result=Dispatch(req,channel);
+      stream=activeChannel==channel;
+      return result;
+     }));}
      catch{answer=new {error="Windows не выполнила действие"};}
      var bytes=Encoding.UTF8.GetBytes(parser.Serialize(answer)+"\n");
      tls.Write(bytes,0,bytes.Length);tls.Flush();
-     if(Field(req,"op")!="pointer")return;
-     socket.ReceiveTimeout=300000;input.SetLength(0);
+     if(!stream)return;
+     socket.ReceiveTimeout=26000;input.SetLength(0);
     }
    }
   }
+  }finally{if(stream&&!IsDisposed)BeginInvoke(new Action(()=>EndChannel(channel)));}
  }
  bool confirming;
  bool Yes(string message){if(confirming)return false;confirming=true;try{return MessageBox.Show(this,message,"Атлас",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}finally{confirming=false;}}
@@ -121,7 +134,7 @@ partial class Atlas : Form {
   var value=Regex.Replace(name,@"[^\p{L}\d _.-]","").Trim().Trim('.');
   return value.Substring(0,Math.Min(100,value.Length));
  }
- object Dispatch(Map req){
+ object Dispatch(Map req,object channel=null){
   string token=Field(req,"token"),op=Field(req,"op");
   if(!Regex.IsMatch(token,@"\A[a-f0-9]{64}\z"))return new {error="Неверный ключ"};
   string id=Hash(Encoding.ASCII.GetBytes(token));
@@ -130,14 +143,16 @@ partial class Atlas : Form {
    string label=CleanName(Field(req,"name"));
    if(!ValidInvite(Field(req,"challenge"))||label==""||(devices.Count>=16&&!devices.ContainsKey(id)))return denied;
    until=DateTime.MinValue; Status();
-   if(!Yes("Подключить «"+label+"»?\nСверьте код на телефоне   "+id.Substring(0,8)+"\nРазрешить управление без повторных запросов? Телефон сможет вводить текст, управлять мышью, делать снимки экрана, запускать добавленные программы и выключать ПК даже при свёрнутом окне. Отключить телефон можно в AtlasLink."))return denied;
    devices[id]=label;Persist();
    return new {ok=true};
   }
   if(!devices.ContainsKey(id))return denied;
   var who=devices[id];
   switch(op){
-   case "info":return new {apps=apps.Keys.ToArray(),pc=Environment.MachineName};
+   case "info":
+    var model=CleanName(Field(req,"name"));
+    if(model!=""&&model!=who){devices[id]=model;Persist();}
+    return new {apps=apps.Keys.ToArray(),pc=Environment.MachineName};
    case "remove":devices.Remove(id);Persist();break;
    case "send":{
     if(!Visible)RestoreWindow();
@@ -178,10 +193,11 @@ partial class Atlas : Form {
     keybd_event(key,0,1,UIntPtr.Zero);keybd_event(key,0,3,UIntPtr.Zero);break;
    }
    case "control":
-    controller=id;controlUntil=DateTime.UtcNow.AddMinutes(5);Status();break;
-   case "stop":if(id==controller){controlUntil=DateTime.MinValue;Status();}break;
+    if(channel==null||Field(req,"stream")!="pad")return denied;
+    activeChannel=channel;controller=id;Status();break;
+   case "stop":if(id==controller)StopInput();break;
    case "pointer":
-    if(id!=controller||DateTime.UtcNow>=controlUntil)return denied;
+    if(channel==null||activeChannel!=channel||id!=controller)return denied;
     MouseAction(req);break;
    default:return Extra(req,op,who,id);
   }
@@ -194,13 +210,21 @@ partial class Atlas : Form {
  [StructLayout(LayoutKind.Sequential)]struct Input{public int type;public int alignment;public uint unionStart;public int flags,time;public IntPtr extra,padding;}
  [DllImport("user32.dll")]static extern uint SendInput(uint count,Input[] inputs,int size);
  static int Delta(Map req,string key){return Math.Max(-600,Math.Min(600,Convert.ToInt32(req[key])));}
+ [StructLayout(LayoutKind.Sequential)]struct MouseInput{
+  public int type,pad,x,y,wheel;public uint flags,time; public UIntPtr extra;
+ }
+ [DllImport("user32.dll",EntryPoint="SendInput",SetLastError=true)]static extern uint SendMouse(uint count,MouseInput[] inputs,int size);
+ static MouseInput Wheel(Map req){return new MouseInput{flags=0x0800,wheel=Delta(req,"y")};}
  static void MouseAction(Map req){
   switch(Field(req,"kind")){
    case "move":mouse_event(1,Delta(req,"x"),Delta(req,"y"),0,UIntPtr.Zero);break;
    case "left":case "right":
     uint flag=Field(req,"kind")=="left"?2u:8u;
     mouse_event(flag,0,0,0,UIntPtr.Zero);mouse_event(flag*2,0,0,0,UIntPtr.Zero);break;
-   case "scroll":mouse_event(2048,0,0,Delta(req,"y"),UIntPtr.Zero);break;
+   case "ping":break;
+   case "scroll":
+    if(SendMouse(1,new[]{Wheel(req)},Marshal.SizeOf(typeof(MouseInput)))!=1)throw new IOException();
+    break;
    case "enter":case "back":
     byte key=Field(req,"kind")=="enter"?(byte)13:(byte)8;
     keybd_event(key,0,0,UIntPtr.Zero);keybd_event(key,0,2,UIntPtr.Zero);break;

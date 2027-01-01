@@ -86,7 +86,7 @@ class LinkCamera(private val activity:Activity,context:Context,private val chann
       }.getOrNull()
       main.post{
        if(device===camera&&!disposed){
-        if(code!=null&&code.startsWith("atlas-link:1:")&&code.length<180){
+        if(code!=null&&(code.startsWith("atlas-link:1:")||code.startsWith("https://disgrace-dev.github.io/Atlas/pair/#atlas-link:1:"))&&code.length<220){
          active=false;close();channel.invokeMethod("scan",code)
         }else main.postDelayed({scan(device,w,h)},100)
        }

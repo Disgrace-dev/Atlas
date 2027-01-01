@@ -142,17 +142,23 @@ void main() {
             theme: ThemeData.dark().copyWith(
               textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Inter'),
             ),
-            home: TouchPad(
-              AtlasPeer('192.168.10.2', 'a' * 64, 'b' * 64),
-              name: 'Studio PC',
+            home: Scaffold(
+              backgroundColor: paper,
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: TouchPad(
+                  AtlasPeer('192.168.10.2', 'a' * 64, 'b' * 64),
+                  name: 'Studio PC',
+                ),
+              ),
             ),
           ),
         ),
       );
       await wait();
-      t.view.physicalSize = const Size(844, 390);
+      t.view.physicalSize = const Size(390, 520);
       await wait();
-      await shot('pad59');
+      await shot('pad510');
       t.view.physicalSize = const Size(390, 844);
       await t.pumpWidget(const SizedBox());
     },

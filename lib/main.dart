@@ -3908,6 +3908,23 @@ class _HomeState extends State<Home>
         notify('Завершите текущее действие');
         return;
       }
+      if (entry.startsWith('atlas-link:')) {
+        final invitation = linkPayload(entry);
+        if (invitation == null) {
+          notify('Неверный QR-код Атласа');
+          return;
+        }
+        final accept = await confirm(
+          context,
+          'Подключить компьютер?',
+          'Адрес в локальной сети — ${invitation.host}. Продолжайте, только если открыли код в своём AtlasLink.',
+          'Подключить',
+        );
+        if (mounted && accept == true) {
+          await devices(invitation: entry);
+        }
+        return;
+      }
       if (entry == 'plans') {
         await openDesk();
         return;
@@ -3947,11 +3964,11 @@ class _HomeState extends State<Home>
     }
   }
 
-  Future<void> devices() async {
+  Future<void> devices({String? invitation}) async {
     if (menuOpen) changeMenu(false);
     if (busy || editing || listening || dialogue) return;
     closeComposer();
-    if (widget.prefs.getBool('skipLinkHelp') != true) {
+    if (invitation == null && widget.prefs.getBool('skipLinkHelp') != true) {
       final skip = await paperSheet<bool>(
         context: context,
         isScrollControlled: true,
@@ -3965,7 +3982,7 @@ class _HomeState extends State<Home>
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => const LinkSheet(),
+      builder: (_) => LinkSheet(invitation: invitation),
     );
   }
 
@@ -6873,7 +6890,7 @@ class _PlanHelp extends State<PlanHelp> {
           const SizedBox(height: 14),
           Text(
             widget.link
-                ? '1. Запусти AtlasLink на компьютере с Windows. Подключи оба устройства к одной сети.\n\n2. Выбери эту сеть на ПК и наведи камеру телефона на QR-код.\n\n3. Сверь короткий код на обоих экранах и подтверди подключение на компьютере.'
+                ? '1. Запусти AtlasLink на компьютере с Windows. Подключи оба устройства к одной сети.\n\n2. В AtlasLink выбери сеть и нажми «Показать QR-код».\n\n3. Отсканируй код. Телефон сразу получит доступ к управлению ПК.'
                 : 'В поле ввода появится метка «Агент». Напиши цель и отправь запрос. Атлас предложит шаги и попросит подтвердить их перед выполнением. Крестик на метке вернёт обычный режим.',
             style: TextStyle(color: ink, fontSize: 16, height: 1.45),
           ),

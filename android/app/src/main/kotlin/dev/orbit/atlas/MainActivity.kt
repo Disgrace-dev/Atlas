@@ -22,6 +22,7 @@ class MainActivity : FlutterActivity() {
     private val transfer by lazy { AtlasTransfer(this) }
     private fun entry():String?{
         val value=when(intent.action){
+            Intent.ACTION_VIEW -> intent.data?.takeIf{it.scheme=="atlas-link" && it.host=="pair" && it.path=="/connect"}?.getQueryParameter("code")?.takeIf{it.length<180 && it.startsWith("atlas-link:1:")}
             Intent.ACTION_PROCESS_TEXT->"text:"+intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty().take(5000)
             "dev.orbit.atlas.PLANS"->"plans"
             "dev.orbit.atlas.COMPUTER"->"computer"
@@ -437,7 +438,12 @@ class MainActivity : FlutterActivity() {
             try {
                 when(call.method) {
                     "linkPermission"->withGrant(arrayOf(android.Manifest.permission.CAMERA),result){"ok"}
-                    "linkName"->result.success(android.os.Build.MODEL)
+                    "linkName"->{
+                        val brand=android.os.Build.BRAND.trim().replaceFirstChar { it.uppercase() }
+                        val market=runCatching { android.provider.Settings.Global.getString(contentResolver,"device_name")?.trim() }.getOrNull()
+                        val model=market?.takeIf { it.isNotBlank() && it.length<=48 } ?: android.os.Build.MODEL.trim()
+                        result.success(if (model.startsWith(brand,true) || (market==model && model!=android.os.Build.MODEL)) model else "$brand $model")
+                    }
                     "atlasEntry"->result.success(entry())
                     "linkFile","linkSave"->transfer.choose(call,result)
                     "tilePin"->{

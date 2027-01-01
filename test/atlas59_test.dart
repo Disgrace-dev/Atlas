@@ -116,10 +116,17 @@ void main() {
     t,
   ) async {
     final actions = <String>[];
+    final scroll = <double>[];
     final point = ValueNotifier<Offset?>(null);
     await t.pumpWidget(
       MaterialApp(
-        home: PadSurface(point: point, onAction: (k, v) => actions.add(k)),
+        home: PadSurface(
+          point: point,
+          onAction: (k, v) {
+            actions.add(k);
+            if (k == "scroll") scroll.add(v.dy);
+          },
+        ),
       ),
     );
     final pad = find.byType(PadSurface);
@@ -135,10 +142,14 @@ void main() {
     final second = await t.startGesture(const Offset(180, 100), pointer: 13);
     await first.moveBy(const Offset(0, 20));
     await second.moveBy(const Offset(0, 20));
+    await first.moveBy(const Offset(0, -22));
+    await second.moveBy(const Offset(0, -22));
     await second.up();
     await first.up();
     await t.pump(const Duration(milliseconds: 300));
-    expect(actions, ['scroll']);
+    expect(actions.toSet(), {'scroll'});
+    expect(scroll.first, -120);
+    expect(scroll.last, 120);
     actions.clear();
     await t.drag(pad, const Offset(90, 0));
     await t.pump(const Duration(milliseconds: 300));
