@@ -376,6 +376,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         getSystemService(AudioManager::class.java).registerAudioDeviceCallback(devices,null)
         super.configureFlutterEngine(engine)
+        engine.platformViewsController.registry.registerViewFactory("atlas/qr",LinkCameraFactory(this,engine.dartExecutor.binaryMessenger))
         io.flutter.plugin.common.EventChannel(engine.dartExecutor.binaryMessenger,"atlas/tilt").setStreamHandler(object:io.flutter.plugin.common.EventChannel.StreamHandler{
             override fun onListen(args:Any?,sink:io.flutter.plugin.common.EventChannel.EventSink){
                 stopTilt()
@@ -435,6 +436,8 @@ class MainActivity : FlutterActivity() {
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "linkPermission"->withGrant(arrayOf(android.Manifest.permission.CAMERA),result){"ok"}
+                    "linkName"->result.success(android.os.Build.MODEL)
                     "atlasEntry"->result.success(entry())
                     "linkFile","linkSave"->transfer.choose(call,result)
                     "tilePin"->{

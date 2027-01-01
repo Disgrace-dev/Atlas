@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import 'package:material_ui/material_ui.dart' hide Router;
 
 import 'router.dart';
@@ -282,69 +284,170 @@ class ProgressPlan extends StatelessWidget {
   );
 }
 
+enum ChatMode { normal, agent, search }
+
 class AgentDraft extends TextEditingController {
-  final agent = ValueNotifier(false);
+  final mode = ValueNotifier(ChatMode.normal);
   static final prefix = RegExp(r'^\s*агент\s*,\s*', caseSensitive: false);
+  static final searchPrefix = RegExp(r'^\s*поиск\s*,\s*', caseSensitive: false);
   @override
   set value(TextEditingValue next) {
-    final match = prefix.firstMatch(next.text);
-    if (match != null) {
-      agent.value = true;
-      next = next.replaced(TextRange(start: 0, end: match.end), '');
+    final search = searchPrefix.firstMatch(next.text);
+    final m = search ?? prefix.firstMatch(next.text);
+    if (m != null) {
+      mode.value = search == null ? ChatMode.agent : ChatMode.search;
+      next = next.replaced(TextRange(start: 0, end: m.end), '');
     }
     super.value = next;
   }
 
   @override
   void clear() {
-    agent.value = false;
+    mode.value = ChatMode.normal;
     super.clear();
   }
 
   @override
   void dispose() {
-    agent.dispose();
+    mode.dispose();
     super.dispose();
   }
 }
 
-class AgentBadge extends StatelessWidget {
-  const AgentBadge(this.remove, {super.key});
-  final VoidCallback remove;
+class ModeBadge extends StatelessWidget {
+  const ModeBadge(this.mode, {super.key, this.remove, this.options});
+  final ChatMode mode;
+  final VoidCallback? remove, options;
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: 'Выйти из режима агента',
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: remove,
-      child: Container(
-        margin: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
-        padding: const EdgeInsets.fromLTRB(13, 9, 10, 9),
-        decoration: BoxDecoration(
-          color: blue.withValues(alpha: .14),
-          borderRadius: BorderRadius.circular(26),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                'Агент',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: blue,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final search = mode == ChatMode.search, sent = remove == null;
+    final color = sent ? Colors.white : blue;
+    final label = search ? 'Поиск' : 'Агент';
+    final text = Text(
+      label,
+      style: TextStyle(
+        color: color,
+        fontSize: sent ? 14 : 15,
+        fontWeight: FontWeight.w600,
+      ),
+      maxLines: 1,
+    );
+    return Container(
+      margin: EdgeInsets.only(
+        right: sent ? 0 : 6,
+        top: sent ? 0 : 4,
+        bottom: sent ? 7 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: sent ? .18 : .12),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: color.withValues(alpha: .21)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: search ? options : remove,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  10,
+                  sent ? 5 : 9,
+                  sent ? 11 : 3,
+                  sent ? 5 : 9,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    MotionIcon(
+                      search ? I.search : I.bolt,
+                      color: color,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(child: text),
+                  ],
                 ),
               ),
             ),
-            const SizedBox(width: 6),
-            MotionIcon(I.close, color: blue, size: 17),
-          ],
+          ),
+          if (!sent)
+            Semantics(
+              button: true,
+              label: 'Убрать режим «$label»',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: remove,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
+                  child: MotionIcon(I.close, color: color, size: 16),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class ComposerFrame extends StatelessWidget {
+  const ComposerFrame({super.key, required this.mode, required this.child});
+  final ValueListenable<ChatMode> mode;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ChatMode>(
+    valueListenable: mode,
+    child: child,
+    builder: (_, active, body) {
+      final base = surfaceStyle(31);
+      return AnimatedContainer(
+        duration: Duration(
+          milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 300,
         ),
+        curve: ease,
+        padding: const EdgeInsets.all(6),
+        decoration: active == ChatMode.normal
+            ? base
+            : base.copyWith(
+                color: Color.alphaBlend(
+                  blue.withValues(alpha: .09),
+                  base.color ?? paper,
+                ),
+                border: Border.all(
+                  color: blue.withValues(alpha: .55),
+                  width: 1.3,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: blue.withValues(alpha: .12),
+                    blurRadius: 16,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+        child: body,
+      );
+    },
+  );
+}
+
+class AgentResponse extends StatelessWidget {
+  const AgentResponse({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.symmetric(vertical: 6),
+    padding: const EdgeInsets.fromLTRB(15, 4, 10, 14),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: blue.withValues(alpha: .22)),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [blue.withValues(alpha: .13), blue.withValues(alpha: .035)],
       ),
     ),
+    child: child,
   );
 }

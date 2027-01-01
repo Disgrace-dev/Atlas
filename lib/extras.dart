@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.5.0';
+const currentVersion = '5.6.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -707,15 +707,15 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.waveform,
-                'Агент отвечает планом и на обычные вопросы. Метка остаётся в сообщении.',
+                'В сообщениях метка «Агент» теперь слева. Для плана появилось отдельное оформление.',
               ),
               (
-                I.calendar,
-                'В «Инструментах» появились источники, статьи, новости, цены и календарь на неделю.',
+                I.search,
+                'Введи «Поиск,» или выбери «Поиск в сети» в меню чата. Коснись метки, чтобы настроить поиск.',
               ),
               (
-                I.slider_horizontal_3,
-                'В «Устройствах» можно подключить ПК с AtlasLink и перенести чат, память и оформление.',
+                I.link,
+                'Обнови AtlasLink на ПК и отсканируй QR-код в «Устройствах». Синхронизация удалена.',
               ),
             ])
               Padding(

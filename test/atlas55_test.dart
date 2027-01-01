@@ -81,25 +81,33 @@ void main() {
     expect(pcCommand('Выключи компьютер'), 'off');
     expect(pcCommand('Не выключай компьютер'), isNull);
   });
-  test('Only text travels, no files, tool data, secret or private rows', () {
-    expect(
-      syncChat([
-        {
-          'role': 'user',
-          'text': 'Цель',
-          'agent': true,
-          'image': [1, 2],
-          'file': 'secret',
-          'quote': {},
-        },
-        {'role': 'assistant', 'text': 'secret', 'skipHistory': true},
-        {'role': 'tool', 'text': 'secret'},
-      ]),
-      [
-        {'role': 'user', 'text': 'Цель', 'agent': true},
-      ],
-    );
+  test('Mode tags replace prefixes, exclude one another and reset', () {
+    final input = AgentDraft();
+    input.text = 'ПоИсК, Погода';
+    expect(input.mode.value, ChatMode.search);
+    expect(input.text, 'Погода');
+    input.text = 'Агент, Маршрут';
+    expect(input.mode.value, ChatMode.agent);
+    expect(input.text, 'Маршрут');
+    input.text = '';
+    expect(input.mode.value, ChatMode.agent);
+    input.clear();
+    expect(input.mode.value, ChatMode.normal);
+    input.dispose();
   });
+  test(
+    'Only a private Atlas invitation with a full fingerprint is accepted',
+    () {
+      final payload = 'atlas-link:1:192.168.1.34:${"f" * 64}:${"a" * 32}';
+      expect(linkPayload(payload)?.host, '192.168.1.34');
+      expect(
+        linkPayload(payload.replaceFirst('192.168.1.34', '8.8.8.8')),
+        isNull,
+      );
+      expect(linkPayload(payload.substring(1)), isNull);
+      expect(linkPayload(payload.substring(0, payload.length - 1)), isNull);
+    },
+  );
   test('News, search and prices come from real page attributes', () {
     expect(webIntent('Сравни цены: телефон'), ('price', 'телефон'));
     expect(webIntent('Перескажи статью https://example.com'), (
@@ -132,7 +140,7 @@ void main() {
     expect(offer(html.parse('<p>Maybe 10 500 RUB</p>')), isNull);
   });
   testWidgets(
-    'Cold start selected text, tag, tools and desktop on a narrow phone',
+    'Cold start selected text, tag, search and pairing on a narrow phone',
     (t) async {
       t.view.physicalSize = const Size(360, 760);
       t.view.devicePixelRatio = 1;
@@ -157,7 +165,7 @@ void main() {
           child: Atlas(
             keyValue: '',
             prefs: prefs,
-            saved: '[{"role":"user","text":"Агент, Как выбрать велосипед?"}]',
+            saved: '[{"role":"user","text":"Агент, Как выбрать велосипед для города и поездок за город?"},{"role":"assistant","agent":true,"text":"1. Определи размер рамы по росту.\\n2. Для асфальта и грунта присмотрись к гибриду.\\n3. Перед покупкой проверь посадку."}]',
           ),
         ),
       );
@@ -185,23 +193,43 @@ void main() {
       expect(find.text('Агент, Как выбрать велосипед?'), findsNothing);
       expect(find.text('Объясни выделенный текст'), findsOneWidget);
       final home = t.state(find.byType(Home)) as dynamic;
+      home.input.clear();
+      home.quote = null;
+      home.input.text = 'Агент, Что взять в поездку?';
+      await wait();
+      await wait();
+      expect(find.text('Режим агента'), findsOneWidget);
+      await shot('agent56');
+      home.input.clear();
+      await wait();
       home.changeMenu(true);
       await wait();
-      await t.tap(find.text('Инструменты'));
+      await t.tap(find.text('Поиск в сети').first);
+      await wait();
+      expect(home.input.mode.value, ChatMode.search);
+      await wait();
+      await shot('search56');
+      await t.tap(find.text('Поиск'));
       await wait();
       expect(find.text('Глубина поиска'), findsOneWidget);
-      await shot('tools55');
+      await shot('options56');
       await t.tap(find.text('До 7'));
       await wait();
       expect(prefs.getInt('depth55'), 2);
-      await t.tapAt(const Offset(27, 28));
+      Navigator.pop(t.element(find.byType(SearchOptions)));
       await wait();
       home.changeMenu(true);
       await wait();
       await t.tap(find.text('Устройства'));
       await wait();
-      expect(find.text('Компьютер с Windows'), findsOneWidget);
-      await shot('link55');
+      expect(find.text('Как подключить компьютер'), findsOneWidget);
+      await shot('link56');
+      await t.pump(const Duration(seconds: 3));
+      await wait();
+      await t.tap(find.text('Понял'));
+      await wait();
+      expect(find.byType(LinkSheet), findsOneWidget);
+      expect(find.text('Повторить сканирование'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
   );

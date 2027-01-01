@@ -26,7 +26,8 @@ class AtlasPeer {
   String get check =>
       sha256.convert(utf8.encode(token)).toString().substring(0, 8);
   Future<io.SecureSocket> connect() async {
-    if (!privateHost(host) || !RegExp(r'^[0-9a-f]{24}$').hasMatch(pin)) {
+    if (!privateHost(host) ||
+        !RegExp(r'^(?:[0-9a-f]{24}|[0-9a-f]{64})$').hasMatch(pin)) {
       throw 'Проверьте локальный IP и 24 знака отпечатка';
     }
     bool matches(io.X509Certificate c) =>
@@ -83,47 +84,41 @@ String newToken() {
   ).join();
 }
 
-List<Json> syncChat(List<Json> rows) => [
-  for (final row in rows.skip(max(0, rows.length - 150)))
-    if (['user', 'assistant'].contains(row['role']) &&
-        row['skipHistory'] != true &&
-        row['text'] is String)
-      {
-        'role': row['role'],
-        'text': row['text'],
-        if (row['agent'] == true) 'agent': true,
-      },
-];
-
-class LinkPage extends StatefulWidget {
-  const LinkPage(this.exportData, this.importData, {super.key});
-  final Json Function() exportData;
-  final Future<void> Function(Json) importData;
-  @override
-  State<LinkPage> createState() => _LinkPageState();
+({String host, String pin, String challenge})? linkPayload(String text) {
+  final parts = text.split(':');
+  if (parts.length != 5 ||
+      parts[0] != 'atlas-link' ||
+      parts[1] != '1' ||
+      !privateHost(parts[2]) ||
+      !RegExp(r'^[a-f0-9]{64}$').hasMatch(parts[3]) ||
+      !RegExp(r'^[a-f0-9]{32}$').hasMatch(parts[4])) {
+    return null;
+  }
+  return (host: parts[2], pin: parts[3], challenge: parts[4]);
 }
 
-class _LinkPageState extends State<LinkPage> {
+class LinkSheet extends StatefulWidget {
+  const LinkSheet({super.key});
+  @override
+  State<LinkSheet> createState() => _LinkSheetState();
+}
+
+class _LinkSheetState extends State<LinkSheet> with WidgetsBindingObserver {
   AtlasPeer? peer;
-  final address = TextEditingController(),
-      fingerprint = TextEditingController(),
-      name = TextEditingController(text: 'Мой телефон');
-  String status = '';
-  bool working = false;
   Json? info;
-  final selected = {'chat', 'memory', 'style'};
-  static const parts = {
-    'chat': 'Чат',
-    'memory': 'Память',
-    'style': 'Оформление',
-  };
+  bool working = false, scan = false, preview = false;
+  MethodChannel? camera;
+  String status = '';
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     go(() async {
       peer = await AtlasPeer.load();
-      if (peer != null) {
-        address.text = peer!.host;
+      if (!mounted) return;
+      if (peer == null) {
+        await begin();
+      } else {
         await refresh();
       }
     });
@@ -131,10 +126,83 @@ class _LinkPageState extends State<LinkPage> {
 
   @override
   void dispose() {
-    for (final c in [address, fingerprint, name]) {
-      c.dispose();
-    }
+    WidgetsBinding.instance.removeObserver(this);
+    camera?.setMethodCallHandler(null);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (preview) {
+      unawaited(
+        camera
+            ?.invokeMethod<void>(
+              state == AppLifecycleState.resumed ? 'start' : 'stop',
+            )
+            .catchError((Object _) {}),
+      );
+    }
+  }
+
+  Future<void> begin() async {
+    scan = true;
+    preview = false;
+    status = '';
+    final response = await phone.invokeMethod('linkPermission');
+    if (!mounted) return;
+    if (response != 'ok') {
+      status = 'Для сканирования разрешите доступ к камере в Android.';
+      return;
+    }
+    preview = true;
+  }
+
+  void created(int id) async {
+    final channel = camera = MethodChannel('atlas/qr/$id');
+    channel.setMethodCallHandler((call) async {
+      if (!mounted || !preview || channel != camera || working) return;
+      channel.setMethodCallHandler(null);
+      camera = null;
+      if (call.method == 'scan') {
+        await go(() => pair(call.arguments as String));
+      } else {
+        setState(() {
+          preview = false;
+          status = 'Камера недоступна. Закройте другие приложения с камерой.';
+        });
+      }
+    });
+    try {
+      await channel.invokeMethod('start');
+    } on PlatformException {
+      if (mounted) {
+        setState(() {
+          preview = false;
+          status = 'Не удалось открыть камеру';
+        });
+      }
+    }
+  }
+
+  Future<void> pair(String raw) async {
+    preview = false;
+    final code = linkPayload(raw);
+    if (code == null) throw 'Отсканируйте код из AtlasLink';
+    final p = AtlasPeer(
+      code.host,
+      code.pin,
+      peer?.pin == code.pin ? peer!.token : newToken(),
+    );
+    setState(() => status = 'Сверьте код на ПК   ${p.check}');
+    final name = await phone.invokeMethod<String>('linkName') ?? 'Android';
+    if (!mounted) return;
+    await p.call('pair', {'name': name, 'challenge': code.challenge});
+    await p.save();
+    peer = p;
+    scan = false;
+    info = null;
+    status = 'Подключено';
+    await refresh();
   }
 
   Future<void> go(Future<void> Function() task) async {
@@ -161,57 +229,6 @@ class _LinkPageState extends State<LinkPage> {
     String detail, [
     String action = 'Продолжить',
   ]) async => mounted && await confirm(context, title, detail, action) == true;
-  Future<void> pair() async {
-    final p = AtlasPeer(
-      address.text.trim(),
-      fingerprint.text.toLowerCase().replaceAll(RegExp(r'\s'), ''),
-      newToken(),
-    );
-    if (name.text.trim().isEmpty) throw 'Введите название устройства';
-    setState(() => status = 'Сверьте код на ПК   ${p.check}');
-    await p.call('pair', {'name': name.text.trim()});
-    await p.save();
-    peer = p;
-    status = 'Подключено';
-    await refresh();
-  }
-
-  Future<void> forget() async {
-    await vault.delete(key: 'atlas.link');
-    peer = null;
-    info = null;
-    status = 'Подключение удалено';
-  }
-
-  Future<void> sync(bool send) async {
-    if (selected.isEmpty) throw 'Выберите данные';
-    final data = send
-        ? widget.exportData()
-        : jsonDecode((await peer!.call('pull'))['data'] ?? '{}') as Json;
-    final subset = {
-      for (final k in selected)
-        if (data.containsKey(k)) k: data[k],
-    };
-    if (subset.isEmpty) throw 'В копии нет выбранных данных';
-    final labels = subset.keys.map((k) => parts[k]).join(' · ');
-    if (!await yes(
-      send ? 'Заменить копию на ПК?' : 'Заменить данные на устройстве?',
-      send
-          ? '$labels\n\nПредыдущая копия будет заменена. Её смогут получить все подключённые устройства.'
-          : '$labels\n\nМестные данные в этих разделах будут заменены. Другие разделы сохранятся.',
-      'Заменить',
-    )) {
-      return;
-    }
-    if (send) {
-      await peer!.call('push', {'data': jsonEncode(subset)});
-    } else {
-      await widget.importData(subset);
-    }
-    status = 'Готово · $labels';
-    await refresh();
-  }
-
   Future<void> files(bool send) async {
     if (send) {
       final f = await phone.invokeMapMethod<String, dynamic>('linkFile');
@@ -236,31 +253,6 @@ class _LinkPageState extends State<LinkPage> {
     status = 'Файл передан';
   }
 
-  Widget field(String label, TextEditingController c) => Padding(
-    padding: const EdgeInsets.only(top: 16),
-    child: TextField(
-      autocorrect: false,
-      enableSuggestions: false,
-      keyboardType: c == address
-          ? const TextInputType.numberWithOptions(decimal: true)
-          : TextInputType.text,
-      controller: c,
-      enabled: !working,
-      maxLength: 48,
-      style: TextStyle(color: ink),
-      decoration: InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: choiceTrack,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: BorderSide.none,
-        ),
-        counterText: '',
-        labelStyle: TextStyle(color: muted),
-      ),
-    ),
-  );
   Widget row(String icon, String label, Future<void> Function() task) =>
       Padding(
         padding: const EdgeInsets.only(top: 9),
@@ -275,173 +267,153 @@ class _LinkPageState extends State<LinkPage> {
   );
   Widget caption(String text) =>
       Text(text, style: TextStyle(color: muted, fontSize: 14, height: 1.38));
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: paper,
-    appBar: AppBar(
-      leading: iconTap('Закрыть', I.close, () => Navigator.pop(context)),
-      backgroundColor: paper,
-      foregroundColor: ink,
-      title: const Text('Устройства'),
-    ),
-    body: SafeArea(
-      child: Column(
+  Widget scanner(BuildContext context) {
+    final size = min(
+      340.0,
+      min(
+        MediaQuery.sizeOf(context).width - 36,
+        MediaQuery.sizeOf(context).height * .57,
+      ),
+    );
+    if (!preview) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          if (working) LinearProgressIndicator(color: blue),
-          if (status.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Text(
-                status,
-                style: TextStyle(color: ink, fontWeight: FontWeight.w600),
-              ),
-            ),
-          Expanded(
-            child: AbsorbPointer(
-              absorbing: working,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(19, 2, 19, 40),
-                children: [
-                  if (peer == null) ...[
-                    title('Компьютер с Windows'),
-                    caption(
-                      'Откройте AtlasLink.exe на ПК в той же сети и нажмите «Подключить устройство». Введите адрес и отпечаток из окна на компьютере.',
+          if (!working) row(I.camera, 'Повторить сканирование', begin),
+          if (!working && peer != null)
+            row(I.close, 'Назад', () async {
+              scan = false;
+            }),
+        ],
+      );
+    }
+    return Center(
+      child: SizedBox.square(
+        dimension: size,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(26),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: Colors.black),
+              AndroidView(viewType: 'atlas/qr', onPlatformViewCreated: created),
+              IgnorePointer(
+                child: Center(
+                  child: Container(
+                    width: size * .76,
+                    height: size * .76,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.white, width: 2),
+                      borderRadius: BorderRadius.circular(23),
+                      boxShadow: const [
+                        BoxShadow(
+                          spreadRadius: 220,
+                          color: Colors.black38,
+                          blurStyle: BlurStyle.outer,
+                        ),
+                      ],
                     ),
-                    field('Название устройства', name),
-                    field('IP компьютера', address),
-                    field('Отпечаток · 24 знака', fingerprint),
-                    const SizedBox(height: 8),
-                    row(I.link, 'Подключить', pair),
-                    row(I.system, 'AtlasLink для Windows', () async {
-                      await phone.invokeMethod(
-                        'browse',
-                        'https://github.com/Disgrace-dev/Atlas/releases/tag/v5.5.0',
-                      );
-                    }),
-                  ] else ...[
-                    title(info?['pc'] ?? 'Компьютер'),
-                    field('IP компьютера', address),
-                    row(I.link, 'Обновить подключение', () async {
-                      final p = AtlasPeer(
-                        address.text.trim(),
-                        peer!.pin,
-                        peer!.token,
-                      );
-                      info = await p.call('info');
-                      await p.save();
-                      peer = p;
-                    }),
-                    if (info != null) ...[
-                      row(I.system, 'Тачпад и клавиатура', () async {
-                        setState(() => status = 'Разрешите ввод на компьютере');
-                        await peer!.call('control');
-                        status = '';
-                        if (!context.mounted) return;
-                        try {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => TouchPad(peer!),
-                            ),
-                          );
-                        } finally {
-                          await peer!.call('stop');
-                        }
-                      }),
-                      for (final app in info!['apps'])
-                        row(I.bolt, 'Запустить · $app', () async {
-                          await peer!.call('start', {'app': app});
-                          status = 'Программа запущена';
-                        }),
-                      if ((info!['apps'] as List).isEmpty)
-                        caption(
-                          'Добавьте разрешённые программы в AtlasLink. Голосовая команда — «Запусти на ПК Firefox».',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .76,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 330),
+          curve: ease,
+          alignment: Alignment.topCenter,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (working) LinearProgressIndicator(color: blue),
+              if (status.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Text(
+                    status,
+                    style: TextStyle(color: ink, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              if (scan)
+                scanner(context)
+              else if (peer != null) ...[
+                title(info?['pc'] ?? 'Компьютер'),
+                if (info == null) row(I.link, 'Подключиться снова', refresh),
+                if (info != null) ...[
+                  row(I.system, 'Тачпад и клавиатура', () async {
+                    setState(() => status = 'Разрешите ввод на компьютере');
+                    await peer!.call('control');
+                    status = '';
+                    if (!context.mounted) return;
+                    try {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => TouchPad(peer!),
                         ),
-                      for (final action in pcActions.entries)
-                        row(I.system, action.value, () async {
-                          if (await yes(
-                            '${action.value}?',
-                            'Сохраните работу на компьютере.',
-                          )) {
-                            await peer!.call(action.key);
-                            status = 'Команда принята';
-                          }
-                        }),
-                      title('Файлы · до 12 МБ'),
-                      row(I.file, 'Отправить на компьютер', () => files(true)),
-                      row(I.file, 'Получить с компьютера', () => files(false)),
-                      title('Синхронизация'),
-                      caption(
-                        info!['updated'] ?? 'Пока нет копии на компьютере',
-                      ),
-                      caption(
-                        'Выберите разделы и отправьте копию. На другом устройстве нажмите «Получить копию». Передаётся до 150 последних сообщений без вложений.',
-                      ),
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          for (final k in parts.keys)
-                            FilterChip(
-                              label: Text(parts[k]!),
-                              selected: selected.contains(k),
-                              selectedColor: blue.withValues(alpha: .21),
-                              onSelected: (v) => setState(() {
-                                if (v) {
-                                  selected.add(k);
-                                } else {
-                                  selected.remove(k);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                      row(I.arrow_up, 'Отправить копию', () => sync(true)),
-                      row(I.link, 'Получить копию', () => sync(false)),
-                      if (info!['updated'] != null)
-                        row(I.trash, 'Удалить копию с ПК', () async {
-                          if (await yes(
-                            'Удалить копию?',
-                            'Данные телефонов сохранятся.',
-                          )) {
-                            await peer!.call('clear');
-                            await refresh();
-                          }
-                        }),
-                      title('Подключённые устройства'),
-                      for (final d in info!['devices'])
-                        row(
-                          I.close,
-                          "${d['name']}${d['self'] ? ' · это устройство' : ''}",
-                          () async {
-                            if (await yes(
-                              'Отключить устройство?',
-                              d['name'],
-                              'Отключить',
-                            )) {
-                              await peer!.call('remove', {'id': d['id']});
-                              if (d['self']) {
-                                await forget();
-                              } else {
-                                await refresh();
-                              }
-                            }
-                          },
-                        ),
-                    ],
-                    row(I.trash, 'Забыть подключение здесь', () async {
+                      );
+                    } finally {
+                      await peer!.call('stop');
+                    }
+                  }),
+                  for (final app in info!['apps'])
+                    row(I.bolt, 'Запустить · $app', () async {
+                      await peer!.call('start', {'app': app});
+                      status = 'Программа запущена';
+                    }),
+                  if ((info!['apps'] as List).isEmpty)
+                    caption(
+                      'Добавьте разрешённые программы в AtlasLink. Голосовая команда — «Запусти на ПК Firefox».',
+                    ),
+                  for (final action in pcActions.entries)
+                    row(I.system, action.value, () async {
                       if (await yes(
-                        'Удалить ключ с телефона?',
-                        'Для отзыва доступа удалите устройство также в AtlasLink.',
+                        '${action.value}?',
+                        'Сохраните работу на компьютере.',
                       )) {
-                        await forget();
+                        await peer!.call(action.key);
+                        status = 'Команда принята';
                       }
                     }),
-                  ],
+                  title('Файлы · до 12 МБ'),
+                  row(I.file, 'Отправить на компьютер', () => files(true)),
+                  row(I.file, 'Получить с компьютера', () => files(false)),
                 ],
-              ),
-            ),
+                row(I.camera, 'Сканировать другой код', begin),
+                row(I.close, 'Отключить компьютер', () async {
+                  if (!await yes(
+                    'Отключить компьютер?',
+                    'Ключ будет удалён с телефона. Если ПК недоступен, удали телефон в AtlasLink.',
+                    'Отключить',
+                  )) {
+                    return;
+                  }
+                  try {
+                    await peer!.call('remove');
+                  } catch (_) {}
+                  await vault.delete(key: 'atlas.link');
+                  if (context.mounted) Navigator.pop(context);
+                }),
+              ] else if (!working)
+                row(I.camera, 'Сканировать QR-код', begin),
+            ],
           ),
-        ],
+        ),
       ),
     ),
   );

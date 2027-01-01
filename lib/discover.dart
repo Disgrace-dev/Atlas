@@ -1,20 +1,21 @@
 part of 'main.dart';
 
-class Discover extends StatefulWidget {
-  const Discover(this.prefs, {super.key});
+class SearchOptions extends StatefulWidget {
+  final String draft;
+  const SearchOptions(this.prefs, this.draft, {super.key});
   final SharedPreferences prefs;
   @override
-  State<Discover> createState() => _DiscoverState();
+  State<SearchOptions> createState() => _SearchOptionsState();
 }
 
-class _DiscoverState extends State<Discover> {
-  final term = TextEditingController();
+class _SearchOptionsState extends State<SearchOptions> {
+  late final term = TextEditingController(text: widget.draft);
   late final topics = widget.prefs.getStringList('topics55') ?? [];
   late final watch = (jsonDecode(
     widget.prefs.getString('watch55') ?? '[]',
   ) as List).cast<Json>().toList();
   late int depth = widget.prefs.getInt('depth55') ?? 1;
-  String note = '', week = '';
+  String note = '';
   bool loading = false;
   @override
   void initState() {
@@ -80,6 +81,150 @@ class _DiscoverState extends State<Discover> {
     Navigator.pop(context, '$command: $q');
   }
 
+  Widget title(String s) => Padding(
+    padding: const EdgeInsets.only(top: 18, bottom: 9),
+    child: Text(
+      s,
+      style: TextStyle(color: ink, fontSize: 19, fontWeight: FontWeight.w700),
+    ),
+  );
+  Widget row(String icon, String s, VoidCallback f) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: routeRow(icon, s, f),
+  );
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: AnimatedPadding(
+      duration: const Duration(milliseconds: 210),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .65,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(17, 4, 17, 40),
+          children: [
+            title('Поиск в сети'),
+            TextField(
+              controller: term,
+              maxLines: 3,
+              minLines: 1,
+              style: TextStyle(color: ink),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: choiceTrack,
+                hintText: 'Запрос, тема или ссылка',
+                hintStyle: TextStyle(color: muted),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            if (note.isNotEmpty) Text(note, style: TextStyle(color: blue)),
+            const SizedBox(height: 18),
+            OptionStrip('Глубина поиска', ['До 2', 'До 4', 'До 7'], depth, (i) {
+              setState(() => depth = i);
+              widget.prefs.setInt('depth55', i);
+            }),
+            Text(
+              'Выберите число источников. Поисковый сайт получит запрос, а OpenRouter — фрагменты страниц для сводки.',
+              style: TextStyle(color: muted),
+            ),
+            const SizedBox(height: 12),
+            row(
+              I.search,
+              'Проверить по источникам',
+              () => query('Проверь по источникам'),
+            ),
+            row(I.link, 'Пересказать статью', () => query('Перескажи')),
+            row(I.search, 'Сравнить цены', () => query('Сравни цены')),
+            title('Новости'),
+            row(I.search, 'Найти новости', () => query('Новости')),
+            row(I.add, 'Сохранить тему из поля', () {
+              final v = term.text.trim();
+              if (v.isEmpty || v.length > 100) {
+                setState(() => note = 'Введите тему до 100 знаков');
+                return;
+              }
+              setState(() {
+                if (!topics.contains(v)) topics.add(v);
+                term.clear();
+              });
+              widget.prefs.setStringList('topics55', topics);
+            }),
+            Wrap(
+              spacing: 7,
+              children: [
+                for (final t in topics)
+                  InputChip(
+                    label: Text(t, overflow: TextOverflow.ellipsis),
+                    onPressed: () => query('Новости', t),
+                    onDeleted: () {
+                      setState(() => topics.remove(t));
+                      widget.prefs.setStringList('topics55', topics);
+                    },
+                  ),
+              ],
+            ),
+            title('Отслеживание цен'),
+            Text(
+              'Цены проверяются при открытии этого раздела и вручную. Вставьте прямую ссылку на товар.',
+              style: TextStyle(color: muted),
+            ),
+            if (loading)
+              LinearProgressIndicator(color: blue)
+            else ...[
+              row(
+                I.add,
+                'Следить за товаром',
+                () => updatePrices(term.text.trim()),
+              ),
+              if (watch.isNotEmpty)
+                row(I.search, 'Проверить цены', () => updatePrices()),
+            ],
+            for (final w in watch)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(w['title'], style: TextStyle(color: ink)),
+                subtitle: Text(
+                  [
+                    if (w['before'] != null) "${w['before']} →",
+                    w['price'],
+                    w['date'],
+                    if (w['ok'] == false) 'Нет свежей цены',
+                  ].whereType<String>().join('  '),
+                  style: TextStyle(color: blue),
+                ),
+                trailing: iconTap(
+                  'Удалить',
+                  I.trash,
+                  loading
+                      ? null
+                      : () {
+                          setState(() => watch.remove(w));
+                          save();
+                        },
+                  color: muted,
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class AndroidActions extends StatefulWidget {
+  const AndroidActions({super.key});
+  @override
+  State<AndroidActions> createState() => _AndroidActionsState();
+}
+
+class _AndroidActionsState extends State<AndroidActions> {
+  String week = '';
   Future<void> android(String action) async {
     try {
       final v = await phone.invokeMethod(action);
@@ -115,130 +260,20 @@ class _DiscoverState extends State<Discover> {
     child: routeRow(icon, s, f),
   );
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: paper,
-    appBar: AppBar(
-      leading: iconTap('Закрыть', I.close, () => Navigator.pop(context)),
-      backgroundColor: paper,
-      foregroundColor: ink,
-      title: const Text('Инструменты'),
-    ),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(17, 4, 17, 40),
-        children: [
-          TextField(
-            controller: term,
-            maxLines: 3,
-            minLines: 1,
-            style: TextStyle(color: ink),
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: choiceTrack,
-              hintText: 'Запрос, тема или ссылка',
-              hintStyle: TextStyle(color: muted),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(22),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-          if (note.isNotEmpty) Text(note, style: TextStyle(color: blue)),
-          const SizedBox(height: 18),
-          OptionStrip('Глубина поиска', ['До 2', 'До 4', 'До 7'], depth, (i) {
-            setState(() => depth = i);
-            widget.prefs.setInt('depth55', i);
-          }),
-          Text(
-            'Выберите число источников. Поисковый сайт получит запрос, а OpenRouter — фрагменты страниц для сводки.',
-            style: TextStyle(color: muted),
-          ),
-          const SizedBox(height: 12),
-          row(
-            I.search,
-            'Проверить по источникам',
-            () => query('Проверь по источникам'),
-          ),
-          row(I.link, 'Пересказать статью', () => query('Перескажи')),
-          row(I.search, 'Сравнить цены', () => query('Сравни цены')),
-          title('Новости'),
-          row(I.search, 'Найти новости', () => query('Новости')),
-          row(I.add, 'Сохранить тему из поля', () {
-            final v = term.text.trim();
-            if (v.isEmpty || v.length > 100) {
-              setState(() => note = 'Введите тему до 100 знаков');
-              return;
-            }
-            setState(() {
-              if (!topics.contains(v)) topics.add(v);
-              term.clear();
-            });
-            widget.prefs.setStringList('topics55', topics);
-          }),
-          Wrap(
-            spacing: 7,
-            children: [
-              for (final t in topics)
-                InputChip(
-                  label: Text(t, overflow: TextOverflow.ellipsis),
-                  onPressed: () => query('Новости', t),
-                  onDeleted: () {
-                    setState(() => topics.remove(t));
-                    widget.prefs.setStringList('topics55', topics);
-                  },
-                ),
-            ],
-          ),
-          title('Отслеживание цен'),
-          Text(
-            'Цены проверяются при открытии этого раздела и вручную. Вставьте прямую ссылку на товар в поле сверху.',
-            style: TextStyle(color: muted),
-          ),
-          if (loading)
-            LinearProgressIndicator(color: blue)
-          else ...[
-            row(
-              I.add,
-              'Следить за товаром',
-              () => updatePrices(term.text.trim()),
-            ),
-            if (watch.isNotEmpty)
-              row(I.search, 'Проверить цены', () => updatePrices()),
-          ],
-          for (final w in watch)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(w['title'], style: TextStyle(color: ink)),
-              subtitle: Text(
-                [
-                  if (w['before'] != null) "${w['before']} →",
-                  w['price'],
-                  w['date'],
-                  if (w['ok'] == false) 'Нет свежей цены',
-                ].whereType<String>().join('  '),
-                style: TextStyle(color: blue),
-              ),
-              trailing: iconTap(
-                'Удалить',
-                I.trash,
-                loading
-                    ? null
-                    : () {
-                        setState(() => watch.remove(w));
-                        save();
-                      },
-                color: muted,
-              ),
-            ),
-          title('Android'),
-          row(I.calendar, 'События на семь дней', () => android('weekAgenda')),
-          row(I.add, 'Добавить событие', () => android('eventEditor')),
-          row(I.calendar, 'Открыть календарь', () => android('calendarView')),
-          row(I.system, 'Добавить плитку Атласа', () => android('tilePin')),
-          if (week.isNotEmpty)
-            Text(week, style: TextStyle(color: ink, height: 1.45)),
-        ],
-      ),
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(17, 4, 17, 25),
+      children: [
+        title('Android'),
+        row(I.calendar, 'События на семь дней', () => android('weekAgenda')),
+        row(I.add, 'Добавить событие', () => android('eventEditor')),
+        row(I.calendar, 'Открыть календарь', () => android('calendarView')),
+        row(I.system, 'Добавить плитку Атласа', () => android('tilePin')),
+        if (week.isNotEmpty)
+          Text(week, style: TextStyle(color: ink, height: 1.45)),
+      ],
     ),
   );
 }

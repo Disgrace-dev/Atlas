@@ -30,7 +30,7 @@ partial class Atlas{
        var bytes=Encoding.UTF8.GetBytes(json.Serialize(request)+"\n");
        stream.Write(bytes,0,bytes.Length);
        using(var r=new StreamReader(stream)){
-        if(!r.ReadLine().Contains("Tablet"))throw new Exception("TLS response");
+        if(!r.ReadLine().Contains("apps"))throw new Exception("TLS response");
        }
       }
      });
@@ -44,7 +44,25 @@ partial class Atlas{
   }
  }
  internal static void Verify(string path){
+  Library();
   using(var a=new Atlas(path)){
+   a.ShowInTaskbar=false;a.Opacity=0;a.Show();System.Windows.Forms.Application.DoEvents();
+   a.network.Text="Сеть    192.168.10.2    ▾";
+   a.selected=IPAddress.Parse("192.168.10.2");
+   a.pin=new string('a',64);
+   a.NewInvite();
+   if(!a.ValidInvite(a.challenge)||a.ValidInvite("bad"))throw new Exception("Invalid invitation");
+   string first=a.challenge;
+   a.NewInvite();
+   if(a.ValidInvite(first))throw new Exception("Expired invitation");
+   a.qr.Image.Save("build/fixture56.png",System.Drawing.Imaging.ImageFormat.Png);
+   File.WriteAllText("build/invite56.txt",a.Invite());
+   a.challenge=new string('b',32);
+   using(var bitmap=new System.Drawing.Bitmap(a.Width,a.Height)){
+    a.DrawToBitmap(bitmap,new System.Drawing.Rectangle(0,0,a.Width,a.Height));bitmap.Save("build/desktop56.png",System.Drawing.Imaging.ImageFormat.Png);
+   }
+   a.until=DateTime.MinValue;a.Status();
+   if(a.ValidInvite(a.challenge))throw new Exception("Expired code");
    var token=new string('b',64);
    var key=Hash(Encoding.ASCII.GetBytes(token));
    var req=new Map{{"op","info"},{"token",token}};
@@ -56,12 +74,9 @@ partial class Atlas{
    a.devices[key]="Tablet";check(true);a.CheckTransport(req);
    req["op"]="pointer";check(false);
    req["op"]="start";req["app"]="unknown";check(false);
-   req["op"]="push";req["data"]="{\"chat\":[]}";check(true);
-   if(a.LoadText("sync")!=req["data"].ToString()||File.ReadAllText(Path.Combine(path,"sync")).Contains("chat"))throw new Exception("sync");
-   req["op"]="pull";check(true);
-   req["op"]="remove";req["id"]=key.Substring(0,16);check(true);
-   req["op"]="pull";check(false);
-   if(File.Exists(Path.Combine(path,"sync")))throw new Exception("revoke");
+   foreach(string op in new[]{"push","pull","clear"}){req["op"]=op;check(false);}
+   req["op"]="remove";check(true);
+   req["op"]="info";check(false);
   }
  }
 }
@@ -70,6 +85,6 @@ class Checks{
   var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
   Directory.CreateDirectory(path);
   try{Atlas.Verify(path);Console.WriteLine("AtlasLink and TLS checks passed");}catch(Exception e){Console.WriteLine(e);Environment.ExitCode=1;}
-  finally{foreach(var name in new[]{"devices","time","sync"})File.Delete(Path.Combine(path,name));Directory.Delete(path);}
+  finally{foreach(var name in new[]{"devices"})File.Delete(Path.Combine(path,name));Directory.Delete(path);}
  }
 }

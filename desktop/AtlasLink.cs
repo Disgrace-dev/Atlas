@@ -23,11 +23,6 @@ partial class Atlas : Form {
  readonly string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AtlasLink");
  readonly Dictionary<string,string> devices=new Dictionary<string,string>();
  readonly Dictionary<string,string> apps=new Dictionary<string,string>();
- readonly ListBox list=new ListBox { Dock=DockStyle.Fill };
- readonly Label note=new Label { Dock=DockStyle.Bottom,Height=54 };
- readonly Button allow=new Button { Text="Подключить устройство",Width=209,Height=40 };
- readonly Label address=new Label { Dock=DockStyle.Top,Height=84 };
- readonly ComboBox interfaces=new ComboBox {Dock=DockStyle.Top,DropDownStyle=ComboBoxStyle.DropDownList};
  readonly SemaphoreSlim slots=new SemaphoreSlim(6);
  TcpListener listener;
  X509Certificate2 cert;
@@ -67,15 +62,13 @@ partial class Atlas : Form {
    cert=Certificate();
   }
   if(cert==null)throw new Exception("Windows не создала сертификат для локальной сети.");
-  pin=Hash(cert.RawData).Substring(0,24);
-  foreach(var ip in Dns.GetHostAddresses(Dns.GetHostName()).Where(Local)) interfaces.Items.Add(ip);
-  if(interfaces.Items.Count==0) throw new Exception("Подключитесь к домашней сети и запустите Атлас снова.");
-  interfaces.SelectedIndex=0;
+  pin=Hash(cert.RawData);
+  FindNetworks();
  }
  void Listen(){
   if(listener!=null)listener.Stop();
   until=controlUntil=DateTime.MinValue;
-  var server=listener=new TcpListener((IPAddress)interfaces.SelectedItem,48761);
+  var server=listener=new TcpListener(selected,48761);
   server.Start(8);
   ThreadPool.QueueUserWorkItem(delegate{
    while(true){
@@ -127,28 +120,17 @@ partial class Atlas : Form {
   var denied=new {error="Доступ запрещён или сеанс закончился"};
   if(op=="pair"){
    string label=CleanName(Field(req,"name"));
-   if(DateTime.UtcNow>=until||label==""||devices.Count>=16)return denied;
+   if(!ValidInvite(Field(req,"challenge"))||label==""||(devices.Count>=16&&!devices.ContainsKey(id)))return denied;
    until=DateTime.MinValue; Status();
-   if(!Yes("Подключить «"+label+"»?\nСверьте код на телефоне   "+id.Substring(0,8)+"\nУстройство сможет получать опубликованные данные и отключать другие устройства."))return denied;
+   if(!Yes("Подключить «"+label+"»?\nСверьте код на телефоне   "+id.Substring(0,8)+"\nТелефон сможет запускать добавленные программы и блокировать ПК."))return denied;
    devices[id]=label;Persist();
    return new {ok=true};
   }
   if(!devices.ContainsKey(id))return denied;
   var who=devices[id];
   switch(op){
-   case "info":return new {devices=devices.Select(e=>new {id=e.Key.Substring(0,16),name=e.Value,self=e.Key==id}).ToArray(),apps=apps.Keys.ToArray(),updated=LoadText("time"),pc=Environment.MachineName};
-   case "remove":{
-    var key=devices.Keys.FirstOrDefault(x=>x.Substring(0,16)==Field(req,"id"));
-    if(key==null)return denied;
-    devices.Remove(key);Persist();break;
-   }
-   case "push":{
-    var value=Field(req,"data");
-    if(value.Length==0||Encoding.UTF8.GetByteCount(value)>8000000)return denied;
-    Save("sync",value); Save("time",who+" · "+DateTime.Now.ToString("dd.MM.yyyy HH:mm"));break;
-   }
-   case "pull":return new {data=LoadText("sync")};
-   case "clear":ClearData();break;
+   case "info":return new {apps=apps.Keys.ToArray(),pc=Environment.MachineName};
+   case "remove":devices.Remove(id);Persist();break;
    case "send":{
     var data=Convert.FromBase64String(Field(req,"data"));
     if(data.Length>FileMax)return denied;
@@ -209,53 +191,11 @@ partial class Atlas : Form {
     }break;
   }
  }
- void Status(){
-  address.Text=DateTime.UtcNow<until?"Отпечаток для подключения · 90 секунд\n"+String.Join("  ",Enumerable.Range(0,6).Select(i=>pin.Substring(i*4,4))):"Связь по домашней сети · порт 48761\nПриём новых устройств закрыт";
-  note.Text=(DateTime.UtcNow<controlUntil?"Управление активно · нажмите «Остановить ввод»":"Мышь и клавиатура отключены")+"\nЗакройте окно, чтобы остановить сервер.";
- }
- void ClearData(){foreach(string name in new[]{"sync","time"})File.Delete(Path.Combine(folder,name));}
- void Persist(){Save("devices",json.Serialize(devices));if(devices.Count==0)ClearData();if(controller!=null&&!devices.ContainsKey(controller))controlUntil=DateTime.MinValue;RefreshList();}
- void RefreshList(){list.Items.Clear();foreach(var pair in devices)list.Items.Add(pair.Value+"  ·  "+pair.Key.Substring(0,8));foreach(var a in apps.Keys)list.Items.Add("Программа  ·  "+a);}
- void ActionButton(FlowLayoutPanel row,string title,Action handler){
-  var button=new Button{Text=title,AutoSize=true,Height=40,Padding=new Padding(6)};
-  button.Click+=(s,e)=>{try{handler();}catch(Exception ex){MessageBox.Show(ex.Message);}};row.Controls.Add(button);
- }
- Atlas(string testFolder=null){
-  if(testFolder!=null)folder=testFolder;
-  Text="Атлас  ·  Устройства";Font=new Font("Segoe UI",11);Size=new Size(710,540);MinimumSize=Size;Padding=new Padding(20);StartPosition=FormStartPosition.CenterScreen;
-  BackColor=Color.FromArgb(242,246,251);
-  list.BorderStyle=BorderStyle.None;
-  list.Font=new Font("Segoe UI",13);list.ForeColor=Color.FromArgb(24,43,69);
-  address.Padding=new Padding(0,12,0,0);
-  address.Font=new Font("Segoe UI Semibold",13);address.ForeColor=Color.FromArgb(23,66,125);
-  allow.BackColor=Color.FromArgb(21,101,208);allow.ForeColor=Color.White;allow.FlatStyle=FlatStyle.Flat;
-  var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=114};
-  Controls.Add(list);Controls.Add(note);Controls.Add(buttons);Controls.Add(address);Controls.Add(interfaces);
-  allow.Click+=(s,e)=>{until=DateTime.UtcNow.AddSeconds(90);Status();};buttons.Controls.Add(allow);
-  ActionButton(buttons,"Добавить программу",()=>{
-   using(var picker=new OpenFileDialog{Filter="Программа Windows|*.exe"}){
-    if(picker.ShowDialog(this)!=DialogResult.OK||!picker.FileName.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||picker.FileName.StartsWith(@"\\"))return;
-    apps[Path.GetFileNameWithoutExtension(picker.FileName)]=picker.FileName;
-    Save("apps",json.Serialize(apps));RefreshList();
-   }
-  });
-  ActionButton(buttons,"Удалить выбранное",()=>{
-   int i=list.SelectedIndex;if(i<0)return;var label=list.Items[i];if(!Yes("Удалить выбранное подключение или программу?")||i>=list.Items.Count||!label.Equals(list.Items[i]))return;
-   if(i<devices.Count){devices.Remove(devices.Keys.ElementAt(i));Persist();}
-   else{apps.Remove(apps.Keys.ElementAt(i-devices.Count));Save("apps",json.Serialize(apps));RefreshList();}
-  });
-  ActionButton(buttons,"Остановить ввод",()=>{controlUntil=DateTime.MinValue;Status();});
-  ActionButton(buttons,"Стереть копию",()=>{if(Yes("Удалить данные синхронизации с ПК?"))ClearData();});
-  interfaces.SelectedIndexChanged+=(s,e)=>Listen();
-  var timer=new System.Windows.Forms.Timer{Interval=1000};timer.Tick+=(s,e)=>Status();timer.Start();
-  Shown+=(s,e)=>{try{Init();}catch(Exception ex){MessageBox.Show(ex.Message);Close();}};
-  FormClosing+=(s,e)=>{if(listener!=null)listener.Stop();};
- }
  [STAThread]static void Main(string[] args){
   if(args.Length==1&&args[0]=="--test"){
    if(!Local(IPAddress.Parse("192.168.10.1"))||Local(IPAddress.Parse("8.8.8.8"))||Marshal.SizeOf(typeof(Input))!=40||CleanName("a/b:c")!="abc") Environment.Exit(1);
    return;
   }
-  Application.EnableVisualStyles();Application.Run(new Atlas());
+  Library();Application.EnableVisualStyles();Application.Run(new Atlas());
  }
 }

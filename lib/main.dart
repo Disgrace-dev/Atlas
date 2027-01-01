@@ -550,13 +550,17 @@ class _HomeState extends State<Home>
                             busy || listening || dialogue ? null : devices,
                             ink,
                           ),
-                        if (!overlay)
-                          entry(
-                            I.search,
-                            'Инструменты',
-                            busy || listening || dialogue ? null : toolsPage,
-                            ink,
-                          ),
+                        entry(
+                          I.search,
+                          'Поиск в сети',
+                          busy || listening || dialogue
+                              ? null
+                              : () {
+                                  changeMenu(false);
+                                  input.mode.value = ChatMode.search;
+                                },
+                          blue,
+                        ),
                         if (rows.isNotEmpty)
                           entry(
                             I.checklist,
@@ -590,7 +594,7 @@ class _HomeState extends State<Home>
                                     if (!mounted) return;
                                   }
 
-                                  input.agent.value = true;
+                                  input.mode.value = ChatMode.agent;
                                 },
                           blue,
                         ),
@@ -873,6 +877,7 @@ class _HomeState extends State<Home>
     player?.dispose();
     composerFocus.removeListener(composerFocusChanged);
     composerFocus.dispose();
+    input.mode.removeListener(refreshMode);
     input.dispose();
     scroll.dispose();
     super.dispose();
@@ -2469,6 +2474,18 @@ class _HomeState extends State<Home>
                                   ]),
                                   SizedBox(height: 16),
                                   anchor(5),
+                                  routeRow(
+                                    I.system,
+                                    'Календарь и плитка Android',
+                                    () => paperSheet<void>(
+                                      context: c,
+                                      mini: overlay,
+                                      showDragHandle: true,
+                                      isScrollControlled: true,
+                                      builder: (_) => const AndroidActions(),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
                                   routeRow(I.verified, 'Доступ к функциям', () async {
                                     filter = '';
                                     policy = 0;
@@ -3810,7 +3827,7 @@ class _HomeState extends State<Home>
         return;
       }
       if (entry == 'agent') {
-        input.agent.value = true;
+        input.mode.value = ChatMode.agent;
         return;
       }
       if (entry.startsWith('text:') && entry.length > 5) {
@@ -3825,108 +3842,40 @@ class _HomeState extends State<Home>
     }
   }
 
-  Future<void> toolsPage() async {
-    if (menuOpen) changeMenu(false);
+  Future<void> searchOptions() async {
     closeComposer();
-    final query = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(builder: (_) => Discover(widget.prefs)),
+    final result = await paperSheet<String>(
+      context: context,
+      mini: overlay,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => SearchOptions(widget.prefs, input.text),
     );
-    if (!mounted || query == null || busy) return;
-    if (input.text.isNotEmpty ||
-        quote != null ||
-        input.agent.value ||
-        photo != null ||
-        file != null) {
-      notify('Завершите черновик перед поиском');
-      return;
+    if (mounted && result != null) {
+      input.text = result;
+      input.mode.value = ChatMode.search;
     }
-    input.text = query;
-    await send();
   }
 
   Future<void> devices() async {
     if (menuOpen) changeMenu(false);
     if (busy || editing || listening || dialogue) return;
     closeComposer();
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => LinkPage(
-          () => {
-            'chat': syncChat(rows),
-            if (memory != null) 'memory': memory!.encode(),
-            'style': {
-              'personal': personal.encode(),
-              'appearance': widget.prefs.getString('appearance') ?? 'system',
-            },
-          },
-          (data) async {
-            if (!mounted || busy || editing) {
-              throw 'Дождитесь окончания операции';
-            }
-            final chat = data['chat'] == null
-                ? null
-                : syncChat((data['chat'] as List).cast<Json>());
-            final book = data['memory'] == null
-                ? null
-                : Memory.decode(data['memory']);
-            final style = data['style'];
-            if (style != null) {
-              final mode = style['appearance'];
-              if (!['system', 'dark', 'light'].contains(mode)) {
-                throw 'Неверный формат темы';
-              }
-              final shape = jsonDecode(style['personal']);
-              if (shape is! Json ||
-                  shape['rgb'] != null && shape['rgb'] is! int) {
-                throw 'Повреждена тема';
-              }
-              if (shape['backdrop'] != null) {
-                final image = base64Decode(shape['backdrop']);
-                if (image.isEmpty) throw 'Пустое изображение';
-              }
-              final next = Personal(style['personal']);
-              await widget.prefs.setString(Personal.key, next.encode());
-              await widget.prefs.setString('appearance', mode);
-              personal = next;
-              dark.value = mode == 'system'
-                  ? WidgetsBinding
-                            .instance
-                            .platformDispatcher
-                            .platformBrightness ==
-                        Brightness.dark
-                  : mode == 'dark';
-              await applyAppearance(personal, audible: speak && effects);
-            }
-            if (book != null) await writeMemory(book, clear: true);
-            if (chat != null) {
-              await stop();
-              rows
-                ..clear()
-                ..addAll(chat);
-              history
-                ..clear()
-                ..addAll(
-                  chat
-                      .skip(max(0, chat.length - 16))
-                      .map((r) => {'role': r['role'], 'content': r['text']}),
-                );
-              quote = null;
-              previewRow = null;
-              pendingDelivery = null;
-              clarifyPlan = null;
-              latest = null;
-              persist();
-              await saving;
-            }
-            if (mounted) {
-              setState(() {});
-              bottom();
-            }
-          },
-        ),
-      ),
+    if (widget.prefs.getBool('skipLinkHelp') != true) {
+      final skip = await paperSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => const PlanHelp(link: true),
+      );
+      if (!mounted || skip == null) return;
+      if (skip) await widget.prefs.setBool('skipLinkHelp', true);
+    }
+    if (!mounted) return;
+    await paperSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => const LinkSheet(),
     );
   }
 
@@ -3981,14 +3930,23 @@ class _HomeState extends State<Home>
         ? 'Что на фото?'
         : '';
     if (question.isEmpty) return;
-    final asAgent = input.agent.value;
+    final mode = input.mode.value;
+    final asAgent = mode == ChatMode.agent, asSearch = mode == ChatMode.search;
+    if (asSearch &&
+        (image != null || document != null || interpreting != null)) {
+      notify('Для поиска введите текст без вложений или перевода.');
+      return;
+    }
     if (asAgent) {
       if (image != null || document != null || interpreting != null) {
         notify('Для плана нужен текст без вложений и режима перевода.');
         return;
       }
     }
-    if (!asAgent && image == null && document == null && interpreting == null) {
+    if (mode == ChatMode.normal &&
+        image == null &&
+        document == null &&
+        interpreting == null) {
       final ask = {
         'создай qr-код': 'Какой текст или ссылку записать в код?',
         'создай qr код': 'Какой текст или ссылку записать в код?',
@@ -4016,11 +3974,23 @@ class _HomeState extends State<Home>
         interpreting == null &&
         image == null &&
         document == null &&
-        quote == null) {
-      final web = webIntent(question);
+        (quote == null || asSearch)) {
+      final web =
+          webIntent(question) ??
+          (asSearch
+              ? (question.startsWith('https://') ? 'read' : 'search', question)
+              : null);
       if (web != null) {
         input.clear();
-        add({'role': 'user', 'text': question});
+        final citation = quote;
+        quote = null;
+        clarifyPlan = null;
+        add({
+          'role': 'user',
+          'text': question,
+          'search': true,
+          'quote': ?citation,
+        });
         setState(() {
           busy = true;
           activity = 'Проверяю источники…';
@@ -4461,6 +4431,7 @@ class _HomeState extends State<Home>
       add({
         'role': 'assistant',
         'text': answer,
+        if (requestPlanMode) 'agent': true,
         if (interpreting != null || temporaryRequest || localMessages)
           'skipHistory': true,
       });
@@ -4529,7 +4500,10 @@ class _HomeState extends State<Home>
           ..clear()
           ..addAll(additions);
         reviewFrame = wasFrame;
-        if (input.text.trim().isEmpty) input.text = question;
+        if (input.text.trim().isEmpty) {
+          input.text = question;
+          input.mode.value = mode;
+        }
       }
       add({
         'role': 'error',
@@ -4706,10 +4680,16 @@ class _HomeState extends State<Home>
               MediaQuery.viewInsetsOf(context).bottom -
               MediaQuery.paddingOf(context).vertical <
           640;
+  void refreshMode() {
+    if (mounted) setState(() {});
+  }
+
   Widget titleBar() {
     final compact = rows.isNotEmpty || smallSphere;
 
     final label = switch (phase) {
+      Phase.idle when input.mode.value == ChatMode.agent => 'Режим агента',
+      Phase.idle when input.mode.value == ChatMode.search => 'Поиск в сети',
       Phase.listening => 'Слушаю…',
       Phase.thinking => activity,
       Phase.failed => 'Повторить?',
@@ -4782,7 +4762,11 @@ class _HomeState extends State<Home>
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        color: phase == Phase.idle ? muted : blue,
+                        color:
+                            phase == Phase.idle &&
+                                input.mode.value == ChatMode.normal
+                            ? muted
+                            : blue,
                       ),
                     ),
                   ),
@@ -4928,6 +4912,7 @@ class _HomeState extends State<Home>
   @override
   void initState() {
     super.initState();
+    input.mode.addListener(refreshMode);
     composerFocus.addListener(composerFocusChanged);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -4958,6 +4943,15 @@ class _HomeState extends State<Home>
             AgentDraft.prefix.hasMatch(r['text'])) {
           r['agent'] = true;
           r['text'] = (r['text'] as String).replaceFirst(AgentDraft.prefix, '');
+        }
+        if (r['role'] == 'user' &&
+            r['text'] is String &&
+            AgentDraft.searchPrefix.hasMatch(r['text'])) {
+          r['search'] = true;
+          r['text'] = (r['text'] as String).replaceFirst(
+            AgentDraft.searchPrefix,
+            '',
+          );
         }
         if (r['role'] == 'plan') {
           for (final s in r['steps']) {
@@ -5595,28 +5589,11 @@ class _HomeState extends State<Home>
           padding: EdgeInsets.symmetric(horizontal: 17, vertical: 12),
           decoration: personal.bubble(),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (row['agent'] == true)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 6),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: .21),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white30),
-                  ),
-                  child: const Text(
-                    'Агент',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+              if (row['agent'] == true || row['search'] == true)
+                ModeBadge(
+                  row['agent'] == true ? ChatMode.agent : ChatMode.search,
                 ),
               if (row['quote'] != null) QuoteStrip(row['quote'], bubble: true),
               if (row['file'] != null)
@@ -5670,17 +5647,29 @@ class _HomeState extends State<Home>
     if (row['role'] == 'error') {
       return Text(text, style: TextStyle(color: Color(0xffac3930)));
     }
-    return Column(
+    final agent = row['agent'] == true;
+    final response = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Mark(I.waveform, color: blue, size: 21),
-            Text(
-              '  $assistant',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+            Mark(
+              agent
+                  ? I.bolt
+                  : row['refs'] != null
+                  ? I.search
+                  : I.waveform,
+              color: blue,
+              size: 21,
             ),
-            Spacer(),
+            Expanded(
+              child: Text(
+                agent ? '  Атлас · Агент' : '  $assistant',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+              ),
+            ),
             iconTap(
               'Копировать',
               copies.containsKey(row) ? I.done : I.doc_on_doc,
@@ -5709,6 +5698,7 @@ class _HomeState extends State<Home>
         if (row['refs'] != null) SourceCards(row['refs']) else Sources(text),
       ],
     );
+    return agent ? AgentResponse(child: response) : response;
   }
 
   late bool introPending =
@@ -6244,13 +6234,8 @@ class _HomeState extends State<Home>
                                                   child: Frost(
                                                     cacheWallpaper: true,
                                                     radius: 31,
-                                                    child: Container(
-                                                      padding: EdgeInsets.all(
-                                                        6,
-                                                      ),
-                                                      decoration: surfaceStyle(
-                                                        31,
-                                                      ),
+                                                    child: ComposerFrame(
+                                                      mode: input.mode,
                                                       child: Row(
                                                         children: [
                                                           CompositedTransformTarget(
@@ -6273,9 +6258,9 @@ class _HomeState extends State<Home>
                                                           ),
                                                           Expanded(
                                                             child: LayoutBuilder(
-                                                              builder: (_, constraints) => ValueListenableBuilder<bool>(
+                                                              builder: (_, constraints) => ValueListenableBuilder<ChatMode>(
                                                                 valueListenable:
-                                                                    input.agent,
+                                                                    input.mode,
                                                                 builder: (_, active, field) {
                                                                   final narrow =
                                                                       constraints
@@ -6314,9 +6299,14 @@ class _HomeState extends State<Home>
                                                                         curve:
                                                                             ease,
                                                                         child:
-                                                                            active
-                                                                            ? AgentBadge(() => input.agent.value = false)
-                                                                            : const SizedBox.shrink(),
+                                                                            active ==
+                                                                                ChatMode.normal
+                                                                            ? const SizedBox.shrink()
+                                                                            : ModeBadge(
+                                                                                active,
+                                                                                options: searchOptions,
+                                                                                remove: () => input.mode.value = ChatMode.normal,
+                                                                              ),
                                                                       ),
                                                                       if (narrow)
                                                                         field!
@@ -6388,7 +6378,19 @@ class _HomeState extends State<Home>
                                                                         _,
                                                                       ) => send(),
                                                                       decoration: InputDecoration(
-                                                                        hintText: 'Сообщение',
+                                                                        hintText: switch (input
+                                                                            .mode
+                                                                            .value) {
+                                                                          ChatMode
+                                                                              .normal =>
+                                                                            'Сообщение',
+                                                                          ChatMode
+                                                                              .agent =>
+                                                                            'Цель',
+                                                                          ChatMode
+                                                                              .search =>
+                                                                            'Запрос',
+                                                                        },
                                                                         hintStyle: TextStyle(
                                                                           color:
                                                                               muted,
@@ -6653,7 +6655,8 @@ class MemoryLine extends StatelessWidget {
 }
 
 class PlanHelp extends StatefulWidget {
-  const PlanHelp({super.key});
+  const PlanHelp({super.key, this.link = false});
+  final bool link;
   @override
   State<PlanHelp> createState() => _PlanHelp();
 }
@@ -6705,7 +6708,7 @@ class _PlanHelp extends State<PlanHelp> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Как составить план',
+            widget.link ? 'Как подключить компьютер' : 'Как составить план',
             style: TextStyle(
               color: ink,
               fontSize: 23,
@@ -6714,15 +6717,28 @@ class _PlanHelp extends State<PlanHelp> {
           ),
           const SizedBox(height: 14),
           Text(
-            'В поле ввода появится метка «Агент». Напиши цель и отправь запрос. Атлас предложит шаги и попросит подтвердить их перед выполнением. Крестик на метке вернёт обычный режим.',
+            widget.link
+                ? '1. Запусти AtlasLink на компьютере с Windows. Подключи оба устройства к одной сети.\n\n2. Выбери эту сеть на ПК и наведи камеру телефона на QR-код.\n\n3. Сверь короткий код на обоих экранах и подтверди подключение на компьютере.'
+                : 'В поле ввода появится метка «Агент». Напиши цель и отправь запрос. Атлас предложит шаги и попросит подтвердить их перед выполнением. Крестик на метке вернёт обычный режим.',
             style: TextStyle(color: ink, fontSize: 16, height: 1.45),
           ),
           const SizedBox(height: 12),
           Text(
-            'Например, «Проверь погоду и напомни взять зонт перед выходом».',
+            widget.link
+                ? 'После подключения здесь появятся тачпад, программы и передача файлов.'
+                : 'Например, «Проверь погоду и напомни взять зонт перед выходом».',
             style: TextStyle(color: muted, fontSize: 15, height: 1.4),
           ),
           const SizedBox(height: 16),
+          if (widget.link)
+            routeRow(I.link, 'Скачать AtlasLink для Windows', () async {
+              try {
+                await phone.invokeMethod(
+                  'browse',
+                  'https://github.com/Disgrace-dev/Atlas/releases/latest',
+                );
+              } catch (_) {}
+            }),
           Row(
             children: [
               Expanded(
