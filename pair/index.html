@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0d141e">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Подключение к Атласу</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 10%,#193659,transparent 58%),#0d141e;color:#eef6ff;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100svh;padding:22px}
+main{width:min(380px,100%);text-align:center}img{border-radius:26%;box-shadow:0 12px 50px #279dff29}h1{font-size:29px;letter-spacing:-.9px;line-height:1.15;margin:24px 0 12px}p{color:#b4c6de;margin:0 auto 28px}a{color:#93caff;text-decoration:none;display:block;padding:13px;font-weight:600}#open{background:#96caff;border-radius:28px;color:#0a1f37}a[hidden]{display:none}small{display:block;color:#a8b8ce;margin-top:24px}a:active{opacity:.82}
+</style></head>
+<body><main>
+<img width="88" height="88" src="atlas.png" alt="Атлас">
+<h1>Подключить компьютер</h1>
+<p id="status">Откройте QR-код в AtlasLink и отсканируйте его камерой телефона.</p>
+<a id="open" hidden>Перейти в Атлас</a>
+<a href="https://github.com/Disgrace-dev/Atlas/releases/latest">Скачать приложение</a>
+<small>Если браузер не открыл приложение, выберите в Атласе «Устройства» и отсканируйте QR-код ещё раз.</small>
+</main><script>
+const code=location.hash.slice(1);
+history.replaceState(null,'',location.pathname);
+const parts=/^atlas-link:1:((?:\d{1,3}\.){3}\d{1,3}):[a-f0-9]{64}:[a-f0-9]{32}$/.exec(code);
+if(parts){
+ const ip=parts[1].split('.').map(Number);
+ if(ip.every(v=>v<256)&&(ip[0]===10||ip[0]===192&&ip[1]===168||ip[0]===172&&ip[1]>=16&&ip[1]<=31)){
+  const open=document.getElementById('open');
+  open.href='intent://pair/connect?code='+encodeURIComponent(code)+'#Intent;scheme=atlas-link;package=dev.orbit.atlas;end';
+  open.hidden=false;
+  document.getElementById('status').textContent='Подключайтесь только к своему компьютеру. Адрес в локальной сети — '+parts[1]+'.';
+ }
+}
+</script></body></html>
