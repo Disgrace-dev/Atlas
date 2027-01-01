@@ -1,0 +1,5 @@
+<resources>
+    <string name="atlas_agent">Составить план</string>
+    <string name="atlas_plans">Планы</string>
+    <string name="atlas_computer">Устройства</string>
+</resources>

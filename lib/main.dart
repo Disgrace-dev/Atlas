@@ -1,5 +1,13 @@
+import 'dart:io' as io;
+
+import 'package:crypto/crypto.dart';
+
 import 'answer.dart';
 import 'agent.dart';
+import 'research.dart';
+
+import 'dart:typed_data' show BytesBuilder;
+
 import 'studio.dart';
 import 'chat42.dart';
 import 'chat41.dart';
@@ -35,6 +43,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'router.dart';
 import 'orb.dart';
+
+part 'link_pc.dart';
+part 'discover.dart';
 
 const vault = FlutterSecureStorage();
 const phone = MethodChannel('jarvis/actions');
@@ -532,6 +543,20 @@ class _HomeState extends State<Home>
                       ] else ...[
                         entry(I.memory, 'Память', () => openPanel(true), ink),
                         entry(I.calendar, 'Планы', () => openDesk(), ink),
+                        if (!overlay)
+                          entry(
+                            I.link,
+                            'Устройства',
+                            busy || listening || dialogue ? null : devices,
+                            ink,
+                          ),
+                        if (!overlay)
+                          entry(
+                            I.search,
+                            'Инструменты',
+                            busy || listening || dialogue ? null : toolsPage,
+                            ink,
+                          ),
                         if (rows.isNotEmpty)
                           entry(
                             I.checklist,
@@ -612,7 +637,24 @@ class _HomeState extends State<Home>
         ),
       ),
     );
-    if (!attachments) return Positioned(left: 18, top: 61, child: body);
+    if (!attachments) {
+      return Positioned(
+        left: 18,
+        top: 61,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: max(
+              72,
+              MediaQuery.sizeOf(context).height -
+                  MediaQuery.viewInsetsOf(context).bottom -
+                  MediaQuery.paddingOf(context).vertical -
+                  85,
+            ),
+          ),
+          child: SingleChildScrollView(child: body),
+        ),
+      );
+    }
     return Positioned(
       left: 0,
       top: 0,
@@ -3584,7 +3626,11 @@ class _HomeState extends State<Home>
     setState(() => activity = 'Составляю план…');
     late List<Json> steps;
     try {
-      steps = await requestPlan(Router(keyValue), question);
+      steps = await requestPlan(Router(keyValue), question, context: history);
+    } on PlanAdvice catch (advice) {
+      return advice.steps.indexed
+          .map((s) => '${s.$1 + 1}. ${s.$2}')
+          .join("\n\n");
     } on PlanQuestion catch (missing) {
       clarifyPlan = question;
       return missing.text;
@@ -3742,6 +3788,184 @@ class _HomeState extends State<Home>
     return api.redact((answer['content'] as String? ?? '').trim());
   }
 
+  String? pendingEntry;
+  Future<void> atlasEntry([String? source]) async {
+    try {
+      final entry = source ?? await phone.invokeMethod<Object>('atlasEntry');
+      if (!mounted || entry is! String || entry.isEmpty) return;
+      if (introPending) {
+        pendingEntry = entry;
+        return;
+      }
+      if (busy || editing || listening || dialogue) {
+        notify('Завершите текущее действие');
+        return;
+      }
+      if (entry == 'plans') {
+        await openDesk();
+        return;
+      }
+      if (entry == 'computer') {
+        await devices();
+        return;
+      }
+      if (entry == 'agent') {
+        input.agent.value = true;
+        return;
+      }
+      if (entry.startsWith('text:') && entry.length > 5) {
+        final text = entry.substring(5);
+        setState(() => quote = {'author': 'Выделенный текст', 'text': text});
+        if (input.text.isEmpty) input.text = 'Объясни выделенный текст';
+      }
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      if (mounted) notify('Не удалось открыть действие');
+    }
+  }
+
+  Future<void> toolsPage() async {
+    if (menuOpen) changeMenu(false);
+    closeComposer();
+    final query = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => Discover(widget.prefs)),
+    );
+    if (!mounted || query == null || busy) return;
+    if (input.text.isNotEmpty ||
+        quote != null ||
+        input.agent.value ||
+        photo != null ||
+        file != null) {
+      notify('Завершите черновик перед поиском');
+      return;
+    }
+    input.text = query;
+    await send();
+  }
+
+  Future<void> devices() async {
+    if (menuOpen) changeMenu(false);
+    if (busy || editing || listening || dialogue) return;
+    closeComposer();
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => LinkPage(
+          () => {
+            'chat': syncChat(rows),
+            if (memory != null) 'memory': memory!.encode(),
+            'style': {
+              'personal': personal.encode(),
+              'appearance': widget.prefs.getString('appearance') ?? 'system',
+            },
+          },
+          (data) async {
+            if (!mounted || busy || editing) {
+              throw 'Дождитесь окончания операции';
+            }
+            final chat = data['chat'] == null
+                ? null
+                : syncChat((data['chat'] as List).cast<Json>());
+            final book = data['memory'] == null
+                ? null
+                : Memory.decode(data['memory']);
+            final style = data['style'];
+            if (style != null) {
+              final mode = style['appearance'];
+              if (!['system', 'dark', 'light'].contains(mode)) {
+                throw 'Неверный формат темы';
+              }
+              final shape = jsonDecode(style['personal']);
+              if (shape is! Json ||
+                  shape['rgb'] != null && shape['rgb'] is! int) {
+                throw 'Повреждена тема';
+              }
+              if (shape['backdrop'] != null) {
+                final image = base64Decode(shape['backdrop']);
+                if (image.isEmpty) throw 'Пустое изображение';
+              }
+              final next = Personal(style['personal']);
+              await widget.prefs.setString(Personal.key, next.encode());
+              await widget.prefs.setString('appearance', mode);
+              personal = next;
+              dark.value = mode == 'system'
+                  ? WidgetsBinding
+                            .instance
+                            .platformDispatcher
+                            .platformBrightness ==
+                        Brightness.dark
+                  : mode == 'dark';
+              await applyAppearance(personal, audible: speak && effects);
+            }
+            if (book != null) await writeMemory(book, clear: true);
+            if (chat != null) {
+              await stop();
+              rows
+                ..clear()
+                ..addAll(chat);
+              history
+                ..clear()
+                ..addAll(
+                  chat
+                      .skip(max(0, chat.length - 16))
+                      .map((r) => {'role': r['role'], 'content': r['text']}),
+                );
+              quote = null;
+              previewRow = null;
+              pendingDelivery = null;
+              clarifyPlan = null;
+              latest = null;
+              persist();
+              await saving;
+            }
+            if (mounted) {
+              setState(() {});
+              bottom();
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> pcRun(String command) async {
+    String result;
+    try {
+      final p = await AtlasPeer.load();
+      if (p == null) throw 'Откройте «Устройства» и подключите компьютер.';
+      if (!mounted) return;
+      if (pcActions.containsKey(command)) {
+        if (await confirm(
+              context,
+              '${pcActions[command]}?',
+              'Сохраните работу на компьютере.',
+              'Продолжить',
+            ) !=
+            true) {
+          return;
+        }
+        await p.call(command);
+      } else {
+        final apps = (await p.call('info'))['apps'] as List;
+        final app = apps
+            .where((s) => s.toString().toLowerCase() == command)
+            .firstOrNull;
+        if (app == null) {
+          throw 'Добавьте программу в AtlasLink. Доступны · ${apps.join(", ")}';
+        }
+        await p.call('start', {'app': app});
+      }
+      result = 'Компьютер принял команду.';
+    } catch (e) {
+      result = linkError(e);
+    }
+    if (mounted) {
+      add({'role': 'assistant', 'text': result, 'skipHistory': true});
+    }
+  }
+
   Future<void> send() async {
     if (busy || listening || picking || clearing || editing) return;
     if (attaching) showTray(false);
@@ -3763,9 +3987,8 @@ class _HomeState extends State<Home>
         notify('Для плана нужен текст без вложений и режима перевода.');
         return;
       }
-      question = 'Агент, $question';
     }
-    if (image == null && document == null && interpreting == null) {
+    if (!asAgent && image == null && document == null && interpreting == null) {
       final ask = {
         'создай qr-код': 'Какой текст или ссылку записать в код?',
         'создай qr код': 'Какой текст или ссылку записать в код?',
@@ -3794,6 +4017,52 @@ class _HomeState extends State<Home>
         image == null &&
         document == null &&
         quote == null) {
+      final web = webIntent(question);
+      if (web != null) {
+        input.clear();
+        add({'role': 'user', 'text': question});
+        setState(() {
+          busy = true;
+          activity = 'Проверяю источники…';
+        });
+        try {
+          final (answer, cards) = await research(
+            web,
+            widget.prefs.getInt('depth55') ?? 1,
+            keyValue.isEmpty ? null : Router(keyValue),
+          );
+          if (!mounted) return;
+          history.addAll([
+            {'role': 'user', 'content': question},
+            {'role': 'assistant', 'content': answer},
+          ]);
+          if (history.length > 16) history.removeRange(0, history.length - 16);
+          add({'role': 'assistant', 'text': answer, 'refs': cards});
+          if (speak) unawaited(read(rows.length - 1));
+        } catch (e) {
+          if (mounted) {
+            add({
+              'role': 'assistant',
+              'text': e is String ? e : 'Не удалось прочитать источники.',
+            });
+          }
+        } finally {
+          if (mounted) setState(() => busy = false);
+        }
+        return;
+      }
+      final pc = pcCommand(question);
+      if (pc != null) {
+        input.clear();
+        add({'role': 'user', 'text': question, 'skipHistory': true});
+        setState(() => busy = true);
+        try {
+          await pcRun(pc);
+        } finally {
+          if (mounted) setState(() => busy = false);
+        }
+        return;
+      }
       final spec = naturalRule(question);
       if (spec != null) {
         final rule = spec.$1;
@@ -3874,7 +4143,7 @@ class _HomeState extends State<Home>
         interpreting == null &&
         (asAgent || quickCommand(question)?.$1 != "agent_job") &&
         canPlan &&
-        (wantsPlan(question) || continuing);
+        (asAgent || wantsPlan(question) || continuing);
     if (continuation != null &&
         RegExp(
           r'^(отмена|отмени|стоп|не надо|хватит)[.!]?$',
@@ -3924,7 +4193,8 @@ class _HomeState extends State<Home>
     }
     if (!mounted) return;
 
-    if (image == null &&
+    if (!requestPlanMode &&
+        image == null &&
         document == null &&
         RegExp(
           r'^позвони (ему|ей)[.!]?$',
@@ -3954,7 +4224,8 @@ class _HomeState extends State<Home>
       question = 'Позвони $target';
     }
     if (!mounted) return;
-    if (image == null &&
+    if (!requestPlanMode &&
+        image == null &&
         document == null &&
         RegExp(
           r'^с(?:оздай|генерируй) (?:над[её]жный )?пароль(?: (?:на |длиной )?\d{1,3}(?: символ(?:а|ов)?)?)?[.!]?$',
@@ -4062,6 +4333,7 @@ class _HomeState extends State<Home>
     add({
       'role': 'user',
       'text': question,
+      if (requestPlanMode) 'agent': true,
       if (interpreting != null || temporaryRequest || localMessages)
         'skipHistory': true,
       'image': image,
@@ -4681,6 +4953,12 @@ class _HomeState extends State<Home>
     }
     try {
       for (final r in (jsonDecode(widget.saved) as List).cast<Json>()) {
+        if (r['role'] == 'user' &&
+            r['text'] is String &&
+            AgentDraft.prefix.hasMatch(r['text'])) {
+          r['agent'] = true;
+          r['text'] = (r['text'] as String).replaceFirst(AgentDraft.prefix, '');
+        }
         if (r['role'] == 'plan') {
           for (final s in r['steps']) {
             if (['busy', 'wait'].contains(s['state'])) {
@@ -4701,7 +4979,14 @@ class _HomeState extends State<Home>
       }
     } catch (_) {}
     if (rows.isNotEmpty) bottom();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) atlasEntry();
+    });
     phone.setMethodCallHandler((call) async {
+      if (call.method == 'atlasEntry') {
+        await atlasEntry(call.arguments as String?);
+        return;
+      }
       if (call.method == 'dropped' &&
           mounted &&
           !busy &&
@@ -5312,6 +5597,27 @@ class _HomeState extends State<Home>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (row['agent'] == true)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: .21),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white30),
+                  ),
+                  child: const Text(
+                    'Агент',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               if (row['quote'] != null) QuoteStrip(row['quote'], bubble: true),
               if (row['file'] != null)
                 GestureDetector(
@@ -5400,7 +5706,7 @@ class _HomeState extends State<Home>
           Answer(text, selectable: true, style: AtlasType.message),
         if (identical(previewRow, row) && pendingDelivery != null)
           deliveryButtons(),
-        Sources(text),
+        if (row['refs'] != null) SourceCards(row['refs']) else Sources(text),
       ],
     );
   }
@@ -5529,7 +5835,9 @@ class _HomeState extends State<Home>
   Future<void> startAtlas() async {
     if (!mounted) return;
     setState(() => introPending = false);
-    queueSetup();
+    final e = pendingEntry;
+    pendingEntry = null;
+    if (e == null) queueSetup();
     try {
       if (!await widget.prefs.setBool(introFlag, true)) {
         throw StateError('intro');
@@ -5538,6 +5846,7 @@ class _HomeState extends State<Home>
       if (mounted) notify('Не удалось сохранить завершение приветствия');
     }
     if (mounted && rows.isNotEmpty) bottom();
+    if (mounted && e != null) await atlasEntry(e);
   }
 
   @override

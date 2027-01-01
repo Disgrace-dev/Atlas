@@ -19,6 +19,19 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val transfer by lazy { AtlasTransfer(this) }
+    private fun entry():String?{
+        val value=when(intent.action){
+            Intent.ACTION_PROCESS_TEXT->"text:"+intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty().take(5000)
+            "dev.orbit.atlas.PLANS"->"plans"
+            "dev.orbit.atlas.COMPUTER"->"computer"
+            "dev.orbit.atlas.AGENT"->"agent"
+            else->return null
+        }
+        intent.action=Intent.ACTION_MAIN
+        intent.removeExtra(Intent.EXTRA_PROCESS_TEXT)
+        return value
+    }
     private var inboxVoice:android.speech.tts.TextToSpeech?=null
     private fun inbox(reply:MethodChannel.Result){
         if(inboxVoice!=null){reply.success("Дождитесь окончания чтения.");return}
@@ -75,6 +88,7 @@ class MainActivity : FlutterActivity() {
     private var captureReply:MethodChannel.Result?=null
     private var picking: MethodChannel.Result? = null
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        if(requestCode==872||requestCode==873){transfer.finish(requestCode,if(resultCode==RESULT_OK)data?.data else null);return}
         if(requestCode==841||requestCode==842||requestCode==843){fileActions.result(requestCode,resultCode,data);return}
         if(requestCode==797){
             val (app,reply)=sharing?:return
@@ -247,6 +261,7 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(next)
         setIntent(next)
         if(::bridge.isInitialized) bridge.invokeMethod("overlay",next.action==Intent.ACTION_ASSIST)
+        if(::bridge.isInitialized)entry()?.let{bridge.invokeMethod("atlasEntry",it)}
     }
     private fun endSpeech(){
         localSpeech.cancel()
@@ -420,6 +435,16 @@ class MainActivity : FlutterActivity() {
         bridge.setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "atlasEntry"->result.success(entry())
+                    "linkFile","linkSave"->transfer.choose(call,result)
+                    "tilePin"->{
+                        if(android.os.Build.VERSION.SDK_INT>=33){
+                            getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(android.content.ComponentName(this,AtlasTile::class.java),"Атлас",android.graphics.drawable.Icon.createWithResource(this,R.drawable.tile_atlas),mainExecutor){result.success(it)}
+                        }else result.success(-1)
+                    }
+                    "weekAgenda"->withGrant(arrayOf(android.Manifest.permission.READ_CALENDAR),result){transfer.week()}
+                    "eventEditor"->{startActivity(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI));result.success(null)}
+                    "calendarView"->{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("content://com.android.calendar/time/"+System.currentTimeMillis())));result.success(null)}
                     "stopInbox"->{inboxVoice?.stop();inboxVoice?.shutdown();inboxVoice=null;result.success(null)}
                     "speakInbox"->inbox(result)
                     "appearance"->result.success(Windows.configure(this,call))

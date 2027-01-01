@@ -1,0 +1,11 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="agent" android:shortcutShortLabel="@string/atlas_agent" android:icon="@mipmap/ic_launcher">
+        <intent android:action="dev.orbit.atlas.AGENT" android:targetPackage="dev.orbit.atlas" android:targetClass="dev.orbit.atlas.MainActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="plans" android:shortcutShortLabel="@string/atlas_plans" android:icon="@mipmap/ic_launcher">
+        <intent android:action="dev.orbit.atlas.PLANS" android:targetPackage="dev.orbit.atlas" android:targetClass="dev.orbit.atlas.MainActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="computer" android:shortcutShortLabel="@string/atlas_computer" android:icon="@mipmap/ic_launcher">
+        <intent android:action="dev.orbit.atlas.COMPUTER" android:targetPackage="dev.orbit.atlas" android:targetClass="dev.orbit.atlas.MainActivity"/>
+    </shortcut>
+</shortcuts>

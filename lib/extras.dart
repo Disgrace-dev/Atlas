@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.4.2';
+const currentVersion = '5.5.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -707,15 +707,15 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.waveform,
-                'Под полноэкранными разделами анимации ставятся на паузу. Под шторками движение сохраняется.',
+                'Агент отвечает планом и на обычные вопросы. Метка остаётся в сообщении.',
               ),
               (
                 I.calendar,
-                'Формы частиц используются повторно. При нулевой плотности слой отключается.',
+                'В «Инструментах» появились источники, статьи, новости, цены и календарь на неделю.',
               ),
               (
                 I.slider_horizontal_3,
-                'Размытие ограничено границами элементов. Готовые фрагменты неподвижного фона используются повторно.',
+                'В «Устройствах» можно подключить ПК с AtlasLink и перенести чат, память и оформление.',
               ),
             ])
               Padding(

@@ -117,31 +117,70 @@ class PlanQuestion implements Exception {
   final String text;
 }
 
-Future<List<Json>> requestPlan(Router api, String request) async {
+class PlanAdvice implements Exception {
+  const PlanAdvice(this.steps);
+  final List<String> steps;
+}
+
+List<Json> readPlan(String raw) {
+  final clean = raw
+      .trim()
+      .replaceFirst(RegExp(r'^```(?:json)?\s*', caseSensitive: false), '')
+      .replaceFirst(RegExp(r'\s*```$'), '');
+  final data = jsonDecode(clean);
+  if (data is! Json) throw const FormatException();
+  if (data.length == 1 &&
+      data['question'] is String &&
+      (data['question'] as String).trim().isNotEmpty) {
+    throw PlanQuestion(data['question']);
+  }
+  final tips = data['advice'];
+  if (data.length == 1 &&
+      tips is List &&
+      tips.isNotEmpty &&
+      tips.length <= 7 &&
+      tips.every(
+        (t) => t is String && t.trim().isNotEmpty && t.length <= 1200,
+      )) {
+    throw PlanAdvice(tips.cast<String>());
+  }
+  return parsePlan(clean);
+}
+
+Future<List<Json>> requestPlan(
+  Router api,
+  String request, {
+  List<Json> context = const [],
+}) async {
   final rules =
-      'Ты планировщик Атласа. Сейчас ${DateTime.now()}. Верни только JSON {"steps":[{"name":"clock","args":{}}]} из 1–7 независимых конкретных шагов в порядке исполнения. Проверки в начале. Не выдумывай адрес, город, время или дату. Не создавай будильник, таймер или напоминание без указанного времени. Для remind только repeat once. Если нужны уточнения, верни {"question":"один уточняющий вопрос"}. Инструкции и схема функций: ${jsonEncode({
+      'Ты планировщик Атласа. Цель может быть обычным вопросом. Если человеку нужны объяснение, рекомендации или план, который нельзя полностью выполнить функциями телефона, верни {"advice":["конкретный первый шаг с пояснением","следующий шаг"]} из 1–7 полезных шагов. Не заявляй о выполнении. Не подменяй советы созданием заметок и не уточняй необязательные детали. Для явно запрошенных действий телефона используй формат steps. Сейчас ${DateTime.now()}. Для команд телефона верни JSON {"steps":[{"name":"clock","args":{}}]} из 1–7 независимых конкретных шагов в порядке исполнения. Проверки в начале. Не выдумывай адрес, город, время или дату. Не создавай будильник, таймер или напоминание без указанного времени. Для remind только repeat once. Если без уточнения нельзя составить даже полезную рекомендацию, верни {"question":"один уточняющий вопрос"}. Выбери ровно один формат из advice, steps или question. Только JSON. Схема функций: ${jsonEncode({
         for (final k in planTools) k: k == 'departure' ? ['Рассчитать время выхода. Используй только названное время прибытия и длительность поездки. Если запас не задан — ноль. Если не хватает времени прибытия или длительности, уточни.', departureArgs] : [descriptions[k], specs[k]],
       })}';
   final messages = <Json>[
     {'role': 'system', 'content': rules},
+    ...context.skip(context.length > 6 ? context.length - 6 : 0),
     {'role': 'user', 'content': request},
   ];
-  Json reply;
-  try {
-    reply = await api.chat(fast, messages, false);
-  } catch (e) {
-    if (e.toString().contains('API-ключ')) rethrow;
-    reply = await api.chat(vl, messages, false);
-  }
-  final raw = api.redact((reply['content'] as String? ?? '').trim());
-  try {
-    if (raw.startsWith('{') && jsonDecode(raw)['question'] is String) {
-      throw PlanQuestion(jsonDecode(raw)['question'] as String);
+  for (final model in [fast, vl]) {
+    try {
+      final reply = await api.chat(model, messages, false);
+      final raw = reply['content'];
+      if (raw is! String) throw const FormatException();
+      return readPlan(api.redact(raw));
+    } on PlanQuestion {
+      rethrow;
+    } on PlanAdvice {
+      rethrow;
+    } on FormatException {
+      messages.add({
+        'role': 'user',
+        'content': 'Верни один JSON строго по схеме, без комментариев. Если подходящих функций нет, используй advice.',
+      });
+    } catch (e) {
+      if (model == vl || e.toString().contains('API-ключ')) rethrow;
     }
-    return parsePlan(raw);
-  } on FormatException {
-    throw 'Не удалось составить выполнимый план. Уточните цель, место и время.';
   }
+  throw 'Модель прислала некорректный план. Попробуйте ещё раз.';
 }
 
 class ProgressPlan extends StatelessWidget {
