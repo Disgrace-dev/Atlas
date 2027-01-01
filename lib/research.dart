@@ -1,3 +1,5 @@
+import 'guard.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -322,12 +324,15 @@ Future<(String, List<Json>)> research(
   }
   final facts = [
     for (final (i, h) in refs.indexed)
-      if (news || h['text'].toString().length > 30)
+      if ((news || h['text'].toString().length > 30) &&
+          !injection('${h['title']} ${h['text']}'))
         {
           'id': i + 1,
           'title': h['title'],
           'site': Uri.parse(h['url']).host,
-          'excerpt': shortText(h['text'], mode == 'read' ? 6500 : 1900),
+          'excerpt': maskPrivate(
+            shortText(h['text'], mode == 'read' ? 6500 : 1900),
+          ),
         },
   ];
   if (facts.isEmpty) return ('Не удалось прочитать текст источников.', cards);

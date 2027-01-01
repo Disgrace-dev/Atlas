@@ -1,3 +1,5 @@
+import 'guard.dart';
+
 import 'dart:convert';
 
 class Memory {
@@ -400,6 +402,7 @@ class Memory {
       if (row['role'] != 'user' && row['role'] != 'assistant') continue;
       final text = row['content'];
       if (text is! String || text.trim().isEmpty) continue;
+      if (unsafeMemory(text)) return this;
       if (RegExp(
         r'запомни на |не запоминай|не сохраняй|забудь|парол|секрет|токен|api.?key|sk-or-|(?:\d[ -]?){7,}',
         caseSensitive: false,

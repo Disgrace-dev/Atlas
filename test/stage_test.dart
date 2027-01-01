@@ -20,7 +20,8 @@ class Trial extends Router {
   int requests = 0;
   @override
   Future<Json> chat(String model, List<Json> messages, bool tools) async {
-    if (!tools) {
+    if (messages.last['content'] is List) {
+      expect(tools, isFalse);
       final parts = messages.last['content'] as List;
       expect(parts.length, 3);
       expect(parts.last['image_url']['url'], endsWith('second'));
@@ -38,6 +39,7 @@ class Trial extends Router {
         ],
       };
     }
+    expect(tools, isFalse, reason: 'Results cannot request another action');
     expect(messages.where((e) => e['role'] == 'tool').length, 2);
     return {'content': 'готово'};
   }

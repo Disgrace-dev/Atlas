@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '5.11.0';
+const currentVersion = '5.12.0';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -710,15 +710,15 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.touchpad,
-                'Изменено направление вертикальной прокрутки. Два пальца влево или вправо прокручивают окно по горизонтали.',
+                'Поиск по смыслу теперь использует индекс на телефоне. Новые записи добавляются в фоне.',
               ),
               (
                 I.grid,
-                'В поле ввода пульта появились кнопки стирания и отправки текста.',
+                'При исправлении или удалении воспоминания обновляется и его индекс.',
               ),
               (
                 I.waveform,
-                'В AtlasLink можно включить запуск в трее при входе в Windows.',
+                'Атлас сверяет вызовы функций с вашей просьбой и отделяет команды от текста вложений.',
               ),
             ])
               Padding(
