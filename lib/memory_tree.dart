@@ -3,8 +3,18 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'memory.dart';
+
+import 'dart:convert';
+
+import 'branches.dart';
+import 'guard.dart';
+import 'personal.dart';
+import 'router.dart' as ai;
 import 'orb.dart';
 import 'typography.dart';
+
+part 'canopy.dart';
+part 'tree_actions.dart';
 
 typedef TreeItem = ({String text, int category});
 typedef Similar = bool Function(String, String);
@@ -31,7 +41,9 @@ Color _tint(int i) => [
 Color _tone(int i) => dark.value ? _tint(i) : Color.lerp(_tint(i), ink, .43)!;
 
 class TreeData {
-  TreeData(Memory memory, this.related) : pins = memory.pins {
+  TreeData(Memory memory, this.related, {Map<String, String>? draft})
+    : graph = draft ?? Map.of(memory.graph),
+      pins = memory.pins {
     for (final t in memory.facts) {
       if (t.trim().isNotEmpty && Memory.current(t)) {
         items.add((text: t, category: Memory.category(t)));
@@ -46,6 +58,16 @@ class TreeData {
       branches.putIfAbsent(node.category, () => []).add(node);
     }
   }
+  final Map<String, String> graph;
+  late final ids = {for (final item in items) item: memoryId(item.text)};
+  String pair(TreeItem a, TreeItem b) => pairId(ids[a]!, ids[b]!);
+  String? topic(TreeItem n) => graph[ids[n]];
+  bool merged(TreeItem a, TreeItem b) => graph[pair(a, b)] == 'combined';
+  void setEdge(TreeItem a, TreeItem b, String kind) {
+    if (a == b || !items.contains(a) || !items.contains(b)) return;
+    graph[pair(a, b)] = kind;
+  }
+
   final Set<String> pins;
   final Similar? related;
   final items = <TreeItem>{};
@@ -55,12 +77,22 @@ class TreeData {
     for (final other in items) {
       if (other == node) continue;
       final a = node.text, b = other.text;
-      if (node.category != 2 && other.category != 2 && Memory.conflict(a, b)) {
+      final state = graph[pair(node, other)];
+      if (state == 'off') continue;
+      if (state == 'combined') {
+        results[other] = 'Объединено';
+      } else if (state == 'manual') {
+        results[other] = 'Вручную';
+      } else if (node.category != 2 &&
+          other.category != 2 &&
+          Memory.conflict(a, b)) {
         results[other] = 'Возможное расхождение';
       } else if (related?.call(a, b) == true) {
         results[other] = 'Близко по смыслу';
       } else if (Memory.linked(a, b)) {
         results[other] = 'Общие слова';
+      } else if (topic(node) != null && topic(node) == topic(other)) {
+        results[other] = topic(node)!;
       }
     }
     return results;
@@ -73,6 +105,11 @@ Future<TreeItem?> openMemoryTree(
   required Similar? related,
   required OrbLook look,
   required double fraction,
+  Personal? style,
+  Map<String, String>? draft,
+  Set<String> sources = const {},
+  String apiKey = "",
+  bool allowCloud = false,
 }) {
   final mini = fraction < 1;
   final noMotion = MediaQuery.disableAnimationsOf(context);
@@ -105,7 +142,15 @@ Future<TreeItem?> openMemoryTree(
               top: Radius.circular(mini ? 30 : 0),
             ),
             color: paper,
-            child: MemoryTree(data: TreeData(memory, related), look: look),
+            child: MemoryTree(
+              data: TreeData(memory, related, draft: draft),
+              look: look,
+              style: style,
+              sources: sources,
+              apiKey: apiKey,
+              editable: draft != null,
+              allowCloud: allowCloud,
+            ),
           ),
         ),
       ),
@@ -117,18 +162,56 @@ class MemoryTree extends StatefulWidget {
   const MemoryTree({
     super.key,
     required this.data,
+    this.style,
+    this.sources = const {},
+    this.editable = false,
+    this.apiKey = "",
+    this.allowCloud = false,
     this.look = const OrbLook(),
   });
   final TreeData data;
+  final Personal? style;
+  final Set<String> sources;
+  final bool editable, allowCloud;
+  final String apiKey;
   final OrbLook look;
   @override
   State<MemoryTree> createState() => _TreeState();
 }
 
 class _TreeState extends State<MemoryTree> {
+  late final prefs = widget.style ?? Personal();
+  late final paintStyle = TreeStyle(prefs);
+  late bool mapOpen = widget.sources.isNotEmpty;
+  TreeItem? fading;
+  final folded = <String>{};
+  bool organizing = false;
+  bool loading = false;
+  String status = '';
+  void redraw(VoidCallback update) => setState(update);
+  @override
+  void initState() {
+    super.initState();
+    if (widget.editable && widget.data.graph['auto'] == 'on') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) organize(automatic: true);
+      });
+    }
+  }
+
   int? category;
   final route = <TreeItem>[];
   void back() {
+    if (category == null && (organizing || mapOpen && widget.sources.isEmpty)) {
+      setState(() {
+        if (organizing) {
+          organizing = false;
+        } else {
+          mapOpen = false;
+        }
+      });
+      return;
+    }
     if (category == null) {
       Navigator.pop(context);
       return;
@@ -143,6 +226,8 @@ class _TreeState extends State<MemoryTree> {
   }
 
   void visit(TreeItem n) => setState(() {
+    status = "";
+    category ??= n.category;
     final i = route.indexOf(n);
     if (i < 0) {
       route.add(n);
@@ -165,19 +250,24 @@ class _TreeState extends State<MemoryTree> {
   Widget build(BuildContext context) {
     final data = widget.data, focus = route.lastOrNull, id = category;
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final title = focus != null
+    final title = organizing
+        ? 'Управление'
+        : id == null && widget.sources.isNotEmpty
+        ? 'Контекст ответа'
+        : focus != null
         ? 'Связи'
         : id == null
         ? 'Дерево памяти'
         : Memory.categories[id];
     final links = focus == null ? null : data.links(focus);
     return PopScope<TreeItem>(
-      canPop: id == null,
+      canPop:
+          id == null && !organizing && (!mapOpen || widget.sources.isNotEmpty),
       onPopInvokedWithResult: (popped, _) {
         if (!popped) back();
       },
       child: CustomPaint(
-        painter: _Sky(),
+        painter: _Sky(paintStyle),
         child: SafeArea(
           child: Center(
             child: ConstrainedBox(
@@ -188,8 +278,16 @@ class _TreeState extends State<MemoryTree> {
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
                     child: Row(
                       children: [
-                        if (id != null)
+                        if (id != null ||
+                            organizing ||
+                            mapOpen && widget.sources.isEmpty)
                           button(I.previous, 'Назад', back)
+                        else if (widget.editable)
+                          button(
+                            I.slider_horizontal_3,
+                            'Управление ветвями',
+                            () => setState(() => organizing = true),
+                          )
                         else
                           const SizedBox(width: 46),
                         Expanded(
@@ -198,6 +296,7 @@ class _TreeState extends State<MemoryTree> {
                             child: Text(title, style: AtlasType.title),
                           ),
                         ),
+
                         button(
                           I.close,
                           'Закрыть дерево',
@@ -220,8 +319,20 @@ class _TreeState extends State<MemoryTree> {
                           child: child,
                         ),
                       ),
-                      child: id == null
-                          ? _overview(data, reduced)
+                      child: organizing
+                          ? manage()
+                          : id == null
+                          ? mapOpen
+                                ? Canopy(
+                                    data: data,
+                                    style: paintStyle,
+                                    sources: widget.sources,
+                                    editable: widget.editable,
+                                    onSelect: visit,
+                                    link: linkPair,
+                                    look: widget.look,
+                                  )
+                                : _overview(data, reduced)
                           : _branch(id, focus, links),
                     ),
                   ),
@@ -262,9 +373,26 @@ class _TreeState extends State<MemoryTree> {
     }
     return Column(
       children: [
-        Text(
-          'Цветная точка — одно воспоминание',
-          style: TextStyle(color: muted, fontSize: 14),
+        Press(
+          () => setState(() => mapOpen = true),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+            decoration: BoxDecoration(
+              color: choiceTrack,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Mark(I.expand, color: blue, size: 16),
+                const SizedBox(width: 8),
+                Text(
+                  'Карта связей',
+                  style: TextStyle(color: blue, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
         ),
         Expanded(
           child: LayoutBuilder(
@@ -295,134 +423,188 @@ class _TreeState extends State<MemoryTree> {
                     ),
               ];
               return Center(
-                child: SingleChildScrollView(
-                  child: SizedBox(
-                    width: w,
-                    height: h,
-                    child: TweenAnimationBuilder<double>(
-                      duration: Duration(milliseconds: reduced ? 0 : 900),
-                      curve: Curves.easeOutCubic,
-                      tween: Tween(begin: 0, end: 1),
-                      builder: (_, v, _) => Stack(
-                        children: [
-                          Positioned.fill(
-                            child: RepaintBoundary(
-                              child: CustomPaint(
-                                painter: _Boughs(root, points, groups, data, v),
-                              ),
-                            ),
-                          ),
-                          for (final (i, id) in groups.indexed)
-                            Positioned(
-                              left: points[i].dx - w * .219,
-                              top: points[i].dy - 36,
-                              width: w * .438,
-                              child: Opacity(
-                                opacity: ((v - .28 - (n - 1 - i) * .042) * 3)
-                                    .clamp(0, 1),
-                                child: Press(
-                                  () => setState(() => category = id),
-                                  Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: 55,
-                                        height: 55,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: Color.alphaBlend(
-                                            _tint(id).withValues(alpha: .12),
-                                            paper,
-                                          ),
-                                          border: Border.all(
-                                            color: _tone(id)
-                                                .withValues(alpha: .48),
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: _tint(id)
-                                                  .withValues(alpha: .16),
-                                              blurRadius: 24,
-                                            ),
-                                          ],
-                                        ),
-                                        child: Center(
-                                          child: Mark(
-                                            _icons[id],
-                                            color: _tone(id),
-                                            size: 25,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 5,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: paper,
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                          ),
-                                          child: Text.rich(
-                                            TextSpan(
-                                              text: Memory.categories[id],
-                                              children: [
-                                                TextSpan(
-                                                  text:
-                                                      '  ${data.branches[id]!.length}',
-                                                  style: TextStyle(
-                                                    color: _tone(id),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600,
-                                              color: ink,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 1.7,
+                  panEnabled: false,
+                  onInteractionUpdate: (d) {
+                    if (d.pointerCount > 1 && d.scale > 1.13 && !mapOpen) {
+                      setState(() => mapOpen = true);
+                    }
+                  },
+                  child: SingleChildScrollView(
+                    child: SizedBox(
+                      width: w,
+                      height: h,
+                      child: TweenAnimationBuilder<double>(
+                        duration: Duration(milliseconds: reduced ? 0 : 900),
+                        curve: Curves.easeOutCubic,
+                        tween: Tween(begin: 0, end: 1),
+                        builder: (_, v, _) => Stack(
+                          children: [
+                            Positioned.fill(
+                              child: RepaintBoundary(
+                                child: CustomPaint(
+                                  painter: _Boughs(
+                                    root,
+                                    points,
+                                    groups,
+                                    data,
+                                    v,
+                                    paintStyle,
                                   ),
-                                  tip: Memory.categories[id],
                                 ),
                               ),
                             ),
-                          Positioned(
-                            left: root.dx - 46,
-                            top: root.dy - 46,
-                            width: 92,
-                            height: 92,
-                            child: Orb(look: widget.look),
-                          ),
-                          Positioned(
-                            bottom: 12,
-                            left: 12,
-                            right: 12,
-                            child: Center(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  '$count ${count % 100 >= 11 && count % 100 <= 14
-                                      ? "записей"
-                                      : count % 10 == 1
-                                      ? "запись"
-                                      : count % 10 >= 2 && count % 10 <= 4
-                                      ? "записи"
-                                      : "записей"}',
-                                  style: AtlasType.section,
+                            if (v == 1)
+                              Positioned.fill(
+                                child: PulseTrails(
+                                  style: paintStyle,
+                                  paths: [
+                                    for (final (i, pt) in points.indexed)
+                                      (
+                                        paintStyle.path(
+                                          Offset(
+                                            root.dx,
+                                            pt.dx == root.dx
+                                                ? root.dy
+                                                : pt.dy +
+                                                      math.min(
+                                                        (root.dy -
+                                                                points
+                                                                    .first
+                                                                    .dy) *
+                                                            .26,
+                                                        (root.dy - pt.dy) * .65,
+                                                      ),
+                                          ),
+                                          pt - const Offset(0, 8),
+                                        ),
+                                        paintStyle.color(groups[i]),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            for (final (i, id) in groups.indexed)
+                              Positioned(
+                                left: points[i].dx - w * .219,
+                                top: points[i].dy - 36,
+                                width: w * .438,
+                                child: Opacity(
+                                  opacity: ((v - .28 - (n - 1 - i) * .042) * 3)
+                                      .clamp(0, 1),
+                                  child: Press(
+                                    () => setState(() => category = id),
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 55,
+                                          height: 55,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: Color.alphaBlend(
+                                              paintStyle
+                                                  .color(id)
+                                                  .withValues(alpha: .12),
+                                              paper,
+                                            ),
+                                            border: Border.all(
+                                              color: paintStyle
+                                                  .color(id)
+                                                  .withValues(alpha: .48),
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: paintStyle
+                                                    .color(id)
+                                                    .withValues(alpha: .16),
+                                                blurRadius: 24,
+                                              ),
+                                            ],
+                                          ),
+                                          child: Center(
+                                            child: Mark(
+                                              _icons[id],
+                                              color: paintStyle.color(id),
+                                              size: 25,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: paper,
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                            child: Text.rich(
+                                              TextSpan(
+                                                text: Memory.categories[id],
+                                                children: [
+                                                  TextSpan(
+                                                    text:
+                                                        '  ${data.branches[id]!.length}',
+                                                    style: TextStyle(
+                                                      color: paintStyle.color(
+                                                        id,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                                color: ink,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    tip: Memory.categories[id],
+                                  ),
+                                ),
+                              ),
+                            Positioned(
+                              left: root.dx - 46,
+                              top: root.dy - 46,
+                              width: 92,
+                              height: 92,
+                              child: TreeSeed(
+                                look: widget.look,
+                                onTap: () => setState(() => mapOpen = true),
+                              ),
+                            ),
+                            Positioned(
+                              bottom: 12,
+                              left: 12,
+                              right: 12,
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    '$count ${count % 100 >= 11 && count % 100 <= 14
+                                        ? "записей"
+                                        : count % 10 == 1
+                                        ? "запись"
+                                        : count % 10 >= 2 && count % 10 <= 4
+                                        ? "записи"
+                                        : "записей"}',
+                                    style: AtlasType.section,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -437,7 +619,14 @@ class _TreeState extends State<MemoryTree> {
 
   Widget _branch(int id, TreeItem? focus, Map<TreeItem, String>? links) {
     final data = widget.data;
-    final nodes = links?.keys.toList() ?? data.branches[id]!;
+    final nodes = links?.keys.toList() ?? List.of(data.branches[id]!);
+    if (focus == null) {
+      nodes.sort(
+        (a, b) => (data.topic(a) ?? '').compareTo(data.topic(b) ?? ''),
+      );
+    }
+    final group = focus == null ? <TreeItem>[] : collection(data, focus);
+    final topic = focus == null ? null : data.topic(focus);
     return KeyedSubtree(
       key: ValueKey(focus ?? id),
       child: SizedBox.expand(
@@ -451,25 +640,73 @@ class _TreeState extends State<MemoryTree> {
                   Container(
                     decoration: surfaceStyle(
                       24,
-                      _tone(focus.category).withValues(alpha: .12),
+                      paintStyle.color(focus.category).withValues(alpha: .12),
                     ),
                     padding: const EdgeInsets.all(18),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          Memory.categories[focus.category],
+                          topic ?? Memory.categories[focus.category],
                           style: TextStyle(
-                            color: _tone(focus.category),
+                            color: paintStyle.color(focus.category),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 9),
                         Text(
-                          focus.text,
+                          group.length > 1 ? digestCard(group) : focus.text,
                           style: const TextStyle(fontSize: 17, height: 1.45),
                         ),
                         const SizedBox(height: 14),
+                        if (widget.editable) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Press(
+                                  () => choose(focus),
+                                  Center(
+                                    child: Text(
+                                      'Связать',
+                                      style: TextStyle(color: blue),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (nodes.any(
+                                    (e) =>
+                                        !group.contains(e) &&
+                                        e.category != 2 &&
+                                        e.category != 3,
+                                  ) &&
+                                  focus.category != 2 &&
+                                  focus.category != 3)
+                                Expanded(
+                                  child: Press(
+                                    () => merge(
+                                      focus,
+                                      nodes
+                                          .where(
+                                            (n) =>
+                                                n.category != 2 &&
+                                                n.category != 3 &&
+                                                !group.contains(n),
+                                          )
+                                          .take(3),
+                                    ),
+                                    Center(
+                                      child: Text(
+                                        'Объединить',
+                                        style: TextStyle(color: blue),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (status.isNotEmpty)
+                            Text(status, style: TextStyle(color: muted)),
+                        ],
                         Press(
                           () => Navigator.pop(context, focus),
                           Container(
@@ -498,59 +735,149 @@ class _TreeState extends State<MemoryTree> {
                     ),
                   ),
                 ],
-                for (final (i, node) in nodes.indexed)
-                  CustomPaint(
-                    painter: _Fork(_tone(node.category), i == nodes.length - 1),
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 34, bottom: 12),
+                for (final (i, node) in nodes.indexed) ...[
+                  if (focus == null &&
+                      data.topic(node) != null &&
+                      (i == 0 || data.topic(nodes[i - 1]) != data.topic(node)))
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        left: 6,
+                        bottom: 10,
+                        top: 10,
+                      ),
                       child: Press(
-                        () => visit(node),
-                        Container(
-                          padding: const EdgeInsets.all(15),
-                          decoration: surfaceStyle(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  if (node.category != 2 &&
-                                      data.pins.contains(node.text))
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 6),
-                                      child: Mark(I.pin, color: blue, size: 14),
+                        () => setState(() {
+                          final name = data.topic(node)!;
+                          if (!folded.add(name)) {
+                            folded.remove(name);
+                          }
+                        }),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                data.topic(node)!,
+                                style: AtlasType.section,
+                              ),
+                            ),
+                            AnimatedRotation(
+                              turns: folded.contains(data.topic(node))
+                                  ? -.25
+                                  : 0,
+                              duration: const Duration(milliseconds: 220),
+                              child: Mark(
+                                I.chevron_down,
+                                color: blue,
+                                size: 18,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  AnimatedOpacity(
+                    key: ValueKey(node),
+                    opacity:
+                        fading == node ||
+                            focus == null && folded.contains(data.topic(node))
+                        ? 0
+                        : 1,
+                    duration: const Duration(milliseconds: 215),
+                    child: AnimatedSize(
+                      duration: const Duration(milliseconds: 225),
+                      curve: ease,
+                      alignment: Alignment.topCenter,
+                      child: Align(
+                        heightFactor:
+                            fading == node ||
+                                focus == null &&
+                                    folded.contains(data.topic(node))
+                            ? 0
+                            : 1,
+                        child: CustomPaint(
+                          painter: _Fork(
+                            paintStyle.color(node.category),
+                            i == nodes.length - 1,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              left: 34,
+                              bottom: 12,
+                            ),
+                            child: Press(
+                              () => visit(node),
+                              Container(
+                                padding: const EdgeInsets.all(15),
+                                decoration: surfaceStyle(20),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        if (node.category != 2 &&
+                                            data.pins.contains(node.text))
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              right: 6,
+                                            ),
+                                            child: Mark(
+                                              I.pin,
+                                              color: blue,
+                                              size: 14,
+                                            ),
+                                          ),
+                                        Expanded(
+                                          child: Text(
+                                            links == null
+                                                ? data.topic(node) ??
+                                                      Memory.categories[node
+                                                          .category]
+                                                : '${Memory.categories[node.category]} · ${links[node]}',
+                                            style: TextStyle(
+                                              color: paintStyle.color(
+                                                node.category,
+                                              ),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        if (widget.editable && focus != null)
+                                          button(
+                                            I.unlink,
+                                            'Убрать связь',
+                                            () => linkPair(focus, node),
+                                          )
+                                        else
+                                          Mark(
+                                            I.forward,
+                                            color: muted,
+                                            size: 16,
+                                          ),
+                                      ],
                                     ),
-                                  Expanded(
-                                    child: Text(
-                                      links == null
-                                          ? Memory.categories[node.category]
-                                          : '${Memory.categories[node.category]} · ${links[node]}',
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      node.text,
+                                      maxLines: 4,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: _tone(node.category),
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
+                                        color: ink,
+                                        fontSize: 15,
+                                        height: 1.4,
                                       ),
                                     ),
-                                  ),
-                                  Mark(I.forward, color: muted, size: 16),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                node.text,
-                                maxLines: 4,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: ink,
-                                  fontSize: 15,
-                                  height: 1.4,
+                                  ],
                                 ),
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -594,7 +921,8 @@ class _Fork extends CustomPainter {
 }
 
 class _Sky extends CustomPainter {
-  _Sky() : tint = muted, light = blue;
+  _Sky(this.style) : tint = muted, light = blue;
+  final TreeStyle style;
   final Color tint, light;
   @override
   void paint(Canvas c, Size s) {
@@ -613,19 +941,30 @@ class _Sky extends CustomPainter {
             ),
     );
     final dot = Paint()..color = tint.withValues(alpha: .21);
-    for (double x = (s.width / 2) % 19; x < s.width; x += 19) {
-      for (double y = 9; y < s.height; y += 19) {
+    if (style.density == 0) return;
+    final gap = 34 - 26 * style.density;
+    for (double x = (s.width / 2) % gap; x < s.width; x += gap) {
+      for (double y = 9; y < s.height; y += gap) {
         c.drawCircle(Offset(x, y), .82, dot);
       }
     }
   }
 
   @override
-  bool shouldRepaint(_Sky old) => old.tint != tint || old.light != light;
+  bool shouldRepaint(_Sky old) =>
+      old.tint != tint || old.light != light || style != old.style;
 }
 
 class _Boughs extends CustomPainter {
-  const _Boughs(this.root, this.points, this.groups, this.data, this.progress);
+  const _Boughs(
+    this.root,
+    this.points,
+    this.groups,
+    this.data,
+    this.progress,
+    this.style,
+  );
+  final TreeStyle style;
   final Offset root;
   final List<Offset> points;
   final List<int> groups;
@@ -651,8 +990,8 @@ class _Boughs extends CustomPainter {
     void star(Offset at, Color col, double radius) {
       c.drawCircle(
         at,
-        radius * 2.1,
-        Paint()..color = col.withValues(alpha: .14),
+        radius * (1 + style.glow * 2.5),
+        Paint()..color = col.withValues(alpha: .29 * style.glow),
       );
       c.drawCircle(at, radius, Paint()..color = col);
     }
@@ -666,13 +1005,13 @@ class _Boughs extends CustomPainter {
       stem,
       blue.withValues(alpha: .18),
       blue.withValues(alpha: .04),
-      11,
+      3 + style.glow * 16,
       progress * 1.5,
     );
     stroke(stem, blue, blue.withValues(alpha: .55), 2.5, progress * 1.5);
     for (final (i, point) in points.indexed) {
       final id = groups[i];
-      final color = _tone(id);
+      final color = style.color(id);
       final tip = point - const Offset(0, 8);
       final side = tip.dx - root.dx;
       final joint = Offset(
@@ -682,16 +1021,7 @@ class _Boughs extends CustomPainter {
       final t = ((progress - (root.dy - joint.dy) / maxHeight * .64) * 3.1)
           .clamp(0.0, 1.0);
       if (side != 0) {
-        final path = Path()
-          ..moveTo(joint.dx, joint.dy)
-          ..cubicTo(
-            joint.dx + side * .12,
-            joint.dy - (joint.dy - tip.dy) * .65,
-            tip.dx - side * .58,
-            tip.dy,
-            tip.dx,
-            tip.dy,
-          );
+        final path = style.path(joint, tip);
         stroke(path, blue.withValues(alpha: .8), color, 1.85, t);
         if (t > 0 && (side < 0)) {
           star(joint, blue, 3 * t);

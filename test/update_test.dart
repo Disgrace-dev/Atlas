@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis/extras.dart';
 
-const v = '5.14.0';
+const v = '6.0.0';
 final digest = 'a' * 64;
 final asset = UpdateAsset(digest, 140 * 1024 * 1024);
 void main() {

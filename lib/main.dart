@@ -35,6 +35,7 @@ import 'suggestions.dart';
 import 'memory.dart';
 import 'memory_index.dart';
 import 'memory_tree.dart';
+import 'branches.dart';
 import 'guard.dart';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoActivityIndicator;
@@ -404,7 +405,61 @@ class _HomeState extends State<Home>
     );
   }
 
+  final menuAnchor = GlobalKey(), messageAnchor = GlobalKey();
+  Json? newestMessage;
+  void memorySpark(bool revised) {
+    if (!mounted ||
+        editing ||
+        reduced ||
+        !foreground ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || editing || !foreground) return;
+      final overlay = Overlay.of(context);
+      final root = overlay.context.findRenderObject() as RenderBox?;
+      final target =
+          menuAnchor.currentContext?.findRenderObject() as RenderBox?;
+      final source =
+          messageAnchor.currentContext?.findRenderObject() as RenderBox?;
+      if (root == null || target == null || !target.hasSize || !root.hasSize) {
+        return;
+      }
+      final start = source != null && source.hasSize
+          ? source.localToGlobal(
+              source.size.center(Offset.zero),
+              ancestor: root,
+            )
+          : Offset(root.size.width * .74, root.size.height * .72);
+      final end = target.localToGlobal(
+        target.size.center(Offset.zero),
+        ancestor: root,
+      );
+      late final OverlayEntry entry;
+      entry = OverlayEntry(
+        builder: (_) => Positioned.fill(
+          child: IgnorePointer(
+            child: TweenAnimationBuilder<double>(
+              duration: Duration(milliseconds: revised ? 1050 : 820),
+              tween: Tween(begin: 0, end: 1),
+              onEnd: () {
+                entry.remove();
+                entry.dispose();
+              },
+              builder: (_, t, _) => CustomPaint(
+                painter: MemorySpark(start, end, t, revised, blue),
+              ),
+            ),
+          ),
+        ),
+      );
+      overlay.insert(entry);
+    });
+  }
+
   Widget menuButton() => Press(
+    key: menuAnchor,
     () => changeMenu(!menuOpen),
     SurfaceClip(
       radius: 23,
@@ -1150,7 +1205,17 @@ class _HomeState extends State<Home>
     if (memory?.facts.join('\n') != next.facts.join('\n')) {
       previousFacts = memory?.facts;
     }
+    final before = memory;
     memory = next;
+    if (before != null && !editing) {
+      final created = next.facts.any((e) => !before.facts.contains(e));
+      if (created ||
+          next.conversations.any((e) => !before.conversations.contains(e))) {
+        memorySpark(
+          created && before.facts.any((e) => !next.facts.contains(e)),
+        );
+      }
+    }
     await syncVectors();
     if (!next.enabled) {
       unawaited(syncDesk('', '', 'forgetTopic'));
@@ -1273,7 +1338,7 @@ class _HomeState extends State<Home>
   }
 
   Future<void> settings() => openPanel(false);
-  Future<void> openPanel(bool factsOnly) async {
+  Future<void> openPanel(bool factsOnly, {TreeItem? selected}) async {
     if (editing || clearing) return;
     closeComposer();
     if (dialogue) {
@@ -1288,15 +1353,16 @@ class _HomeState extends State<Home>
       try {
         await pendingMemory;
       } catch (_) {}
-      if (mounted) await editPreferences(factsOnly);
+      if (mounted) await editPreferences(factsOnly, selected: selected);
     } finally {
       editing = false;
     }
   }
 
-  Future<void> editPreferences(bool factsOnly) async {
+  Future<void> editPreferences(bool factsOnly, {TreeItem? selected}) async {
     final draftStyle = Personal(personal.encode());
     final original = memory?.fresh();
+    final treeDraft = <String, String>{...?original?.graph};
     final pinned = {...?original?.pins};
     final reviewed = {...?original?.reviewed};
     var semantic = widget.prefs.getBool('semantic') ?? false;
@@ -1309,9 +1375,9 @@ class _HomeState extends State<Home>
     };
     bool checkingRelease = false;
     String? updateHint;
-    var filter = '', memoryQuery = '', settingQuery = '';
-    int memoryTab = 0;
-    bool conversationsOpen = false;
+    var filter = '', memoryQuery = selected?.text ?? '', settingQuery = '';
+    int memoryTab = selected?.category ?? 0;
+    bool conversationsOpen = memoryTab == 2;
     final sections = {
       'OpenRouter, API-ключи и статистика': GlobalKey(),
       'Голос, профили, озвучка и микрофон': GlobalKey(),
@@ -1335,7 +1401,7 @@ class _HomeState extends State<Home>
     final voiceBook = Profiles(Hub.voices.encode())..include(v);
     int revVoice = 0;
     final memoryList = GlobalKey();
-    final searchMemory = TextEditingController();
+    final searchMemory = TextEditingController(text: memoryQuery);
     Key? newEntry;
     var mode = widget.prefs.getString('appearance') ?? 'system',
         auto = autoSend,
@@ -1432,6 +1498,18 @@ class _HomeState extends State<Home>
             player?.setVolume(level);
           }
 
+          final linkBook = TreeData(
+            Memory(facts: factsOnly ? entries.values.toList() : const []),
+            semantic && enabled && continuity ? vectors.related : null,
+            draft: treeDraft,
+          );
+          List<String> nearby(String t) => linkBook
+              .links((text: t, category: Memory.category(t)))
+              .keys
+              .where((n) => n.text != t)
+              .take(2)
+              .map((n) => n.text)
+              .toList();
           final inset = MediaQuery.viewInsetsOf(c).bottom;
           return Padding(
             padding: EdgeInsets.only(bottom: inset),
@@ -1772,27 +1850,17 @@ class _HomeState extends State<Home>
                                                       pinned: pinned.contains(
                                                         entries[id],
                                                       ),
-                                                      others: entries.values
-                                                          .where(
-                                                            (e) =>
-                                                                e !=
-                                                                    entries[id] &&
-                                                                (Memory.conflict(
-                                                                      e,
-                                                                      entries[id]!,
-                                                                    ) ||
-                                                                    (semantic &&
-                                                                        vectors.related(
-                                                                          e,
-                                                                          entries[id]!,
-                                                                        )) ||
-                                                                    Memory.linked(
-                                                                      e,
-                                                                      entries[id]!,
-                                                                    )),
-                                                          )
-                                                          .take(2)
-                                                          .toList(),
+                                                      others:
+                                                          entries[id]!
+                                                                  .trim()
+                                                                  .isEmpty ||
+                                                              !Memory.current(
+                                                                entries[id]!,
+                                                              )
+                                                          ? const []
+                                                          : nearby(
+                                                              entries[id]!,
+                                                            ),
                                                       pin: () => update(() {
                                                         final value =
                                                             entries[id]!;
@@ -1817,6 +1885,11 @@ class _HomeState extends State<Home>
                                                             value.isNotEmpty) {
                                                           pinned.add(value);
                                                         }
+                                                        moveEdges(
+                                                          treeDraft,
+                                                          old,
+                                                          value,
+                                                        );
                                                         entries[id] = value;
                                                         reviewed.remove(old);
                                                       },
@@ -2918,6 +2991,10 @@ class _HomeState extends State<Home>
                                       FocusScope.of(c).unfocus();
                                       final result = await openMemoryTree(
                                         c,
+                                        style: personal,
+                                        draft: treeDraft,
+                                        apiKey: keyValue,
+                                        allowCloud: enabled,
                                         memory: Memory(
                                           facts: entries.values.toList(),
                                           conversations: past,
@@ -2967,7 +3044,11 @@ class _HomeState extends State<Home>
                                         color: choiceTrack,
                                         shape: BoxShape.circle,
                                       ),
-                                      child: Mark(I.tree, color: blue, size: 22),
+                                      child: Mark(
+                                        I.tree,
+                                        color: blue,
+                                        size: 22,
+                                      ),
                                     ),
                                     tip: 'Дерево памяти',
                                   ),
@@ -3048,6 +3129,7 @@ class _HomeState extends State<Home>
           enabled,
           learn,
           entries.values,
+          graph: treeDraft,
           continuity: continuity,
           pins: pinned,
           reviewed: reviewed,
@@ -3114,7 +3196,13 @@ class _HomeState extends State<Home>
       final book = memory;
       if (book != null) {
         await saveMemory(
-          Memory(facts: book.facts, conversations: book.conversations),
+          Memory(
+            facts: book.facts,
+            conversations: book.conversations,
+            graph: book.graph,
+            pins: book.pins,
+            reviewed: book.reviewed,
+          ),
         );
       }
       dark.value =
@@ -3297,7 +3385,10 @@ class _HomeState extends State<Home>
   void add(Json row) {
     if (!mounted) return;
     if (rows.isEmpty) captureOrb();
-    if (row['role'] == 'user') unawaited(cue('send'));
+    if (row['role'] == 'user') {
+      newestMessage = row;
+      unawaited(cue('send'));
+    }
     if (row['role'] == 'error') unawaited(cue('error'));
     if (row['role'] == 'assistant') {
       latest = row;
@@ -4757,6 +4848,8 @@ class _HomeState extends State<Home>
       add({
         'role': 'assistant',
         'text': answer,
+        if (api.contextSources.isNotEmpty)
+          'contextIds': api.contextSources.map(memoryId).toList(),
         if (requestPlanMode) 'agent': true,
         if (interpreting != null || temporaryRequest || localMessages)
           'skipHistory': true,
@@ -5914,6 +6007,7 @@ class _HomeState extends State<Home>
       return Align(
         alignment: Alignment.centerRight,
         child: Container(
+          key: identical(row, newestMessage) ? messageAnchor : null,
           margin: EdgeInsets.only(
             left: 35,
             top: personal.gap + 2,
@@ -5981,6 +6075,15 @@ class _HomeState extends State<Home>
       return Text(text, style: TextStyle(color: Color(0xffac3930)));
     }
     final agent = row['agent'] == true;
+    final book = memory;
+    final used = row['contextIds'] is List && book != null && book.enabled
+        ? (row['contextIds'] as List).whereType<String>().toSet().intersection(
+            [
+              ...book.facts.where(Memory.current),
+              if (book.continuity) ...book.conversations,
+            ].map(memoryId).toSet(),
+          )
+        : <String>{};
     final response = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -6001,6 +6104,44 @@ class _HomeState extends State<Home>
             style: replyStyle,
             onStep: followAnswer,
             start: identical(row, latest) ? revealedPrefix : 0,
+          ),
+        if (used.isNotEmpty && book != null)
+          Press(
+            () async {
+              final result = await openMemoryTree(
+                context,
+                memory: book,
+                related: widget.prefs.getBool('semantic') == true
+                    ? vectors.related
+                    : null,
+                style: personal,
+                look: activeLook,
+                fraction: overlay ? resting : 1,
+                sources: used,
+              );
+              if (result != null && mounted) {
+                await openPanel(true, selected: result);
+              }
+            },
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              decoration: BoxDecoration(
+                color: choiceTrack,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Mark(I.tree, color: blue, size: 16),
+                  const SizedBox(width: 6),
+                  Text(
+                    'В контексте · ${used.length}',
+                    style: TextStyle(color: blue, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+            tip: 'Память в контексте ответа',
           ),
         if (identical(previewRow, row) && pendingDelivery != null)
           deliveryButtons(),

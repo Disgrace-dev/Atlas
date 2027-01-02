@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'orb.dart';
 import 'personal.dart';
+import 'memory_tree.dart';
 import 'live.dart';
 import 'suggestions.dart';
 
@@ -143,17 +144,18 @@ class _Studio extends State<Studio> {
       p.data.remove('horizon');
     }
     p.data[k] = v;
-    current =
-        const {
-          'scene',
-          'wall',
-          'season',
-          'density',
-          'holidays',
-          'transparency',
-          'blur',
-          'backdrop',
-        }.contains(k)
+    current = k.startsWith("tree")
+        ? 5
+        : const {
+            'scene',
+            'wall',
+            'season',
+            'density',
+            'holidays',
+            'transparency',
+            'blur',
+            'backdrop',
+          }.contains(k)
         ? 1
         : 0;
   });
@@ -276,7 +278,7 @@ class _Studio extends State<Studio> {
   }
 
   final scroll = ScrollController();
-  final zones = List.generate(5, (_) => GlobalKey());
+  final zones = List.generate(6, (_) => GlobalKey());
   final viewport = GlobalKey();
   int current = 0, generation = 0;
   void track() {
@@ -292,7 +294,7 @@ class _Studio extends State<Studio> {
         next = i;
       }
     }
-    if (scroll.hasClients && scroll.position.extentAfter <= 2) next = 4;
+    if (scroll.hasClients && scroll.position.extentAfter <= 2) next = 5;
     if (current != next && mounted) setState(() => current = next);
   }
 
@@ -333,6 +335,7 @@ class _Studio extends State<Studio> {
     },
   );
   Widget preview() {
+    if (current == 5) return TreeSample(style: TreeStyle(p), look: p.look);
     if (current == 0) {
       return Center(
         child: AspectRatio(
@@ -720,6 +723,32 @@ class _Studio extends State<Studio> {
                       area(2, 'Чат', [panel(3)]),
                       area(3, 'Карточки', [panel(2)]),
                       area(4, 'Звуки', [panel(1)]),
+                      area(5, 'Дерево памяти', [
+                        heading('Цвет ветвей'),
+                        StyleChoices(
+                          const [
+                            'По темам',
+                            'Акцент',
+                            'Лёд',
+                            'Янтарь',
+                            'Роза',
+                            'Сталь',
+                          ],
+                          p.index('treeColor', 0, 5),
+                          (i) => change('treeColor', i),
+                          horizontal: true,
+                        ),
+                        heading('Линии'),
+                        OptionStrip(
+                          '',
+                          const ['Дуги', 'Прямые', 'Углы'],
+                          p.index('treeShape'),
+                          (i) => change('treeShape', i),
+                        ),
+                        slider('treeGlow', 'Свечение', .5),
+                        slider('treeDensity', 'Плотность точек', .55),
+                        slider('treeSpeed', 'Скорость импульсов', .45),
+                      ]),
                       StudioButton(
                         onPressed: () {
                           setState(() {
@@ -961,6 +990,11 @@ class StudioButton extends StatelessWidget {
 
 const seasonNames = ['Выкл', 'По сезону', 'Зима', 'Весна', 'Лето', 'Осень'];
 const studioKeys = {
+  'treeGlow',
+  'treeDensity',
+  'treeSpeed',
+  'treeShape',
+  'treeColor',
   'color',
   'rgb',
   'secondary',
