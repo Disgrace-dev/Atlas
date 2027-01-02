@@ -205,6 +205,19 @@ class Memory {
     'conversations': conversations,
   });
 
+  // Keep an explicit memory request separate from commands mentioned inside it.
+  static String? requestedFact(String message) {
+    final match = RegExp(
+      r'^\s*(?:атлас[, ]+)?(?:пожалуйста[, ]+)?(?:запомни(?:те)?|сохрани(?:те)? в памяти|прошу (?:тебя )?запомнить)[,:\s]+(?:пожалуйста[, ]+)?(?:что\s+)?(.+?)\s*[.!]?\s*$',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(message);
+    if (match == null) return null;
+    final content = match[1]!.trim();
+    if (content.isEmpty) return null;
+    return content[0].toUpperCase() + content.substring(1);
+  }
+
   static String? requestedName(String message) {
     final match = RegExp(
       r'^\s*запомни(?:те)?[,: ]+(?:что\s+)?(меня\s+зовут\s+[а-яёa-z-]+(?:\s+[а-яёa-z-]+){0,2})[.!]?\s*$',
@@ -214,10 +227,7 @@ class Memory {
   }
 
   static String contextualFact(String candidate, String message) {
-    final requested = RegExp(
-      r'^\s*запомни(?:те)?[,: ]+(?:что\s+)?(.+?)\s*[.!]?\s*$',
-      caseSensitive: false,
-    ).firstMatch(message)?.group(1);
+    final requested = requestedFact(message);
     final raw = candidate.trim();
     if (raw.isEmpty || !normalize(message).contains(normalize(raw))) return raw;
     String value = raw;

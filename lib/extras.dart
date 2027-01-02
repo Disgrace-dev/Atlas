@@ -8,7 +8,7 @@ import 'orb.dart';
 import 'sources.dart';
 
 const _phone = MethodChannel('jarvis/actions');
-const currentVersion = '6.0.0';
+const currentVersion = '6.0.1';
 
 bool newer(String candidate, String current) {
   if (!RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$').hasMatch(candidate)) return false;
@@ -710,15 +710,15 @@ Future<void> showNews(BuildContext c) async {
             for (final (icon, t) in [
               (
                 I.tree,
-                'На карте памяти можно приближать записи, связывать их перетаскиванием и собирать в карточки.',
+                'Кнопка «В контексте» плавно появляется после последнего слова ответа.',
               ),
               (
-                I.grid,
-                'Включите «Темы с ИИ» в управлении деревом. Цвет, свечение и линии настраиваются в Студии.',
+                I.note,
+                '«Запомни, что…» сохраняет фразу, даже если внутри упоминается действие.',
               ),
               (
-                I.link,
-                'Кнопка под ответом показывает, какие записи получил Атлас. При сохранении вспыхивает частица.',
+                I.person,
+                'В разделе «Люди» появилась новая форма с инициалом, именем, отношением и заметкой.',
               ),
             ])
               Padding(

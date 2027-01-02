@@ -282,6 +282,7 @@ class ReplySequence extends StatefulWidget {
   const ReplySequence(
     this.row,
     this.text, {
+    this.footer,
     super.key,
     required this.onStep,
     required this.fresh,
@@ -290,6 +291,7 @@ class ReplySequence extends StatefulWidget {
     required this.prefs,
     required this.start,
   });
+  final Widget? footer;
   final Json row;
   final String text;
   final bool fresh;
@@ -327,14 +329,16 @@ class _ReplySequenceState extends State<ReplySequence>
       duration: Duration(milliseconds: 320 + max(0, refs.length - 1) * 155),
       value: fresh ? 0 : 1,
     );
-    if (complete && fresh && refs.isNotEmpty) cards.forward();
+    if (complete && fresh && (refs.isNotEmpty || widget.footer != null)) {
+      cards.forward();
+    }
     cards.addListener(widget.onStep);
   }
 
   void finish() {
     if (!mounted || complete) return;
     setState(() => complete = true);
-    if (refs.isNotEmpty) cards.forward();
+    if (refs.isNotEmpty || widget.footer != null) cards.forward();
     widget.onStep();
   }
 
@@ -367,6 +371,27 @@ class _ReplySequenceState extends State<ReplySequence>
           SourceCards(refs, progress: cards)
         else if (complete)
           Sources(widget.text),
+        if (complete && widget.footer != null)
+          AnimatedBuilder(
+            animation: cards,
+            child: Align(alignment: Alignment.centerLeft, child: widget.footer),
+            builder: (_, child) {
+              final t = Curves.easeOutCubic.transform(cards.value);
+              return ClipRect(
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  heightFactor: t,
+                  child: Opacity(
+                    opacity: t,
+                    child: Transform.translate(
+                      offset: Offset(0, 7 * (1 - t)),
+                      child: child,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
       ],
     );
   }

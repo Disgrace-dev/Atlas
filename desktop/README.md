@@ -1,6 +1,6 @@
 # AtlasLink
 
-Пульт для Windows 10 и 11 x64. [Скачать AtlasLink.exe](https://github.com/Disgrace-dev/Atlas/releases/download/v6.0.0/AtlasLink.exe) · [Установить Атлас на Android](https://github.com/Disgrace-dev/Atlas/releases/download/v6.0.0/Atlas-6.0.0.apk) · [На главную](../README.md)
+Пульт для Windows 10 и 11 x64. [Скачать AtlasLink.exe](https://github.com/Disgrace-dev/Atlas/releases/download/v6.0.1/AtlasLink.exe) · [Установить Атлас на Android](https://github.com/Disgrace-dev/Atlas/releases/download/v6.0.1/Atlas-6.0.1.apk) · [На главную](../README.md)
 
 ![AtlasLink с подключённым телефоном](../docs/screens/AtlasLink511.png)
 

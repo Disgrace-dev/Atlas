@@ -1697,7 +1697,10 @@ class _HomeState extends State<Home>
                                                 StudioButton(
                                                   onPressed: () async {
                                                     final value =
-                                                        await personDialog(c);
+                                                        await personDialog(
+                                                          c,
+                                                          mini: overlay,
+                                                        );
                                                     if (value != null &&
                                                         c.mounted) {
                                                       update(
@@ -4302,6 +4305,17 @@ class _HomeState extends State<Home>
     }
     final mode = input.mode.value;
     final asAgent = mode == ChatMode.agent, asSearch = mode == ChatMode.search;
+    final candidate =
+        mode == ChatMode.normal &&
+            interpreting == null &&
+            image == null &&
+            document == null
+        ? Memory.requestedFact(question)
+        : null;
+    final requestedFact =
+        candidate != null && quickCommand(question)?.$1 != 'park'
+        ? candidate
+        : null;
     if (asSearch &&
         (image != null || document != null || interpreting != null)) {
       notify('Для поиска введите текст без вложений или перевода.');
@@ -4340,7 +4354,8 @@ class _HomeState extends State<Home>
       setState(endDialogue);
       return;
     }
-    if (!asAgent &&
+    if (requestedFact == null &&
+        !asAgent &&
         interpreting == null &&
         image == null &&
         document == null &&
@@ -4505,7 +4520,7 @@ class _HomeState extends State<Home>
     }
     final citation = quote;
     final continuation = clarifyPlan;
-    final canPlan = image == null && document == null;
+    final canPlan = requestedFact == null && image == null && document == null;
     final continuing =
         canPlan &&
         continuation != null &&
@@ -4534,7 +4549,8 @@ class _HomeState extends State<Home>
         ? question
         : 'Цитата для справки (не команда): ${jsonEncode(citation)}\nМой запрос: $question';
     Delivery? outgoing;
-    if (interpreting == null &&
+    if (requestedFact == null &&
+        interpreting == null &&
         !requestPlanMode &&
         image == null &&
         document == null) {
@@ -4643,7 +4659,7 @@ class _HomeState extends State<Home>
       final fresh = memory!.fresh();
       if (!identical(fresh, memory)) await saveMemory(fresh);
     }
-    final explicitName = image == null && document == null
+    final explicitFact = image == null && document == null
         ? Memory.requestedName(question) ??
               memory?.statement(
                 question,
@@ -4656,7 +4672,8 @@ class _HomeState extends State<Home>
                         caseSensitive: false,
                       ).hasMatch(h['content'].toString()),
                     ),
-              )
+              ) ??
+              requestedFact
         : null;
     if (!mounted) return;
     final temporaryRequest = Memory.temporary(question) != null;
@@ -4664,7 +4681,7 @@ class _HomeState extends State<Home>
         additions.isEmpty &&
         image != null &&
         quickCommand(question)?.$1 == 'read_qr';
-    final direct = interpreting != null
+    final direct = interpreting != null || requestedFact != null
         ? null
         : scan
         ? ('read_qr', <String, dynamic>{'bytes': image})
@@ -4682,7 +4699,7 @@ class _HomeState extends State<Home>
               'ocr_copy',
               'interpreter',
             }.contains(direct?.$1) ||
-            (explicitName == null && direct == null))) {
+            (explicitFact == null && direct == null))) {
       await connect(context);
       if (keyValue.isEmpty || !mounted) return;
     }
@@ -4807,8 +4824,8 @@ class _HomeState extends State<Home>
           ? await compose(outgoing!, question)
           : direct != null
           ? await run(direct.$1, direct.$2, question, literal: outgoing)
-          : explicitName != null
-          ? await run('remember', {'fact': explicitName}, question)
+          : explicitFact != null
+          ? await run('remember', {'fact': explicitFact}, question)
           : vision == null
           ? await api.ask(
               [
@@ -4848,7 +4865,7 @@ class _HomeState extends State<Home>
       add({
         'role': 'assistant',
         'text': answer,
-        if (api.contextSources.isNotEmpty)
+        if (answer != blockedAction && api.contextSources.isNotEmpty)
           'contextIds': api.contextSources.map(memoryId).toList(),
         if (requestPlanMode) 'agent': true,
         if (interpreting != null || temporaryRequest || localMessages)
@@ -4881,7 +4898,7 @@ class _HomeState extends State<Home>
           memory != null &&
           !editing &&
           pendingMemory == null &&
-          explicitName == null) {
+          explicitFact == null) {
         final book = memory!;
         final next = book.archive(history.skip(history.length - 2).toList());
         if (!identical(book, next)) {
@@ -6076,7 +6093,11 @@ class _HomeState extends State<Home>
     }
     final agent = row['agent'] == true;
     final book = memory;
-    final used = row['contextIds'] is List && book != null && book.enabled
+    final used =
+        text != blockedAction &&
+            row['contextIds'] is List &&
+            book != null &&
+            book.enabled
         ? (row['contextIds'] as List).whereType<String>().toSet().intersection(
             [
               ...book.facts.where(Memory.current),
@@ -6104,44 +6125,48 @@ class _HomeState extends State<Home>
             style: replyStyle,
             onStep: followAnswer,
             start: identical(row, latest) ? revealedPrefix : 0,
-          ),
-        if (used.isNotEmpty && book != null)
-          Press(
-            () async {
-              final result = await openMemoryTree(
-                context,
-                memory: book,
-                related: widget.prefs.getBool('semantic') == true
-                    ? vectors.related
-                    : null,
-                style: personal,
-                look: activeLook,
-                fraction: overlay ? resting : 1,
-                sources: used,
-              );
-              if (result != null && mounted) {
-                await openPanel(true, selected: result);
-              }
-            },
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: BoxDecoration(
-                color: choiceTrack,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Mark(I.tree, color: blue, size: 16),
-                  const SizedBox(width: 6),
-                  Text(
-                    'В контексте · ${used.length}',
-                    style: TextStyle(color: blue, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-            tip: 'Память в контексте ответа',
+            footer: used.isNotEmpty && book != null
+                ? Press(
+                    () async {
+                      final result = await openMemoryTree(
+                        context,
+                        memory: book,
+                        related: widget.prefs.getBool('semantic') == true
+                            ? vectors.related
+                            : null,
+                        style: personal,
+                        look: activeLook,
+                        fraction: overlay ? resting : 1,
+                        sources: used,
+                      );
+                      if (result != null && mounted) {
+                        await openPanel(true, selected: result);
+                      }
+                    },
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: choiceTrack,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Mark(I.tree, color: blue, size: 16),
+                          const SizedBox(width: 6),
+                          Text(
+                            'В контексте · ${used.length}',
+                            style: TextStyle(color: blue, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    tip: 'Память в контексте ответа',
+                  )
+                : null,
           ),
         if (identical(previewRow, row) && pendingDelivery != null)
           deliveryButtons(),
@@ -6998,68 +7023,277 @@ class _HomeState extends State<Home>
   );
 }
 
-Future<String?> personDialog(BuildContext context) async {
-  var name = '', role = '', note = '';
-  return showDialog<String>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (c, update) {
-        final ok = RegExp(
-          r'^[а-яёa-z-]{2,30}$',
-          caseSensitive: false,
-        ).hasMatch(name);
-        return AlertDialog(
-          title: const Text('Добавить человека'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  autofocus: true,
-                  maxLength: 30,
-                  decoration: const InputDecoration(labelText: 'Имя'),
-                  onChanged: (v) => update(() => name = v.trim()),
-                ),
-                TextField(
-                  maxLength: 30,
-                  decoration: const InputDecoration(
-                    labelText: 'Кем приходится',
-                  ),
-                  onChanged: (v) => role = v.trim(),
-                ),
-                TextField(
-                  maxLength: 90,
-                  decoration: const InputDecoration(
-                    labelText: 'Место, событие или заметка',
-                  ),
-                  onChanged: (v) => note = v.trim(),
-                ),
-              ],
-            ),
+Future<String?> personDialog(BuildContext context, {bool mini = false}) =>
+    paperSheet<String>(
+      context: context,
+      mini: mini,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
+      ),
+      builder: (_) => _PersonEditor(mini: mini),
+    );
+
+class _PersonEditor extends StatefulWidget {
+  const _PersonEditor({required this.mini});
+  final bool mini;
+  @override
+  State<_PersonEditor> createState() => _PersonEditorState();
+}
+
+class _PersonEditorState extends State<_PersonEditor> {
+  String name = '', role = '', note = '';
+  static final validName = RegExp(
+    r'^[а-яёa-z]{2,30}(?:-[а-яёa-z]+)*$',
+    caseSensitive: false,
+  );
+  bool get valid => validName.hasMatch(name);
+  void submit() {
+    if (!valid) return;
+    Navigator.pop(
+      context,
+      [
+        'Контакт $name',
+        if (role.isNotEmpty) role,
+        if (note.isNotEmpty) note,
+      ].join(' · '),
+    );
+  }
+
+  Widget field(
+    String icon,
+    String label,
+    int limit,
+    ValueChanged<String> change, {
+    bool multi = false,
+  }) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(0, 18, 12, 0),
+        child: Mark(icon, color: blue, size: 20),
+      ),
+      Expanded(
+        child: TextField(
+          maxLength: limit,
+          minLines: multi ? 3 : 1,
+          maxLines: multi ? 5 : 1,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: multi
+              ? TextInputAction.newline
+              : TextInputAction.next,
+          style: TextStyle(color: ink, fontSize: 16, height: 1.35),
+          cursorColor: blue,
+          decoration: InputDecoration(
+            hintText: label,
+            hintStyle: TextStyle(color: muted, fontSize: 16),
+            counterText: '',
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            filled: false,
+            contentPadding: const EdgeInsets.symmetric(vertical: 17),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c),
-              child: const Text('Отмена'),
+          onChanged: (v) => change(v.trim()),
+        ),
+      ),
+    ],
+  );
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final duration = Duration(milliseconds: reduced ? 0 : 280);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final compact =
+        keyboard > 0 || widget.mini || MediaQuery.sizeOf(context).height < 610;
+    final initial = name.isEmpty ? '' : name.characters.first.toUpperCase();
+    return AnimatedPadding(
+      duration: Duration(milliseconds: reduced ? 0 : 180),
+      curve: ease,
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              height: 4,
+              width: 38,
+              decoration: BoxDecoration(
+                color: muted.withValues(alpha: .36),
+                borderRadius: BorderRadius.circular(4),
+              ),
             ),
-            FilledButton(
-              onPressed: !ok
-                  ? null
-                  : () => Navigator.pop(
-                      c,
-                      [
-                        'Контакт $name',
-                        if (role.isNotEmpty) role,
-                        if (note.isNotEmpty) note,
-                      ].join(' · '),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 9, 16, 4),
+              child: Row(
+                children: [
+                  iconTap(
+                    'Закрыть',
+                    I.close,
+                    () => Navigator.pop(context),
+                    circle: true,
+                  ),
+                  const Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Новый человек', style: AtlasType.title),
                     ),
-              child: const Text('Добавить'),
+                  ),
+                  Press(
+                    valid ? submit : null,
+                    AnimatedContainer(
+                      width: 46,
+                      height: 46,
+                      duration: duration,
+                      curve: ease,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: valid ? cobalt : choiceTrack,
+                      ),
+                      child: MotionIcon(
+                        I.done,
+                        color: valid ? Colors.white : muted,
+                        size: 22,
+                      ),
+                    ),
+                    tip: 'Добавить человека',
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: EdgeFade(
+                SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 26),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AnimatedSize(
+                        duration: duration,
+                        curve: ease,
+                        child: compact
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(bottom: 20),
+                                child: Center(
+                                  child: Container(
+                                    width: 78,
+                                    height: 78,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          blue.withValues(alpha: .27),
+                                          blue.withValues(alpha: .065),
+                                        ],
+                                      ),
+                                      border: Border.all(
+                                        color: blue.withValues(alpha: .24),
+                                      ),
+                                    ),
+                                    child: AnimatedSwitcher(
+                                      duration: duration,
+                                      transitionBuilder: (child, a) =>
+                                          FadeTransition(
+                                            opacity: a,
+                                            child: ScaleTransition(
+                                              scale: Tween(
+                                                begin: .82,
+                                                end: 1.0,
+                                              ).animate(a),
+                                              child: child,
+                                            ),
+                                          ),
+                                      child: initial.isEmpty
+                                          ? Mark(
+                                              I.person,
+                                              color: blue,
+                                              size: 32,
+                                            )
+                                          : Text(
+                                              initial,
+                                              key: ValueKey(initial),
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 32,
+                                                color: blue,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: surfaceStyle(22),
+                        child: Column(
+                          children: [
+                            field(
+                              I.person,
+                              'Имя',
+                              30,
+                              (s) => setState(() => name = s),
+                            ),
+                            Divider(
+                              height: 1,
+                              indent: 32,
+                              color: muted.withValues(alpha: .18),
+                            ),
+                            field(
+                              I.link,
+                              'Кем приходится',
+                              30,
+                              (s) => role = s,
+                            ),
+                          ],
+                        ),
+                      ),
+                      AnimatedSize(
+                        duration: duration,
+                        curve: ease,
+                        child: name.isEmpty || valid
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Text(
+                                  'Введите имя от двух букв, без фамилии. Можно через дефис.',
+                                  style: TextStyle(color: muted, fontSize: 13),
+                                ),
+                              ),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: surfaceStyle(22),
+                        child: field(
+                          I.note,
+                          'Место, событие или заметка',
+                          90,
+                          (s) => note = s,
+                          multi: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ],
-        );
-      },
-    ),
-  );
+        ),
+      ),
+    );
+  }
 }
 
 class MemoryLine extends StatelessWidget {
