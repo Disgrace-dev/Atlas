@@ -20,15 +20,20 @@ class Scripted extends Router {
 }
 
 void main() {
-  test('Categorise locally and discard deleted text from log', () {
+  test('Categorise locally and discard the legacy change log', () {
     const old = Memory(facts: ['Я живу в Брянске']);
-    final updated = old
-        .withFacts(['Мой друг Андрей', 'Мой проект Атлас', 'Я обычно гуляю'])
-        .audited(old);
+    final updated = old.withFacts([
+      'Мой друг Андрей',
+      'Мой проект Атлас',
+      'Я обычно гуляю',
+    ]);
     expect(updated.facts.map(Memory.category), [4, 6, 5]);
+    expect(updated.encode(), isNot(contains('Брянске')));
     expect(
-      Memory.decode(updated.encode()).changes.single,
-      isNot(contains('Брянске')),
+      Memory.decode(
+        '{"enabled":true,"learn":true,"facts":[],"changes":["old"]}',
+      ).encode(),
+      isNot(contains('changes')),
     );
     expect(Memory.matches('Ёлка', 'елка'), true);
     expect(Memory.category('До 2099-01-01 11:00 · тренировка'), 3);

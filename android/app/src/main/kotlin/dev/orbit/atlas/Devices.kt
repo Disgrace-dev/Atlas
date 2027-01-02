@@ -138,7 +138,7 @@ object Devices {
                         }
                         s.put("name",str("name"))
                     }
-                    "clear"->{Desk.clear(c,s);s.remove("topic");s.remove("name")}
+                    "clear"->{Desk.clear(c,s);s.remove("topic")}
                     "reset"->{Desk.clear(c,s);for(k in listOf("earbuds","undo","rules","key","name","topic","follow","agenda","proactive","from","until","gap","weekly","dailyLimit","earlyAlarm","rainCity","rainAlerts","focusTasks","batteryPing","taskPing","summary"))s.remove(k);s.put("active",false)}
                     "add"-> Desk.create(s,str("kind"),str("text"),call.argument<Number>("due")?.toLong()?:0L,call.argument<Boolean>("daily")==true).also{details(it)}
                     "part"->{

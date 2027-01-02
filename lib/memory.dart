@@ -45,39 +45,6 @@ class Memory {
       normalize(text)
           .replaceAll('ё', 'е')
           .contains(normalize(query.trim()).replaceAll('ё', 'е'));
-  final List<String> changes;
-  Memory audited(Memory? old) {
-    if (old == null ||
-        facts.isEmpty && conversations.isEmpty && old.facts.isEmpty) {
-      return this;
-    }
-    final added = facts.where((e) => !old.facts.contains(e)).toList();
-    final removed = old.facts.where((e) => !facts.contains(e)).length;
-    final stamp = DateTime.now().toString().substring(0, 16);
-    final log = [
-      if (added.isNotEmpty || removed > 0)
-        '$stamp · ${added.isEmpty
-            ? "Удалено $removed"
-            : removed > 0
-            ? "Обновлено"
-            : "Добавлено"}${added.isEmpty ? "" : " · ${categories[category(added.first)]}"}',
-      ...old.changes,
-    ].take(30).toList();
-    return Memory(
-      pins: pins.intersection(facts.toSet()),
-      reviewed: {
-        for (final f in facts)
-          f: reviewed[f] ?? DateTime.now().millisecondsSinceEpoch,
-      },
-      enabled: enabled,
-      learn: learn,
-      continuity: continuity,
-      facts: facts,
-      conversations: conversations,
-      changes: log,
-    );
-  }
-
   final List<String> facts;
   final Set<String> pins;
   final Map<String, int> reviewed;
@@ -120,7 +87,6 @@ class Memory {
   const Memory({
     this.pins = const {},
     this.reviewed = const {},
-    this.changes = const [],
     this.enabled = true,
     this.continuity = true,
     this.conversations = const [],
@@ -181,7 +147,6 @@ class Memory {
     Set<String> pins = const {},
     Map<String, int> reviewed = const {},
     bool continuity = true,
-    List<String> changes = const [],
     List<String> conversations = const [],
   }) {
     final seen = <String>{};
@@ -204,7 +169,6 @@ class Memory {
       },
       enabled: enabled,
       continuity: continuity,
-      changes: List.unmodifiable(changes.take(30)),
       conversations: List.unmodifiable(conversations.take(capacity)),
       learn: learn,
       facts: List.unmodifiable(facts),
@@ -220,7 +184,6 @@ class Memory {
       pins: (map['pins'] as List? ?? []).cast<String>().toSet(),
       reviewed: (map['reviewed'] as Map? ?? {}).cast<String, int>(),
       continuity: map['continuity'] as bool? ?? true,
-      changes: (map['changes'] as List? ?? []).cast<String>(),
       conversations: (map['conversations'] as List? ?? []).cast<String>(),
     );
   }
@@ -232,7 +195,6 @@ class Memory {
     'pins': pins.toList(),
     'reviewed': reviewed,
     'continuity': continuity,
-    if (changes.isNotEmpty) 'changes': changes,
     'conversations': conversations,
   });
 
@@ -391,12 +353,31 @@ class Memory {
     continuity: continuity,
     pins: pins,
     reviewed: reviewed,
-    changes: changes,
     conversations: conversations,
   );
 
+  // A reply from the model cannot make an ordinary question important.
+  static bool important(String input) {
+    final text = normalize(input).replaceAll('ё', 'е');
+    if (RegExp(
+      r'^(?:запомни|сохрани в памяти|это важно|важно запомнить)(?:[ ,:]|$)',
+    ).hasMatch(text)) {
+      return true;
+    }
+    if (text.endsWith('?')) return false;
+    return RegExp(
+      r'(?:^|[ .,!])(?:меня зовут|у меня|мой (?:друг|брат|проект|план|отец)|моя (?:подруга|семья|мама|сестра|цель|работа)|'
+      r'(?:я )?(?:живу|работаю|учусь|переехал[аи]?|планирую|предпочитаю|люблю|не люблю|хочу научиться|разрабатываю|решил[аи]?|обычно|регулярно)|'
+      r'мне (?:нравится|важно)|мы (?:решили|договорились|выбрали|планируем)|договорились|по утрам|по вечерам|каждый день|каждую неделю)(?:[ ,:]|$)',
+    ).hasMatch(text);
+  }
+
   Memory archive(List<Map<String, dynamic>> history) {
-    if (!enabled || !continuity || history.isEmpty) return this;
+    if (!enabled || !learn || !continuity || history.isEmpty) return this;
+    final request = history
+        .where((r) => r['role'] == 'user')
+        .lastOrNull?['content'];
+    if (request is! String || !important(request)) return this;
     final turns = <String>[];
     for (final row in history.reversed) {
       if (row['role'] != 'user' && row['role'] != 'assistant') continue;
@@ -423,7 +404,6 @@ class Memory {
       facts,
       pins: pins,
       reviewed: reviewed,
-      changes: changes,
       conversations: [thread, ...conversations.where((s) => s != thread)],
     );
   }

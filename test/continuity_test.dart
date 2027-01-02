@@ -7,13 +7,40 @@ import 'package:jarvis/memory.dart';
 import 'package:jarvis/orb.dart';
 
 void main() {
+  test(
+    'Keep significant user context, ignore small talk and sensitive content',
+    () {
+      const book = Memory();
+      for (final text in [
+        'Привет',
+        'Что такое кэш?',
+        'Какая у меня погода?',
+        'Я люблю чай, не запоминай',
+        'Мой план — пароль: secret',
+      ]) {
+        expect(
+          book.archive([
+            {'role': 'user', 'content': text},
+            {'role': 'assistant', 'content': 'Мы договорились на вторник'},
+          ]),
+          same(book),
+        );
+      }
+      expect(
+        book.archive([
+          {'role': 'user', 'content': 'Моя цель — пробежать марафон'},
+        ]).conversations,
+        hasLength(1),
+      );
+    },
+  );
   test('Legacy memory, continuity controls and relevance', () {
     var m = Memory.decode(
       '{"enabled":true,"learn":true,"facts":["Я люблю чай"]}',
     );
     for (final name in ['телескоп', 'автобус', 'музыка', 'велосипед']) {
       m = m.archive([
-        {'role': 'user', 'content': 'Выберем $name'},
+        {'role': 'user', 'content': 'Мы выбрали $name'},
         {'role': 'assistant', 'content': 'Обсудим $name'},
       ]);
     }
@@ -36,26 +63,31 @@ void main() {
     );
     for (int i = 0; i < 30; i++) {
       m = m.archive([
-        {'role': 'user', 'content': 'план $i'},
+        {'role': 'user', 'content': 'Мой план $i'},
       ]);
     }
     expect(m.conversations.length, 24);
-    expect(m.conversations.first, contains('план 29'));
+    expect(m.conversations.first, contains('Мой план 29'));
   });
   testWidgets(
-    'Both menu directions animate and clear forgets chat, conversations and facts',
+    'Both menu directions animate and clear only removes chat, preserving saved memory',
     (t) async {
-      FlutterSecureStorage.setMockInitialValues({});
+      const book = Memory(
+        facts: ['Я люблю чай'],
+        pins: {'Я люблю чай'},
+        conversations: ['Старый диалог'],
+      );
+      FlutterSecureStorage.setMockInitialValues({
+        'memory.v1': book.encode(),
+        'chat': 'local',
+      });
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       await t.pumpWidget(
         Atlas(
           keyValue: '',
           prefs: prefs,
-          memory: const Memory(
-            facts: ['Я люблю чай'],
-            conversations: ['Старый диалог'],
-          ),
+          memory: book,
           saved: '[{"role":"user","text":"Собираем рюкзак"},{"role":"assistant","text":"Положи фонарь"}]',
         ),
       );
@@ -82,14 +114,56 @@ void main() {
         await t.pump(const Duration(milliseconds: 50));
       }
       expect(await vault.read(key: 'chat'), isNull);
-      expect(
-        Memory.decode((await vault.read(key: 'memory.v1'))!).facts,
-        isEmpty,
+      expect(await vault.read(key: 'memory.v1'), book.encode());
+    },
+  );
+  testWidgets(
+    'Facts precede collapsible conversations and old history is gone',
+    (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await t.pumpWidget(
+        Atlas(
+          keyValue: '',
+          prefs: prefs,
+          memory: const Memory(
+            facts: ['Мой проект Атлас'],
+            conversations: ['Поездка в Брянск'],
+          ),
+        ),
       );
+      Future<void> tap(Finder target) async {
+        await t.ensureVisible(target);
+        await t.pump();
+        await t.tap(target);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 700));
+        await t.pump(const Duration(milliseconds: 700));
+      }
+
+      await tap(find.bySemanticsLabel('Меню чата'));
+      await tap(find.text('Память'));
+      final header = find.text('Разговоры');
       expect(
-        Memory.decode((await vault.read(key: 'memory.v1'))!).conversations,
-        isEmpty,
+        t.getTopLeft(find.text('Мои факты')).dy,
+        lessThan(t.getTopLeft(header).dy),
       );
+      expect(find.text('История изменений'), findsNothing);
+      expect(find.text('Поездка в Брянск'), findsNothing);
+      await tap(header);
+      expect(find.text('Поездка в Брянск'), findsOneWidget);
+      await tap(header);
+      expect(find.text('Поездка в Брянск'), findsNothing);
+      expect(find.text('Дерево'), findsNothing);
+      expect(find.bySemanticsLabel('Дерево памяти'), findsOneWidget);
+      await tap(find.bySemanticsLabel('Дерево памяти'));
+      expect(find.text('Дерево памяти'), findsOneWidget);
+      await tap(find.bySemanticsLabel('Беседы'));
+      await tap(find.text('Поездка в Брянск'));
+      await tap(find.text('Открыть в памяти'));
+      expect(find.text('Поездка в Брянск'), findsWidgets);
+      expect(find.bySemanticsLabel('Удалить разговор'), findsOneWidget);
     },
   );
   testWidgets('Track ends underneath knob at minimum and maximum', (t) async {

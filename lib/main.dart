@@ -1144,11 +1144,8 @@ class _HomeState extends State<Home>
     }
   }
 
-  Future<void> writeMemory(Memory next, {bool clear = false}) async {
-    if (!clear) {
-      if (!editing && memory?.protectedChange(next.facts) == true) return;
-      next = next.audited(memory);
-    }
+  Future<void> writeMemory(Memory next) async {
+    if (!editing && memory?.protectedChange(next.facts) == true) return;
     await vault.write(key: 'memory.v1', value: next.encode());
     if (memory?.facts.join('\n') != next.facts.join('\n')) {
       previousFacts = memory?.facts;
@@ -1314,6 +1311,7 @@ class _HomeState extends State<Home>
     String? updateHint;
     var filter = '', memoryQuery = '', settingQuery = '';
     int memoryTab = 0;
+    bool conversationsOpen = false;
     final sections = {
       'OpenRouter, API-ключи и статистика': GlobalKey(),
       'Голос, профили, озвучка и микрофон': GlobalKey(),
@@ -1463,7 +1461,7 @@ class _HomeState extends State<Home>
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 if (factsOnly) ...[
-                                  if (memory != null) ...[
+                                  if (original != null) ...[
                                     group([
                                       toggle(
                                         'Использовать память',
@@ -1513,8 +1511,12 @@ class _HomeState extends State<Home>
                                       TextField(
                                         key: memoryList,
                                         controller: searchMemory,
-                                        onChanged: (value) =>
-                                            update(() => memoryQuery = value),
+                                        onChanged: (value) => update(() {
+                                          memoryQuery = value;
+                                          conversationsOpen =
+                                              value.isNotEmpty ||
+                                              memoryTab == 2;
+                                        }),
                                         decoration: InputDecoration(
                                           suffixIcon: memoryQuery.isEmpty
                                               ? null
@@ -1527,6 +1529,8 @@ class _HomeState extends State<Home>
                                                   onPressed: () => update(() {
                                                     searchMemory.clear();
                                                     memoryQuery = '';
+                                                    conversationsOpen =
+                                                        memoryTab == 2;
                                                   }),
                                                 ),
                                           hintText: 'Поиск в памяти',
@@ -1539,38 +1543,16 @@ class _HomeState extends State<Home>
                                       StyleChoices(
                                         Memory.categories,
                                         memoryTab,
-                                        (i) => update(() => memoryTab = i),
+                                        (i) => update(() {
+                                          memoryTab = i;
+                                          conversationsOpen =
+                                              i == 2 || memoryQuery.isNotEmpty;
+                                        }),
                                         horizontal: true,
                                       ),
                                       blurEdges: true,
                                     ),
                                     const SizedBox(height: 10),
-                                    if (original!.changes.isNotEmpty)
-                                      group([
-                                        ExpansionTile(
-                                          trailing: const ExpansionArrow(),
-                                          tilePadding: EdgeInsets.zero,
-                                          title: const Text(
-                                            'История изменений',
-                                          ),
-                                          children: [
-                                            for (final entry
-                                                in original.changes)
-                                              Padding(
-                                                padding: const EdgeInsets.only(
-                                                  bottom: 8,
-                                                ),
-                                                child: Text(
-                                                  entry,
-                                                  style: TextStyle(
-                                                    color: muted,
-                                                    fontSize: 13,
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                      ]),
                                     AnimatedSize(
                                       duration: Duration(
                                         milliseconds: reduced ? 0 : 340,
@@ -1745,120 +1727,6 @@ class _HomeState extends State<Home>
                                                     ),
                                                   ]),
                                                 ),
-                                            if ((memoryTab == 0 ||
-                                                    memoryTab == 2) &&
-                                                past.isNotEmpty) ...[
-                                              SizedBox(height: 16),
-                                              group([
-                                                Padding(
-                                                  padding: EdgeInsets.only(
-                                                    top: 14,
-                                                    bottom: 6,
-                                                  ),
-                                                  child: Row(
-                                                    children: [
-                                                      Mark(
-                                                        I.past,
-                                                        color: blue,
-                                                        size: 20,
-                                                      ),
-                                                      SizedBox(width: 8),
-                                                      Text(
-                                                        'Разговоры',
-                                                        style:
-                                                            AtlasType.section,
-                                                      ),
-                                                      Spacer(),
-                                                      Text(
-                                                        '${past.length} / ${Memory.capacity}',
-                                                        style: TextStyle(
-                                                          color: muted,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                                for (final item in past.where(
-                                                  (v) => Memory.matches(
-                                                    v,
-                                                    memoryQuery,
-                                                  ),
-                                                ))
-                                                  Row(
-                                                    key: ValueKey(item),
-                                                    children: [
-                                                      Expanded(
-                                                        child: Press(
-                                                          () => update(() {
-                                                            if (!expanded.add(
-                                                              item,
-                                                            )) {
-                                                              expanded.remove(
-                                                                item,
-                                                              );
-                                                            }
-                                                          }),
-                                                          Align(
-                                                            alignment: Alignment
-                                                                .centerLeft,
-                                                            child: Text(
-                                                              item,
-                                                              maxLines:
-                                                                  expanded
-                                                                      .contains(
-                                                                        item,
-                                                                      )
-                                                                  ? null
-                                                                  : 2,
-                                                              overflow:
-                                                                  expanded
-                                                                      .contains(
-                                                                        item,
-                                                                      )
-                                                                  ? TextOverflow
-                                                                        .visible
-                                                                  : TextOverflow
-                                                                        .ellipsis,
-                                                              style: TextStyle(
-                                                                fontSize: 14,
-                                                                height: 1.35,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      iconTap(
-                                                        'Удалить разговор',
-                                                        I.trash,
-                                                        () => update(
-                                                          () =>
-                                                              past.remove(item),
-                                                        ),
-                                                        color: Colors.redAccent,
-                                                      ),
-                                                    ],
-                                                  ),
-                                              ]),
-                                            ],
-                                            if (memoryTab == 2 &&
-                                                !past.any(
-                                                  (t) => Memory.matches(
-                                                    t,
-                                                    memoryQuery,
-                                                  ),
-                                                ))
-                                              Padding(
-                                                padding: const EdgeInsets.all(
-                                                  24,
-                                                ),
-                                                child: Text(
-                                                  'Нет бесед',
-                                                  style: TextStyle(
-                                                    color: muted,
-                                                  ),
-                                                  textAlign: TextAlign.center,
-                                                ),
-                                              ),
                                             if (memoryTab != 2) ...[
                                               const SizedBox(height: 16),
                                               group([
@@ -2020,6 +1888,153 @@ class _HomeState extends State<Home>
                                                   ),
                                               ]),
                                             ],
+                                            if ((memoryTab == 0 ||
+                                                    memoryTab == 2) &&
+                                                past.isNotEmpty) ...[
+                                              SizedBox(height: 16),
+                                              group([
+                                                Press(
+                                                  () => update(
+                                                    () => conversationsOpen =
+                                                        !conversationsOpen,
+                                                  ),
+                                                  SizedBox(
+                                                    height: 58,
+                                                    child: Row(
+                                                      children: [
+                                                        Mark(
+                                                          I.text_quote,
+                                                          color: blue,
+                                                          size: 20,
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 9,
+                                                        ),
+                                                        const Expanded(
+                                                          child: Text(
+                                                            'Разговоры',
+                                                            style: AtlasType
+                                                                .section,
+                                                          ),
+                                                        ),
+                                                        Text(
+                                                          '${past.length}',
+                                                          style: TextStyle(
+                                                            color: muted,
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 8,
+                                                        ),
+                                                        AnimatedRotation(
+                                                          turns:
+                                                              conversationsOpen
+                                                              ? .5
+                                                              : 0,
+                                                          duration: Duration(
+                                                            milliseconds:
+                                                                reduced
+                                                                ? 0
+                                                                : 320,
+                                                          ),
+                                                          curve: ease,
+                                                          child: Mark(
+                                                            I.chevron_down,
+                                                            color: muted,
+                                                            size: 17,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (conversationsOpen)
+                                                  for (final item in past.where(
+                                                    (v) => Memory.matches(
+                                                      v,
+                                                      memoryQuery,
+                                                    ),
+                                                  ))
+                                                    Row(
+                                                      key: ValueKey(item),
+                                                      children: [
+                                                        Expanded(
+                                                          child: Press(
+                                                            () => update(() {
+                                                              if (!expanded.add(
+                                                                item,
+                                                              )) {
+                                                                expanded.remove(
+                                                                  item,
+                                                                );
+                                                              }
+                                                            }),
+                                                            Align(
+                                                              alignment: Alignment
+                                                                  .centerLeft,
+                                                              child: Text(
+                                                                item,
+                                                                maxLines:
+                                                                    expanded
+                                                                        .contains(
+                                                                          item,
+                                                                        )
+                                                                    ? null
+                                                                    : 2,
+                                                                overflow:
+                                                                    expanded
+                                                                        .contains(
+                                                                          item,
+                                                                        )
+                                                                    ? TextOverflow
+                                                                          .visible
+                                                                    : TextOverflow
+                                                                          .ellipsis,
+                                                                style:
+                                                                    TextStyle(
+                                                                      fontSize:
+                                                                          14,
+                                                                      height:
+                                                                          1.35,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        iconTap(
+                                                          'Удалить разговор',
+                                                          I.trash,
+                                                          () => update(
+                                                            () => past.remove(
+                                                              item,
+                                                            ),
+                                                          ),
+                                                          color:
+                                                              Colors.redAccent,
+                                                        ),
+                                                      ],
+                                                    ),
+                                              ]),
+                                            ],
+                                            if (memoryTab == 2 &&
+                                                !past.any(
+                                                  (t) => Memory.matches(
+                                                    t,
+                                                    memoryQuery,
+                                                  ),
+                                                ))
+                                              Padding(
+                                                padding: const EdgeInsets.all(
+                                                  24,
+                                                ),
+                                                child: Text(
+                                                  'Нет бесед',
+                                                  style: TextStyle(
+                                                    color: muted,
+                                                  ),
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                              ),
                                           ],
                                         ),
                                       ),
@@ -2920,6 +2935,8 @@ class _HomeState extends State<Home>
                                         searchMemory.text = memoryQuery =
                                             result.text;
                                         memoryTab = result.category;
+                                        conversationsOpen =
+                                            result.category == 2;
                                       });
                                       WidgetsBinding.instance
                                           .addPostFrameCallback((_) {
@@ -2943,35 +2960,14 @@ class _HomeState extends State<Home>
                                           });
                                     },
                                     Container(
+                                      width: 46,
+                                      height: 46,
+                                      alignment: Alignment.center,
                                       decoration: BoxDecoration(
                                         color: choiceTrack,
-                                        borderRadius: BorderRadius.circular(24),
+                                        shape: BoxShape.circle,
                                       ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 13,
-                                        vertical: 10,
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Mark(I.link, color: blue, size: 18),
-                                          if (MediaQuery.sizeOf(c).width >=
-                                                  360 &&
-                                              MediaQuery.textScalerOf(c)
-                                                      .scale(14) <=
-                                                  16) ...[
-                                            const SizedBox(width: 5),
-                                            Text(
-                                              'Дерево',
-                                              style: TextStyle(
-                                                color: blue,
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
+                                      child: Mark(I.tree, color: blue, size: 22),
                                     ),
                                     tip: 'Дерево памяти',
                                   ),
@@ -3053,7 +3049,6 @@ class _HomeState extends State<Home>
           learn,
           entries.values,
           continuity: continuity,
-          changes: original.changes,
           pins: pinned,
           reviewed: reviewed,
           conversations: past,
@@ -4702,6 +4697,7 @@ class _HomeState extends State<Home>
           }
         };
       }
+      var usedMemoryTool = false;
       final answer = interpreting != null
           ? ((await api.chat(vl, [
                   {
@@ -4729,7 +4725,12 @@ class _HomeState extends State<Home>
                 {'role': 'user', 'content': contextual},
               ],
               true,
-              (name, args) => run(name, args, question),
+              (name, args) {
+                if (name == 'remember' || name.startsWith('memory_')) {
+                  usedMemoryTool = true;
+                }
+                return run(name, args, question);
+              },
               userText: question,
             )
           : await api.describe(
@@ -4777,6 +4778,7 @@ class _HomeState extends State<Home>
       if (interpreting == null &&
           !temporaryRequest &&
           !localMessages &&
+          !usedMemoryTool &&
           memory?.continuity == true &&
           memory?.learn == true &&
           direct == null &&
@@ -5692,8 +5694,8 @@ class _HomeState extends State<Home>
     try {
       if (await confirm(
                 context,
-                'Очистить чат и память?',
-                'Удалятся переписка, все факты и сохранённые разговоры на телефоне. Настройки останутся. Отменить удаление нельзя.',
+                'Очистить чат?',
+                'Переписка и вложения будут удалены. Факты и разговоры в «Памяти» останутся. Отменить очистку нельзя.',
                 'Очистить',
               ) !=
               true ||
@@ -5704,15 +5706,6 @@ class _HomeState extends State<Home>
       await stop();
       await saving;
       await pendingMemory;
-      final book = memory;
-      await writeMemory(
-        Memory(
-          enabled: book?.enabled ?? true,
-          learn: book?.learn ?? true,
-          continuity: book?.continuity ?? true,
-        ),
-        clear: true,
-      );
       previousFacts = null;
       unawaited(syncDesk(keyValue, '', 'clear'));
       await vault.delete(key: 'chat');
